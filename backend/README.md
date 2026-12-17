@@ -1,0 +1,71 @@
+# Statistics workspace backend
+
+From this directory, run with Python 3.11 and uv.
+
+```sh
+uv sync --locked
+uv run pytest -q
+uv run uvicorn api.main:app --host 127.0.0.1
+```
+
+Open http://127.0.0.1:8000/docs for the API. This is a local, unauthenticated service. Set `STATS_DB` to override `var/workspace.sqlite3`. SQLite holds the original CSV bytes, SHA-256 digest, immutable runs and versioned correction snapshots.
+
+## Workflow
+
+1. Send multipart `file` to `POST /datasets` (UTF-8 CSV with header, up to 10 MiB). Omit the form field `session_id` to create a session or supply an existing ID to add another dataset. The response includes `dataset_id`, `session_id`, `dataset_hash` and `profile`.
+2. Send JSON to `POST /runs`. The dataset determines the session. For example, use this body with a two-group CSV.
+
+```json
+{
+  "dataset_id": "<dataset_id>",
+  "question": "How do the group means differ?",
+  "method": "welch_t",
+  "design": {
+    "sampling": "independent",
+    "confirmed": true,
+    "variables": [
+      {"name": "group", "role": "group"},
+      {"name": "value", "role": "value"}
+    ]
+  },
+  "params": {"group_a": "A", "group_b": "B", "confidence_level": 0.95}
+}
+```
+
+3. Send `{"params":{"confidence_level":0.9}}` to `POST /runs/{id}/rerun` to create a child. Supply both labels to reverse the contrast. Use `GET /runs/{id}` or `GET /sessions/{id}/history` for the original results.
+4. Use `GET /compare?a=<id>&b=<id>` for two results and metric flags. Differences require matching methods, variable definitions, sampling, units, group order and numeric values.
+5. Read `GET /sessions/{id}/integrity` for the latest revision. Join results to adjusted tests by `test.hypothesis_id`. Each entry references the first run for that test.
+
+## Method conventions
+
+- `describe` takes one numeric `value` column and no parameters. It reports count, mean, sample SD, min, quartiles and max.
+- `welch_t` takes numeric `value` and a two-level `group`. The difference is A minus B, defaulting to sorted string labels. Hedges g uses the pooled sample SD.
+- `pearson` takes numeric `x` and `y` on each observation. The statistic is r. Fisher intervals require more than three pairs and |r| below one.
+- Both tests are two-sided and require confirmed independent observations. Confidence levels range from 0.5 to 0.999, default 0.95. Incompatible designs produce a blocked result. Invalid requests return 422. Only registered methods execute. Questions are inert text.
+- Complete cases are selected across the requested variables. One family covers all distinct tests in the session. Identity includes dataset hash, method and selected columns. Changing only the interval level, reversing a two-sided contrast or swapping Pearson axes preserves the hypothesis. Different CSV bytes count as a different dataset, even for formatting-only changes. Corrections are exploratory.
+
+## Planning and interpretation
+
+The four additional routes use the existing SQLite database. Tables are added at startup. Existing runs and the catalogue work without provider credentials.
+
+| Route | Behavior |
+| --- | --- |
+| `GET /methods` | Registry catalogue. `required_roles` maps role names to dtype kinds. Null bounds, steps and choices mean unspecified. Check `required` and exclusive bounds before setting params. |
+| `POST /plan` | Send `session_id`, `dataset_id` and `question`. The server filters candidates against the dataset and registry, retaining original ranks. An empty selection returns 422 with reasons. |
+| `POST /plan/{plan_id}/confirm` | Send `{"candidate_rank":1}` using a surviving rank. Optional `design` overrides include sampling, unit, unit_id and details. Optional `answers` maps clarification IDs to answers. The registered method runs on the stored CSV. |
+| `POST /runs/{id}/interpret` | No body. Returns `tldr`, `technical`, `caveats` and `warning`. The cache refreshes when the session correction revision changes. |
+
+The provider receives the question, catalogue and profile including up to three observed values per column for planning. Interpretation sends the entire stored Result (which may include observations) and session integrity snapshot. Use a provider approved for that data. The server treats model output as JSON data. It takes adjusted p-values directly from the matching hypothesis and adds failed checks to caveats. Numeric matching checks numeric literals against stored values, including rounded decimals and percentages. It cannot establish that a matching number is attributed to the correct metric. A warning flags unsupported sentences removed after a second attempt.
+
+### Provider smoke test
+
+Run from the backend directory. Copy the example once, then set `LLM_BASE_URL` to the provider API root including any version path (the client appends `/chat/completions`), `LLM_API_KEY` and `LLM_MODEL`. Existing environment variables take precedence.
+
+```sh
+uv sync --locked
+cp -n .env.example .env
+${EDITOR:-vi} .env
+uv run --locked python scripts/model_smoke.py
+```
+
+The script sends only synthetic inputs. It checks plain JSON, a validated descriptive plan and elapsed wall time for each request including schema retries. The default limit is 15 seconds per check. Override it with `--max-seconds 30`. A failed check returns exit code 1. Tests use fake responses and require no provider.

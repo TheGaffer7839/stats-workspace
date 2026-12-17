@@ -1,0 +1,219 @@
+export type Sampling =
+  | "independent"
+  | "paired"
+  | "repeated"
+  | "not_applicable"
+  | "unknown";
+
+export type Scalar = string | number | boolean;
+
+export type ResultStatus = "success" | "warning" | "blocked" | "error";
+
+export interface Group {
+  label: string;
+  n: number;
+}
+
+export interface Variable {
+  name: string;
+  role: string;
+  unit?: string | null;
+}
+
+export interface Design {
+  sampling: Sampling;
+  unit?: string | null;
+  unit_id?: string | null;
+  groups?: Group[] | null;
+  variables: Variable[];
+  confirmed: boolean;
+  details?: Record<string, unknown> | null;
+}
+
+export interface Param {
+  value: Scalar;
+  type: string;
+  min?: number | null;
+  max?: number | null;
+  choices?: Scalar[] | null;
+  step?: number | null;
+  unit?: string | null;
+  editable: boolean;
+}
+
+export interface CI {
+  lower: number;
+  upper: number;
+  level: number;
+  method: string;
+  bands_ref?: string | null;
+}
+
+export interface Stat {
+  name: string;
+  value: number | string | null;
+  ci?: CI | null;
+  unit?: string | null;
+  note?: string | null;
+  status?: string | null;
+}
+
+export interface Effect {
+  name: string;
+  value: number;
+  ci?: CI | null;
+  magnitude?: string | null;
+}
+
+export interface TestBlock {
+  statistic: number;
+  df?: number | null;
+  p: number;
+  alternative?: string | null;
+  null_hypothesis?: string | null;
+  p_adjusted?: number | null;
+  correction?: string | null;
+  hypothesis_id: string;
+  family_id: string;
+  correction_revision?: number | null;
+  family_n?: number | null;
+  session_test_count?: number | null;
+}
+
+export interface Assumption {
+  check: string;
+  passed: boolean | null;
+  detail: string;
+  consequence: string;
+}
+
+export interface Alternative {
+  method: string;
+  why: string;
+  compatible_with_design: boolean;
+}
+
+export interface Diagnostic {
+  kind: string;
+  data_ref: string;
+}
+
+export interface DataIssues {
+  missing_by_column: Record<string, number>;
+  n_input: number;
+  n_used: number;
+  n_dropped: number;
+  policy: string;
+  warnings: string[];
+}
+
+export type DataRow = Record<string, string | number | number[]>;
+
+export interface DataPayload {
+  kind: string;
+  schema: Record<string, "string" | "number" | "array">;
+  values_or_artifact_ref: DataRow[] | string;
+}
+
+export interface ViewSpec {
+  component: string;
+  data_ref: string;
+  emphasis: "primary" | "secondary" | "detail" | string;
+}
+
+export interface Provenance {
+  dataset_hash?: string | null;
+  code: string;
+  lib_versions: Record<string, string>;
+  timestamp: string;
+  preprocessing: string[];
+  execution_params: Record<string, unknown>;
+  seed?: number | null;
+  method_version: string;
+}
+
+export interface Result {
+  id: string;
+  parent_id?: string | null;
+  session_id: string;
+  question: string;
+  method: string;
+  status: ResultStatus;
+  error?: string | null;
+  design: Design;
+  params: Record<string, Param>;
+  stats: Stat[];
+  effect?: Effect | null;
+  test?: TestBlock | null;
+  assumptions: Assumption[];
+  alternatives: Alternative[];
+  diagnostics: Diagnostic[];
+  data_issues?: DataIssues | null;
+  data: Record<string, DataPayload>;
+  views: ViewSpec[];
+  provenance: Provenance;
+}
+
+export interface IntegrityTestEntry {
+  hypothesis_id: string;
+  run_id: string;
+  label?: string;
+  p: number;
+  bonferroni: number;
+  bh: number;
+}
+
+export interface IntegritySnapshot {
+  family_id: string;
+  correction_revision: number;
+  family_n: number;
+  session_test_count: number;
+  tests: IntegrityTestEntry[];
+  warnings: string[];
+}
+
+export interface CompareMetricRow {
+  name: string;
+  comparable: boolean;
+  a?: number | string | null;
+  b?: number | string | null;
+  absolute_difference?: number;
+}
+
+export interface CompareResponse {
+  a: Result;
+  b: Result;
+  metrics: CompareMetricRow[];
+}
+
+export interface DatasetProfile {
+  columns: string[];
+  dtypes: Record<string, string>;
+  missing: Record<string, number>;
+  n: number;
+}
+
+export interface DatasetUploadResponse {
+  dataset_id: string;
+  session_id: string;
+  dataset_hash: string;
+  profile: DatasetProfile;
+}
+
+export type ComponentName =
+  | "insight.card"
+  | "compare.groups"
+  | "params.panel"
+  | "run.compare"
+  | "data.preview"
+  | "design.confirm"
+  | "math.function";
+
+export interface CardSpec {
+  component: ComponentName;
+  result_id: string;
+  data_ref?: string;
+  emphasis?: "primary" | "secondary" | "detail";
+  span?: 4 | 6 | 8 | 12;
+  title?: string;
+}

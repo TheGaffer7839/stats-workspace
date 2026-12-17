@@ -1,0 +1,277 @@
+import {
+  MOCK_INTEGRITY_SNAPSHOT,
+  MOCK_SESSION_ID,
+  MOCK_WELCH_RESULT,
+  getMockRerunVariant,
+} from "@/data/mockResult";
+import type {
+  CompareMetricRow,
+  CompareResponse,
+  DatasetUploadResponse,
+  Design,
+  IntegritySnapshot,
+  Result,
+  Scalar,
+} from "@/types/result";
+
+// Default to Next.js rewrite proxy (/api/backend -> http://127.0.0.1:8000) to avoid browser CORS issues.
+// Can be overridden with NEXT_PUBLIC_API_URL if CORS is enabled directly on the API.
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "/api/backend";
+
+export const IS_MOCK_DEFAULT =
+  process.env.NEXT_PUBLIC_USE_MOCK === "true";
+
+export interface WorkspaceSnapshot {
+  sessionId: string;
+  runs: Result[];
+  integrity: IntegritySnapshot;
+  isMock: boolean;
+}
+
+const mockStore: {
+  runs: Result[];
+  counter: number;
+} = {
+  runs: [MOCK_WELCH_RESULT],
+  counter: 1,
+};
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      ...(init?.body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
+      ...init?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const errBody = (await response.json()) as { detail?: unknown };
+      if (typeof errBody?.detail === "string") {
+        detail = errBody.detail;
+      } else if (Array.isArray(errBody?.detail)) {
+        detail = errBody.detail
+          .map((item) =>
+            typeof item === "object" && item && "msg" in item
+              ? String((item as { msg: unknown }).msg)
+              : JSON.stringify(item)
+          )
+          .join("; ");
+      }
+    } catch {
+      // keep fallback detail
+    }
+    throw new Error(detail);
+  }
+
+  return (await response.json()) as T;
+}
+
+function buildCompareFromResults(a: Result, b: Result): CompareResponse {
+  const metricsMap = (r: Result) => {
+    const out: Record<
+      string,
+      { value: number | string | null; unit?: string | null }
+    > = {};
+    for (const s of r.stats) {
+      out[s.name] = { value: s.value, unit: s.unit };
+    }
+    if (r.test) {
+      out.statistic = { value: r.test.statistic, unit: null };
+      out.p = { value: r.test.p, unit: null };
+      if (r.test.df != null) {
+        out.df = { value: r.test.df, unit: null };
+      }
+    }
+    return out;
+  };
+
+  const left = metricsMap(a);
+  const right = metricsMap(b);
+  const sameDesign =
+    a.method === b.method &&
+    a.design.sampling === b.design.sampling &&
+    a.design.unit === b.design.unit &&
+    JSON.stringify(a.design.variables) === JSON.stringify(b.design.variables) &&
+    JSON.stringify((a.design.groups ?? []).map((g) => g.label)) ===
+      JSON.stringify((b.design.groups ?? []).map((g) => g.label));
+
+  const keys = Array.from(
+    new Set([...Object.keys(left), ...Object.keys(right)])
+  ).sort();
+  const metrics: CompareMetricRow[] = keys.map((name) => {
+    const x = left[name];
+    const y = right[name];
+    const comparable =
+      sameDesign &&
+      (x?.unit ?? null) === (y?.unit ?? null) &&
+      typeof x?.value === "number" &&
+      typeof y?.value === "number";
+
+    const row: CompareMetricRow = { name, comparable };
+    if (x) row.a = x.value;
+    if (y) row.b = y.value;
+    if (
+      comparable &&
+      typeof x?.value === "number" &&
+      typeof y?.value === "number"
+    ) {
+      row.absolute_difference = Math.abs(x.value - y.value);
+    }
+    return row;
+  });
+
+  return { a, b, metrics };
+}
+
+export const api = {
+  isMockDefault(): boolean {
+    return IS_MOCK_DEFAULT;
+  },
+
+  getMockWorkspace(): WorkspaceSnapshot {
+    return {
+      sessionId: MOCK_SESSION_ID,
+      runs: [...mockStore.runs],
+      integrity: MOCK_INTEGRITY_SNAPSHOT,
+      isMock: true,
+    };
+  },
+
+  async getSessionWorkspace(sessionId: string): Promise<WorkspaceSnapshot> {
+    const [runs, integrity] = await Promise.all([
+      this.getSessionHistory(sessionId, false),
+      this.getSessionIntegrity(sessionId, false),
+    ]);
+
+    return {
+      sessionId,
+      runs,
+      integrity,
+      isMock: false,
+    };
+  },
+
+  async getRun(id: string, useMock = IS_MOCK_DEFAULT): Promise<Result> {
+    if (useMock) {
+      const found = mockStore.runs.find((r) => r.id === id);
+      if (!found) throw new Error(`Mock run ${id} not found`);
+      return found;
+    }
+    return requestJson<Result>(`/runs/${encodeURIComponent(id)}`);
+  },
+
+  async rerunWithParams(
+    id: string,
+    params: Record<string, Scalar>,
+    useMock = IS_MOCK_DEFAULT
+  ): Promise<Result> {
+    if (useMock) {
+      const parent =
+        mockStore.runs.find((r) => r.id === id) ?? MOCK_WELCH_RESULT;
+      mockStore.counter += 1;
+      const suffix = (0x7f3a + mockStore.counter * 173)
+        .toString(16)
+        .slice(0, 4);
+      const nextRun = getMockRerunVariant(parent, params, `r_${suffix}`);
+      mockStore.runs = [...mockStore.runs, nextRun];
+      return nextRun;
+    }
+
+    return requestJson<Result>(`/runs/${encodeURIComponent(id)}/rerun`, {
+      method: "POST",
+      body: JSON.stringify({ params }),
+    });
+  },
+
+  async compareRuns(
+    aId: string,
+    bId: string,
+    useMock = IS_MOCK_DEFAULT
+  ): Promise<CompareResponse> {
+    if (useMock) {
+      const a = mockStore.runs.find((r) => r.id === aId) ?? MOCK_WELCH_RESULT;
+      const b = mockStore.runs.find((r) => r.id === bId) ?? a;
+      return buildCompareFromResults(a, b);
+    }
+
+    return requestJson<CompareResponse>(
+      `/compare?a=${encodeURIComponent(aId)}&b=${encodeURIComponent(bId)}`
+    );
+  },
+
+  async getSessionHistory(
+    sessionId: string,
+    useMock = IS_MOCK_DEFAULT
+  ): Promise<Result[]> {
+    if (useMock) {
+      return [...mockStore.runs];
+    }
+    return requestJson<Result[]>(
+      `/sessions/${encodeURIComponent(sessionId)}/history`
+    );
+  },
+
+  async getSessionIntegrity(
+    sessionId: string,
+    useMock = IS_MOCK_DEFAULT
+  ): Promise<IntegritySnapshot> {
+    if (useMock) {
+      return MOCK_INTEGRITY_SNAPSHOT;
+    }
+    return requestJson<IntegritySnapshot>(
+      `/sessions/${encodeURIComponent(sessionId)}/integrity`
+    );
+  },
+
+  async uploadDataset(
+    file: File,
+    sessionId?: string,
+    useMock = IS_MOCK_DEFAULT
+  ): Promise<DatasetUploadResponse> {
+    if (useMock) {
+      throw new Error(
+        "Mock mode active: switch to Live Backend mode to upload CSVs via POST /datasets."
+      );
+    }
+
+    const form = new FormData();
+    form.append("file", file);
+    if (sessionId) form.append("session_id", sessionId);
+
+    return requestJson<DatasetUploadResponse>("/datasets", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  async createRun(
+    payload: {
+      dataset_id: string;
+      method: string;
+      question: string;
+      design: Design;
+      params?: Record<string, Scalar>;
+    },
+    useMock = IS_MOCK_DEFAULT
+  ): Promise<Result> {
+    if (useMock) {
+      throw new Error(
+        "Mock mode active: switch to Live Backend mode to run POST /runs."
+      );
+    }
+
+    return requestJson<Result>("/runs", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        params: payload.params ?? {},
+      }),
+    });
+  },
+};

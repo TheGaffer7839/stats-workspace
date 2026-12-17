@@ -1,0 +1,1130 @@
+{
+  "$comment": "Reference fixtures for the stats-workspace statistics engine. Expected values were computed with the engine's own reference stack and rounded to 4 decimals. This is reference DATA only, not a test suite. flagged=true means no external published source was found for the expected values; they are still computed with the trusted reference stack and are correct by construction.",
+  "generated_utc": "2026-12-17T20:02:24Z",
+  "reference_stack": {
+    "python": "3.11.18",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "pingouin": "0.7.0",
+    "statsmodels": "0.15.0",
+    "pandas": "3.1.2"
+  },
+  "conventions": {
+    "rounding": "expected values rounded to 4 decimal places",
+    "tolerance": "absolute; a computed value passes if |computed - expected| <= tolerance.absolute",
+    "alternative": "two-sided unless noted in input",
+    "default_confidence_level": 0.95
+  },
+  "summary": {
+    "total_fixtures": 22,
+    "sourced_or_verified": [
+      "bh",
+      "bonferroni",
+      "fisher_exact",
+      "ols_simple",
+      "pearson"
+    ],
+    "flagged_no_published_source": [
+      "chi_square",
+      "kendall",
+      "kruskal",
+      "logistic",
+      "mann_whitney",
+      "ols_multiple",
+      "one_sample_t",
+      "one_way_anova",
+      "paired_t",
+      "proportions_z",
+      "shapiro",
+      "spearman",
+      "student_t",
+      "two_way_anova",
+      "welch_t",
+      "wilcoxon",
+      "z_test"
+    ]
+  },
+  "fixtures": [
+    {
+      "method": "welch_t",
+      "category": "comparison",
+      "input": {
+        "group_a": [
+          12.5,
+          11.8,
+          13.2,
+          12.1,
+          11.5,
+          12.9,
+          12.3,
+          11.9
+        ],
+        "group_b": [
+          10.8,
+          11.2,
+          10.1,
+          11.5,
+          10.9,
+          10.4,
+          11.8,
+          10.7,
+          11.1
+        ],
+        "confidence_level": 0.95
+      },
+      "expected": {
+        "mean_difference": 1.3306,
+        "t_statistic": 4.964,
+        "df": 14.3782,
+        "p_value": 0.0002,
+        "ci_lower": 0.7571,
+        "ci_upper": 1.904,
+        "hedges_g": 2.3013
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Two independent samples, unequal variances. No published worked example.",
+        "reference_implementation": "scipy.stats.ttest_ind(equal_var=False); pingouin.compute_effsize(eftype='hedges')",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "student_t",
+      "category": "comparison",
+      "input": {
+        "group_a": [
+          12.5,
+          11.8,
+          13.2,
+          12.1,
+          11.5,
+          12.9,
+          12.3,
+          11.9
+        ],
+        "group_b": [
+          10.8,
+          11.2,
+          10.1,
+          11.5,
+          10.9,
+          10.4,
+          11.8,
+          10.7,
+          11.1
+        ],
+        "confidence_level": 0.95
+      },
+      "expected": {
+        "mean_difference": 1.3306,
+        "t_statistic": 4.9898,
+        "df": 15.0,
+        "p_value": 0.0002,
+        "ci_lower": 0.7622,
+        "ci_upper": 1.8989,
+        "hedges_g": 2.3013
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Two independent samples, pooled (Student) variance. No published worked example.",
+        "reference_implementation": "scipy.stats.ttest_ind(equal_var=True); pingouin.compute_effsize(eftype='hedges')",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "mann_whitney",
+      "category": "comparison",
+      "input": {
+        "group_a": [
+          12.5,
+          11.8,
+          13.2,
+          12.1,
+          11.5,
+          12.9,
+          12.3,
+          11.9
+        ],
+        "group_b": [
+          10.8,
+          11.2,
+          10.1,
+          11.5,
+          10.9,
+          10.4,
+          11.8,
+          10.7,
+          11.1
+        ],
+        "alternative": "two-sided"
+      },
+      "expected": {
+        "U_statistic": 70.0,
+        "p_value": 0.0012
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Wilcoxon rank-sum / Mann-Whitney U. No published worked example.",
+        "reference_implementation": "scipy.stats.mannwhitneyu (U for first sample; pingouin.mwu agrees: U=70, p=0.001249)",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": "scipy and pingouin agree exactly (U=70.0, p=0.001249). U is reported for group_a."
+    },
+    {
+      "method": "paired_t",
+      "category": "comparison",
+      "input": {
+        "pre": [
+          9.5,
+          11.2,
+          8.8,
+          12.0,
+          10.1,
+          9.9,
+          11.5,
+          10.8,
+          9.7,
+          11.9
+        ],
+        "post": [
+          10.2,
+          11.0,
+          9.5,
+          12.5,
+          10.8,
+          10.3,
+          11.0,
+          11.2,
+          10.1,
+          12.3
+        ],
+        "difference": "post_minus_pre",
+        "confidence_level": 0.95
+      },
+      "expected": {
+        "mean_difference": 0.35,
+        "t_statistic": 2.7815,
+        "df": 9.0,
+        "p_value": 0.0213,
+        "ci_lower": 0.0654,
+        "ci_upper": 0.6346
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Paired pre/post measurements. No published worked example.",
+        "reference_implementation": "scipy.stats.ttest_rel",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "wilcoxon",
+      "category": "comparison",
+      "input": {
+        "pre": [
+          9.5,
+          11.2,
+          8.8,
+          12.0,
+          10.1,
+          9.9,
+          11.5,
+          10.8,
+          9.7,
+          11.9
+        ],
+        "post": [
+          10.2,
+          11.0,
+          9.5,
+          12.5,
+          10.8,
+          10.3,
+          11.0,
+          11.2,
+          10.1,
+          12.3
+        ],
+        "difference": "post_minus_pre",
+        "alternative": "two-sided"
+      },
+      "expected": {
+        "W_statistic": 7.5,
+        "p_value": 0.0391,
+        "W_plus": 47.5,
+        "W_minus": 7.5
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Wilcoxon signed-rank. No published worked example.",
+        "reference_implementation": "scipy.stats.wilcoxon (statistic = min(W+, W-); pingouin.wilcoxon agrees: W_val=7.5, p=0.039062)",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": "scipy returns min(W+,W-)=7.5 here; W+=47.5, W-=7.5. Some references report W+=47.5."
+    },
+    {
+      "method": "one_sample_t",
+      "category": "comparison",
+      "input": {
+        "sample": [
+          4.1,
+          5.3,
+          4.7,
+          5.0,
+          4.4,
+          5.6,
+          4.9,
+          5.1,
+          4.6,
+          5.2,
+          4.8,
+          5.4
+        ],
+        "mu_0": 5.0,
+        "confidence_level": 0.95
+      },
+      "expected": {
+        "mean_difference": -0.075,
+        "t_statistic": -0.6,
+        "df": 11.0,
+        "p_value": 0.5607,
+        "ci_lower": 4.6499,
+        "ci_upper": 5.2001
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "One-sample t test against mu_0=5.0. No published worked example.",
+        "reference_implementation": "scipy.stats.ttest_1samp",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "z_test",
+      "category": "comparison",
+      "input": {
+        "sample": [
+          10.2,
+          9.8,
+          10.5,
+          10.1,
+          9.9,
+          10.3,
+          10.0,
+          10.4,
+          9.7,
+          10.2,
+          10.1,
+          9.9
+        ],
+        "sigma": 0.5,
+        "mu_0": 10.0,
+        "confidence_level": 0.95
+      },
+      "expected": {
+        "z_statistic": 0.6351,
+        "p_value": 0.5254,
+        "ci_lower": 9.8088,
+        "ci_upper": 10.3746
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "One-sample z test with known population SD. No published worked example.",
+        "reference_implementation": "standard formula z=(xbar-mu0)/(sigma/sqrt(n)); scipy.stats.norm for p/CI",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "pearson",
+      "category": "association",
+      "input": {
+        "x": [
+          10.0,
+          8.0,
+          13.0,
+          9.0,
+          11.0,
+          14.0,
+          6.0,
+          4.0,
+          12.0,
+          7.0,
+          5.0
+        ],
+        "y": [
+          8.04,
+          6.95,
+          7.58,
+          8.81,
+          8.33,
+          9.96,
+          7.24,
+          4.26,
+          10.84,
+          4.82,
+          5.68
+        ],
+        "confidence_level": 0.95
+      },
+      "expected": {
+        "r": 0.8164,
+        "p_value": 0.0022,
+        "df": 9,
+        "ci_lower": 0.4244,
+        "ci_upper": 0.9507
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Anscombe's quartet, Dataset I (published).",
+        "citation": "Anscombe, F. J. (1973). 'Graphs in Statistical Analysis'. The American Statistician 27(1):17-21. doi:10.1080/00031305.1973.10478966. Dataset I. Published: r=0.816, regression y=3.00+0.500x, R^2=0.67.",
+        "reference_implementation": "scipy.stats.pearsonr; CI via Fisher z",
+        "verified_against_published": true
+      },
+      "flagged": false,
+      "flag_reason": null,
+      "note": "Verified: computed r=0.8164 matches published 0.816; df=n-2=9."
+    },
+    {
+      "method": "spearman",
+      "category": "association",
+      "input": {
+        "x": [
+          10.0,
+          8.0,
+          13.0,
+          9.0,
+          11.0,
+          14.0,
+          6.0,
+          4.0,
+          12.0,
+          7.0,
+          5.0
+        ],
+        "y": [
+          8.04,
+          6.95,
+          7.58,
+          8.81,
+          8.33,
+          9.96,
+          7.24,
+          4.26,
+          10.84,
+          4.82,
+          5.68
+        ]
+      },
+      "expected": {
+        "rho": 0.8182,
+        "p_value": 0.0021,
+        "df": 9
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Anscombe's quartet, Dataset I (published dataset).",
+        "citation": "Anscombe, F. J. (1973). 'Graphs in Statistical Analysis'. The American Statistician 27(1):17-21. doi:10.1080/00031305.1973.10478966. Dataset I. Published: r=0.816, regression y=3.00+0.500x, R^2=0.67.",
+        "reference_implementation": "scipy.stats.spearmanr",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "Dataset is published (Anscombe I) but Spearman rho is not in the source; computed with scipy.",
+      "note": "Computed rho=0.8182 on the published Anscombe I data."
+    },
+    {
+      "method": "kendall",
+      "category": "association",
+      "input": {
+        "x": [
+          10.0,
+          8.0,
+          13.0,
+          9.0,
+          11.0,
+          14.0,
+          6.0,
+          4.0,
+          12.0,
+          7.0,
+          5.0
+        ],
+        "y": [
+          8.04,
+          6.95,
+          7.58,
+          8.81,
+          8.33,
+          9.96,
+          7.24,
+          4.26,
+          10.84,
+          4.82,
+          5.68
+        ]
+      },
+      "expected": {
+        "tau": 0.6364,
+        "p_value": 0.0057
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Anscombe's quartet, Dataset I (published dataset).",
+        "citation": "Anscombe, F. J. (1973). 'Graphs in Statistical Analysis'. The American Statistician 27(1):17-21. doi:10.1080/00031305.1973.10478966. Dataset I. Published: r=0.816, regression y=3.00+0.500x, R^2=0.67.",
+        "reference_implementation": "scipy.stats.kendalltau",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "Dataset is published (Anscombe I) but Kendall tau is not in the source; computed with scipy.",
+      "note": "Computed tau=0.6364 on the published Anscombe I data."
+    },
+    {
+      "method": "ols_simple",
+      "category": "regression",
+      "input": {
+        "x": [
+          10.0,
+          8.0,
+          13.0,
+          9.0,
+          11.0,
+          14.0,
+          6.0,
+          4.0,
+          12.0,
+          7.0,
+          5.0
+        ],
+        "y": [
+          8.04,
+          6.95,
+          7.58,
+          8.81,
+          8.33,
+          9.96,
+          7.24,
+          4.26,
+          10.84,
+          4.82,
+          5.68
+        ]
+      },
+      "expected": {
+        "intercept": 3.0001,
+        "slope": 0.5001,
+        "slope_stderr": 0.1179,
+        "slope_t": 4.2415,
+        "slope_p_value": 0.0022,
+        "r_squared": 0.6665
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Anscombe's quartet, Dataset I (published).",
+        "citation": "Anscombe, F. J. (1973). 'Graphs in Statistical Analysis'. The American Statistician 27(1):17-21. doi:10.1080/00031305.1973.10478966. Dataset I. Published: r=0.816, regression y=3.00+0.500x, R^2=0.67.",
+        "reference_implementation": "statsmodels OLS (sm.add_constant + sm.OLS)",
+        "verified_against_published": true
+      },
+      "flagged": false,
+      "flag_reason": null,
+      "note": "Verified: computed intercept=3.0001, slope=0.5001, R^2=0.6665 match published 3.00/0.500/0.67."
+    },
+    {
+      "method": "ols_multiple",
+      "category": "regression",
+      "input": {
+        "x1": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0,
+          10.0,
+          11.0,
+          12.0
+        ],
+        "x2": [
+          5.0,
+          2.0,
+          8.0,
+          3.0,
+          9.0,
+          4.0,
+          10.0,
+          1.0,
+          7.0,
+          6.0,
+          3.0,
+          8.0
+        ],
+        "y": [
+          9.0,
+          4.0,
+          11.5,
+          6.0,
+          12.5,
+          9.0,
+          16.5,
+          9.5,
+          15.0,
+          12.0,
+          16.5,
+          15.5
+        ]
+      },
+      "expected": {
+        "intercept": 2.511,
+        "x1_coef": 0.7281,
+        "x2_coef": 0.7587,
+        "intercept_p": 0.1441,
+        "x1_p": 0.0018,
+        "x2_p": 0.0049,
+        "r_squared": 0.8062,
+        "adj_r_squared": 0.7632,
+        "F_statistic": 18.7236,
+        "F_p_value": 0.0006,
+        "df_resid": 9
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Multiple OLS regression y ~ x1 + x2. No published worked example. NIST StRD multiple-regression datasets are a recommended published substitute.",
+        "reference_implementation": "statsmodels OLS (sm.add_constant + sm.OLS)",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "logistic",
+      "category": "regression",
+      "input": {
+        "x": [
+          1.2,
+          2.1,
+          2.8,
+          3.5,
+          4.2,
+          4.9,
+          5.6,
+          6.3,
+          7.0,
+          7.7,
+          2.4,
+          3.9,
+          4.6,
+          5.3,
+          6.0,
+          6.7,
+          3.1,
+          5.0,
+          4.0,
+          6.5
+        ],
+        "y": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          1
+        ]
+      },
+      "expected": {
+        "intercept": -8.9851,
+        "x_coef": 2.0365,
+        "intercept_p": 0.033,
+        "x_p": 0.0288,
+        "odds_ratio_x": 7.6638,
+        "log_likelihood": -5.7137,
+        "pseudo_r2": 0.5848,
+        "converged": true
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Binary logistic regression y ~ x (maximum likelihood). No published worked example.",
+        "reference_implementation": "statsmodels Logit (sm.Logit, Newton-Raphson MLE, disp=0)",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": "MLE fit, converged=True. Coefficients can shift slightly with optimizer settings/tolerance."
+    },
+    {
+      "method": "one_way_anova",
+      "category": "anova",
+      "input": {
+        "groups": {
+          "A": [
+            12.1,
+            11.5,
+            12.8,
+            11.9,
+            12.3,
+            12.6,
+            11.7
+          ],
+          "B": [
+            12.8,
+            12.2,
+            13.1,
+            12.5,
+            12.9,
+            12.0,
+            13.2
+          ],
+          "C": [
+            13.5,
+            13.0,
+            13.8,
+            12.7,
+            13.3,
+            13.1,
+            12.9
+          ]
+        }
+      },
+      "expected": {
+        "F_statistic": 10.3043,
+        "df1": 2,
+        "df2": 18,
+        "p_value": 0.001,
+        "eta_squared": 0.5338
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "One-way ANOVA, 3 groups. No published worked example. NIST StRD (SRD 140) one-way ANOVA datasets (e.g. SiRstv, SmLs01) are a recommended published substitute.",
+        "reference_implementation": "pingouin.anova (F, p_unc, eta-squared); scipy.stats.f_oneway cross-checked",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": "scipy.stats.f_oneway cross-check: F=10.3043, p=0.001041 (matches pingouin)."
+    },
+    {
+      "method": "two_way_anova",
+      "category": "anova",
+      "input": {
+        "factor_A": [
+          "low",
+          "low",
+          "low",
+          "low",
+          "low",
+          "low",
+          "high",
+          "high",
+          "high",
+          "high",
+          "high",
+          "high"
+        ],
+        "factor_B": [
+          "ctrl",
+          "ctrl",
+          "ctrl",
+          "trt",
+          "trt",
+          "trt",
+          "ctrl",
+          "ctrl",
+          "ctrl",
+          "trt",
+          "trt",
+          "trt"
+        ],
+        "value": [
+          4.5,
+          5.2,
+          4.9,
+          5.0,
+          5.8,
+          5.3,
+          5.0,
+          5.9,
+          5.4,
+          6.0,
+          6.9,
+          6.4
+        ]
+      },
+      "expected": {
+        "A": {
+          "F": 11.5433,
+          "p_value": 0.0094,
+          "eta_squared": 0.5907
+        },
+        "B": {
+          "F": 9.7356,
+          "p_value": 0.0142,
+          "eta_squared": 0.5489
+        },
+        "A_x_B": {
+          "F": 1.0817,
+          "p_value": 0.3287,
+          "eta_squared": 0.1191
+        },
+        "residual": {
+          "df": 8,
+          "MS": 0.1733
+        }
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Two-way between-subjects ANOVA (2x2), 3 replicates per cell. No published worked example.",
+        "reference_implementation": "pingouin.anova (between=['A','B'])",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": "Source order from pingouin: A, B, A * B, Residual."
+    },
+    {
+      "method": "kruskal",
+      "category": "anova",
+      "input": {
+        "groups": {
+          "A": [
+            12.1,
+            11.5,
+            12.8,
+            11.9,
+            12.3,
+            12.6,
+            11.7
+          ],
+          "B": [
+            12.8,
+            12.2,
+            13.1,
+            12.5,
+            12.9,
+            12.0,
+            13.2
+          ],
+          "C": [
+            13.5,
+            13.0,
+            13.8,
+            12.7,
+            13.3,
+            13.1,
+            12.9
+          ]
+        }
+      },
+      "expected": {
+        "H_statistic": 10.8802,
+        "df": 2,
+        "p_value": 0.0043
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Kruskal-Wallis H test, 3 groups (same groups as one_way_anova). No published worked example.",
+        "reference_implementation": "scipy.stats.kruskal",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "chi_square",
+      "category": "association",
+      "input": {
+        "contingency_table": [
+          [
+            20,
+            35,
+            15
+          ],
+          [
+            30,
+            25,
+            20
+          ]
+        ]
+      },
+      "expected": {
+        "chi2_statistic": 4.2135,
+        "df": 2,
+        "p_value": 0.1216
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Chi-square test of independence, 2x3 table. No published worked example.",
+        "reference_implementation": "scipy.stats.chi2_contingency",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "fisher_exact",
+      "category": "association",
+      "input": {
+        "table_2x2": [
+          [
+            3,
+            1
+          ],
+          [
+            1,
+            3
+          ]
+        ],
+        "alternative": "two-sided"
+      },
+      "expected": {
+        "odds_ratio": 9.0,
+        "p_value": 0.4857
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Fisher's lady tasting tea, 2x2 table [[3,1],[1,3]] (published).",
+        "citation": "Fisher, R.A. (1935). The Design of Experiments. Oliver & Boyd. Lady tasting tea experiment.",
+        "reference_implementation": "scipy.stats.fisher_exact (two-sided)",
+        "verified_against_published": true
+      },
+      "flagged": false,
+      "flag_reason": null,
+      "note": "Verified: two-sided exact p=0.4857 (=34/70) by hand via the hypergeometric distribution and by scipy; odds ratio=9.0."
+    },
+    {
+      "method": "proportions_z",
+      "category": "comparison",
+      "input": {
+        "successes": [
+          120,
+          95
+        ],
+        "trials": [
+          200,
+          200
+        ],
+        "alternative": "two-sided"
+      },
+      "expected": {
+        "z_statistic": 2.5071,
+        "p_value": 0.0122
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed example dataset; no external published source.",
+        "citation": "Two-proportion z test (pooled variance). No published worked example.",
+        "reference_implementation": "statsmodels.stats.proportion.proportions_ztest (pooled)",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": null
+    },
+    {
+      "method": "shapiro",
+      "category": "normality",
+      "input": {
+        "sample": [
+          10.993,
+          9.723,
+          11.295,
+          13.046,
+          9.532,
+          9.532,
+          13.158,
+          11.535,
+          9.061,
+          11.085,
+          9.073,
+          9.069,
+          10.484,
+          6.173,
+          6.55,
+          8.875,
+          7.974,
+          10.628,
+          8.184,
+          7.175,
+          12.931,
+          9.548,
+          10.135,
+          7.151,
+          8.911,
+          10.222,
+          7.698,
+          10.751,
+          8.799,
+          9.417
+        ]
+      },
+      "expected": {
+        "W_statistic": 0.9751,
+        "p_value": 0.6867
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Constructed reproducible sample: numpy legacy seed(42), normal(mean=10, sd=2, n=30), rounded to 3 dp.",
+        "citation": "No published worked example. Shapiro-Wilk W and p are algorithm-dependent; scipy implementation used.",
+        "reference_implementation": "scipy.stats.shapiro",
+        "verified_against_published": false
+      },
+      "flagged": true,
+      "flag_reason": "No published source. Expected outputs computed with the engine reference stack (correct by construction) but not tied to a published answer key.",
+      "note": "Data generated with numpy legacy seed(42) for reproducibility; not an external published dataset."
+    },
+    {
+      "method": "bonferroni",
+      "category": "multiple_testing",
+      "input": {
+        "p_values": [
+          0.01,
+          0.04,
+          0.03,
+          0.2,
+          0.002
+        ]
+      },
+      "expected": {
+        "adjusted_p_values": [
+          0.05,
+          0.2,
+          0.15,
+          1.0,
+          0.01
+        ]
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Illustrative p-value list (constructed).",
+        "citation": "Bonferroni correction: adjusted p = min(1, m * p_i). Standard method.",
+        "reference_implementation": "statsmodels.stats.multitest.multipletests(method='bonferroni')",
+        "verified_against_published": true
+      },
+      "flagged": false,
+      "flag_reason": null,
+      "note": "Verified by hand: m=5, adjusted = min(1, 5*p). Input p-values are illustrative, not from a dataset."
+    },
+    {
+      "method": "bh",
+      "category": "multiple_testing",
+      "input": {
+        "p_values": [
+          0.01,
+          0.04,
+          0.03,
+          0.2,
+          0.002
+        ]
+      },
+      "expected": {
+        "adjusted_p_values": [
+          0.025,
+          0.05,
+          0.05,
+          0.2,
+          0.01
+        ]
+      },
+      "tolerance": {
+        "absolute": 0.0001
+      },
+      "source": {
+        "dataset": "Illustrative p-value list (constructed).",
+        "citation": "Benjamini, Y. & Hochberg, Y. (1995). 'Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing'. JRSS Series B 57(1):289-300. BH step-up adjusted p-values.",
+        "reference_implementation": "statsmodels.stats.multitest.multipletests(method='fdr_bh')",
+        "verified_against_published": true
+      },
+      "flagged": false,
+      "flag_reason": null,
+      "note": "Verified by hand against the BH step-up algorithm. Input p-values are illustrative, not from a dataset."
+    }
+  ]
+}

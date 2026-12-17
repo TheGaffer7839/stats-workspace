@@ -1,0 +1,11 @@
+[project]
+name = "stats-workspace-backend"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = ["fastapi>=0.115","uvicorn","python-multipart","pydantic>=2.12,<3","pandas>=2.2","scipy>=1.13","pingouin","statsmodels>=0.14","numpy>=1.26","python-dotenv>=1","httpx2"]
+
+[dependency-groups]
+dev = ["pytest","ruff"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

@@ -1,0 +1,207 @@
+import os
+from io import BytesIO
+
+import pandas as pd
+from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
+from pydantic import Field, JsonValue
+
+from contract import Design, Model, Result
+from llm.client import Client, ProviderError
+from llm.interpret import Interpretation, interpret
+from llm.planning import (
+    Confirmation,
+    InvalidPlan,
+    Plan,
+    PlanRequest,
+    confirm,
+    make_plan,
+)
+from registry import METHODS
+from registry.catalogue import catalogue
+from store import Store
+
+
+class Changes(Model):
+    params: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class Run(Changes):
+    dataset_id: str
+    method: str
+    question: str
+    design: Design
+
+
+def parse(raw):
+    if b"\x00" in raw:
+        raise ValueError("Invalid CSV")
+    df = pd.read_csv(BytesIO(raw), encoding="utf-8-sig", low_memory=False)
+    if df.empty or not isinstance(df.index, pd.RangeIndex):
+        raise ValueError("Expected CSV header and matching data rows")
+    return df
+
+
+def metrics(r):
+    items = {s.name: (s.value, s.unit) for s in r.stats}
+    if r.test:
+        for name in ("statistic", "p", "df"):
+            value = getattr(r.test, name)
+            if value is not None:
+                items[name] = (value, None)
+    return items
+
+
+def compare(a, b):
+    left, right = metrics(a), metrics(b)
+    same = (
+        a.method == b.method
+        and a.design.variables == b.design.variables
+        and a.design.sampling == b.design.sampling
+        and a.design.unit == b.design.unit
+        and [g.label for g in a.design.groups or []]
+        == [g.label for g in b.design.groups or []]
+    )
+    rows = []
+    for name in sorted(left.keys() | right.keys()):
+        x, u = left.get(name, (None, None))
+        y, v = right.get(name, (None, None))
+        ok = (
+            same
+            and u == v
+            and isinstance(x, (int, float))
+            and isinstance(y, (int, float))
+        )
+        row = {"name": name, "comparable": ok}
+        if name in left:
+            row["a"] = x
+        if name in right:
+            row["b"] = y
+        if ok:
+            row["absolute_difference"] = abs(x - y)
+        rows.append(row)
+    return {"a": a, "b": b, "metrics": rows}
+
+
+def create_app(path=None, llm_client=None):
+    app = FastAPI(title="Statistics workspace")
+    store = Store(path or os.environ.get("STATS_DB", "var/workspace.sqlite3"))
+    app.state.store = store
+    app.state.llm = llm_client if llm_client is not None else Client()
+
+    @app.exception_handler(LookupError)
+    def missing(request, exc):
+        return JSONResponse({"detail": str(exc)}, 404)
+
+    @app.exception_handler(ValueError)
+    def invalid(request, exc):
+        return JSONResponse({"detail": str(exc)}, 422)
+
+    @app.post("/datasets")
+    def upload(file: UploadFile, session_id: str | None = Form(None)):
+        raw = file.file.read(10 * 1024 * 1024 + 1)
+        if len(raw) > 10 * 1024 * 1024:
+            raise HTTPException(413, "CSV exceeds 10 MiB")
+        df = parse(raw)
+        return dict(
+            **store.upload(raw, session_id),
+            profile={
+                "columns": list(df),
+                "dtypes": df.dtypes.astype(str).to_dict(),
+                "missing": df.isna().sum().to_dict(),
+                "n": len(df),
+            },
+        )
+
+    def execute(body, parent=None):
+        if body.method not in METHODS:
+            raise ValueError("Unknown method")
+        ds = store.dataset(body.dataset_id)
+        method = METHODS[body.method](
+            ds["session_id"], body.question, ds["hash"], parent
+        )
+        result = method.run(parse(ds["file"]), body.design, body.params)
+        return store.save(body.dataset_id, result)
+
+    @app.post("/runs")
+    def run(body: Run) -> Result:
+        return execute(body)
+
+    @app.post("/runs/{id}/rerun")
+    def rerun(id: str, body: Changes) -> Result:
+        key, r = store.run(id)
+        return execute(
+            Run(
+                dataset_id=key,
+                method=r.method,
+                question=r.question,
+                design=r.design,
+                params=r.provenance.execution_params | body.params,
+            ),
+            id,
+        )
+
+    @app.get("/runs/{id}")
+    def get(id: str) -> Result:
+        return store.run(id)[1]
+
+    @app.get("/compare")
+    def comparison(a: str, b: str):
+        return compare(store.run(a)[1], store.run(b)[1])
+
+    @app.get("/sessions/{id}/history")
+    def history(id: str) -> list[Result]:
+        return store.history(id)
+
+    @app.get("/sessions/{id}/integrity")
+    def integrity(id: str):
+        return store.integrity(id)
+
+    @app.exception_handler(ProviderError)
+    def provider_error(request, exc):
+        return JSONResponse({"detail": str(exc)}, 502)
+
+    @app.get("/methods")
+    def methods():
+        return catalogue()
+
+    @app.post("/plan")
+    def plan(body: PlanRequest) -> Plan:
+        ds = store.dataset(body.dataset_id)
+        if ds["session_id"] != body.session_id:
+            raise HTTPException(404, "Dataset not found in session")
+        try:
+            item = make_plan(app.state.llm, body.question, parse(ds["file"]))
+        except InvalidPlan as exc:
+            raise HTTPException(422, detail=exc.args[0]) from exc
+        store.save_plan(body.dataset_id, item)
+        return item
+
+    @app.post("/plan/{plan_id}/confirm")
+    def confirm_plan(plan_id: str, body: Confirmation) -> Result:
+        row = store.plan(plan_id)
+        item = Plan.model_validate_json(row["payload"])
+        choice, design = confirm(item, body)
+        return execute(
+            Run(
+                dataset_id=row["dataset_id"],
+                method=choice.method,
+                params=choice.params,
+                question=item.question,
+                design=design,
+            )
+        )
+
+    @app.post("/runs/{id}/interpret")
+    def explain(id: str) -> Interpretation:
+        _, result = store.run(id)
+        snapshot = store.integrity(result.session_id)
+        revision = snapshot["correction_revision"]
+        cached = store.interpretation(id, revision)
+        if cached:
+            return Interpretation.model_validate_json(cached)
+        item = interpret(app.state.llm, result, snapshot)
+        store.cache_interpretation(id, revision, item)
+        return item
+
+    return app
