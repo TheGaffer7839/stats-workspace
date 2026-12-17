@@ -34,9 +34,9 @@ export const CompareGroupsSchema = z.object({
     "Optional parent Result object to render as a 25%-opacity ghost overlay."
   ),
   dataRef: z
-    .string()
+    .literal("observations")
     .optional()
-    .describe("Data key in result.data (defaults to observations)."),
+    .describe('Result.data key "observations", independent of CSV column names.'),
   span: z
     .number()
     .optional()

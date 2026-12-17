@@ -206,7 +206,7 @@ export function Workspace() {
     setCompositionBase(run);
     setComposeMode("streaming");
     setOpenuiProgram("");
-    setComposeReason("composing layout via OpenUI Gateway…");
+    setComposeReason("composing layout with OpenUI…");
 
     const payload = {
       run_id: run.id,
@@ -282,7 +282,7 @@ export function Workspace() {
       if (!accumulated.trim()) {
         setComposeMode("fallback");
         setOpenuiProgram(null);
-        setComposeReason("empty stream from gateway");
+        setComposeReason("empty stream from provider");
       } else {
         // Never execute partial Query declarations from a broken stream.
         const parsed = createParser(
@@ -740,7 +740,7 @@ export function Workspace() {
                     onClick={() => void composeWithOpenUI(activeRun)}
                     className="rounded border border-accent/45 bg-accent/10 px-2 py-0.5 text-[10px] text-accent transition-colors hover:bg-accent hover:text-bg-0"
                   >
-                    compose via gateway
+                    compose layout
                   </button>
                   {isOpenUIRendering && (
                     <button

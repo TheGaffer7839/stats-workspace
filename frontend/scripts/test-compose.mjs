@@ -16,6 +16,8 @@ registerHooks({
 
 const { POST } = await import("../src/app/api/compose/route.ts");
 process.env.THESYS_API_KEY = "offline-test-only";
+delete process.env.OPENUI_BASE_URL;
+delete process.env.OPENUI_MODEL;
 const metadata = {
   question: "Compare scores", method: "welch_t", status: "success",
   run_id: "run", session_id: "session",
@@ -39,7 +41,8 @@ injected.editable_params[0].choices = [marker];
 injected.assumptions[0].detail = String(marker);
 
 let calls = 0;
-globalThis.fetch = async (_url, { body }) => {
+globalThis.fetch = async (url, { body }) => {
+  assert.equal(url, "https://api.thesys.dev/v1/chat/completions");
   calls++;
   assert.ok(!body.includes(String(marker)));
   const { messages } = JSON.parse(body);
@@ -57,3 +60,30 @@ assert.equal((await send({ ...metadata, question: { stats: [marker] } })).status
 assert.equal((await send({ ...metadata, editable_params: [{ ...metadata.editable_params[0], min: { p: marker } }] })).status, 400);
 assert.equal(calls, 1);
 console.log("PASS compose sent only approved metadata. Nested statistic injections rejected before fetch.");
+
+process.env.OPENUI_BASE_URL = "https://provider.example/custom/v1///";
+process.env.OPENUI_MODEL = "test/model";
+globalThis.fetch = async (url, { body, redirect }) => {
+  assert.equal(url, "https://provider.example/custom/v1/chat/completions");
+  assert.equal(redirect, "error");
+  const payload = JSON.parse(body);
+  assert.deepEqual(Object.keys(payload).sort(), ["messages", "model", "stream"]);
+  assert.equal(payload.model, "test/model");
+  assert.equal(payload.stream, true);
+  assert.match(payload.messages[0].content, /scatter = CompareGroups/);
+  const events = ["root = ", "Stack([row])"].map((content) =>
+    "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\r\n\r\n"
+  );
+  return new Response(events.join("") + "data: [DONE]\n\n");
+};
+const custom = await send({ ...metadata, method: "pearson" });
+assert.equal(await custom.text(), "root = Stack([row])");
+globalThis.fetch = async () => new Response("private provider detail", { status: 429 });
+const failed = await send(metadata);
+assert.equal(failed.status, 502);
+assert.doesNotMatch(await failed.text(), /private provider detail/);
+globalThis.fetch = async () => { throw new Error("connection failure"); };
+assert.equal((await send(metadata)).status, 502);
+delete process.env.THESYS_API_KEY;
+assert.equal((await send(metadata)).status, 503);
+console.log("PASS default and custom provider routes, streaming, provider failures and missing key.");
