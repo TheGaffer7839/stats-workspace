@@ -12,6 +12,7 @@ type InsightTab = "tldr" | "visual" | "technical";
 
 interface InsightCardProps {
   result: Result;
+  summary?: string;
   ghostResult?: Result | null;
   integrityEntry?: IntegrityTestEntry | null;
   isMock?: boolean;
@@ -20,6 +21,7 @@ interface InsightCardProps {
 
 export function InsightCard({
   result,
+  summary,
   ghostResult = null,
   integrityEntry = null,
   isMock = false,
@@ -79,10 +81,10 @@ export function InsightCard({
               <h1 className="text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-text-hi">
                 {result.question}
               </h1>
-              {!isMock && (
+              {!isMock && !summary && (
                 <span className="inline-flex items-center gap-1 rounded border border-line bg-bg-2 px-2 py-0.5 font-mono text-[11px] text-text-mid">
                   <Clock className="h-3 w-3 text-accent" />
-                  interpretation pending
+                  backend result
                 </span>
               )}
             </div>
@@ -117,12 +119,7 @@ export function InsightCard({
               </p>
             ) : (
               <p className="text-[14px] leading-relaxed text-text-mid">
-                Interpretation pending — awaiting AI interpret endpoint. Every
-                number below is read directly from the backend{" "}
-                <span className="font-mono text-[12px] text-text-hi">
-                  Result
-                </span>{" "}
-                object.
+                {summary || "Values are read directly from the backend Result."}
               </p>
             )}
           </div>

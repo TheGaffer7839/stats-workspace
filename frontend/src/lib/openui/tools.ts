@@ -125,7 +125,7 @@ export const OPENUI_TOOL_SPECS: ToolSpec[] = [
   {
     name: "interpret",
     description:
-      "Request interpretation metadata for a run_id. Hits GET /api/backend/runs/{run_id} and returns interpretation status (pending until the backend interpret endpoint exists) with zero invented statistics.",
+      "Optional interpretation of the original run only. Use a fixed run_id, never a reactive child ID.",
     inputSchema: {
       type: "object",
       properties: {
@@ -137,9 +137,9 @@ export const OPENUI_TOOL_SPECS: ToolSpec[] = [
       type: "object",
       properties: {
         run_id: { type: "string" },
-        status: { type: "string" },
-        headline: { type: "string" },
-        summary: { type: "string" },
+        tldr: { type: "string" },
+        technical: { type: "string" },
+        caveats: { type: "array" },
       },
     },
     annotations: { readOnlyHint: true },
@@ -148,6 +148,7 @@ export const OPENUI_TOOL_SPECS: ToolSpec[] = [
 
 export interface ToolProviderCallbacks {
   useMock: boolean;
+  base: Result | null;
   onRunFetched?: (result: Result) => void;
   onRerunCreated?: (child: Result) => void;
   onIntegrityFetched?: (integrity: IntegritySnapshot) => void;
@@ -205,16 +206,24 @@ export function createBackendToolProvider(callbacks: ToolProviderCallbacks) {
   const runCache = new Map<string, Result>();
   const rerunCache = new Map<string, Result>();
 
+  const comparisons = new Map<string, CompareResponse>();
+  let baseRequest: Promise<Result> | undefined;
+  const summaries = new Map<string, string>();
+  let interpretation: Promise<unknown> | undefined;
+
   const fetchRun = async (runId: string): Promise<Result> => {
     const cached = runCache.get(runId);
     if (cached) return cached;
-    const res = await api.getRun(runId, callbacks.useMock);
-    runCache.set(runId, res);
-    callbacks.onRunFetched?.(res);
-    return res;
+    if (runId !== callbacks.base?.id) throw new Error("Unknown workspace run");
+    baseRequest ??= api.getRun(runId, callbacks.useMock).then((res) => {
+      runCache.set(runId, res);
+      callbacks.onRunFetched?.(res);
+      return res;
+    });
+    return baseRequest;
   };
 
-  return {
+  const tools = {
     get_result: async (args: Record<string, unknown>) => {
       const runId = String(args.run_id ?? "");
       if (!runId) throw new Error("get_result requires run_id");
@@ -225,6 +234,7 @@ export function createBackendToolProvider(callbacks: ToolProviderCallbacks) {
       const runId = String(args.run_id ?? "");
       if (!runId) throw new Error("rerun requires run_id");
 
+      if (runId !== callbacks.base?.id) throw new Error("Invalid rerun base");
       const base = await fetchRun(runId);
       const nextParams = normalizeRerunParams(args);
 
@@ -273,14 +283,16 @@ export function createBackendToolProvider(callbacks: ToolProviderCallbacks) {
       const a = String(args.a ?? "");
       const b = String(args.b ?? "");
       if (!a || !b) throw new Error("compare requires both a and b run IDs");
+      if (!runCache.has(a) || !runCache.has(b)) throw new Error("Unknown comparison");
       const cmp = await api.compareRuns(a, b, callbacks.useMock);
+      comparisons.set(a + ":" + b, cmp);
       callbacks.onCompareFetched?.(cmp);
       return cmp;
     },
 
     get_integrity: async (args: Record<string, unknown>) => {
       const sessionId = String(args.session_id ?? "");
-      if (!sessionId) throw new Error("get_integrity requires session_id");
+      if (!sessionId || sessionId !== callbacks.base?.session_id) throw new Error("get_integrity requires session_id");
       const integ = await api.getSessionIntegrity(sessionId, callbacks.useMock);
       callbacks.onIntegrityFetched?.(integ);
       return integ;
@@ -288,14 +300,21 @@ export function createBackendToolProvider(callbacks: ToolProviderCallbacks) {
 
     interpret: async (args: Record<string, unknown>) => {
       const runId = String(args.run_id ?? "");
-      if (!runId) throw new Error("interpret requires run_id");
-      const res = await fetchRun(runId);
-      return {
-        run_id: res.id,
-        status: "pending",
-        headline: res.question,
-        summary: "Interpretation pending — awaiting AI interpret endpoint.",
-      };
+      // A reactive child must never initiate a language model call.
+      if (callbacks.useMock || runId !== callbacks.base?.id) return {};
+      interpretation ??= api.interpretRun(runId).then((text) => {
+        summaries.set(runId, text.tldr);
+        return { ...text, run_id: runId };
+      }).catch(() => ({}));
+      return interpretation;
     },
+  };
+
+  // A program can supply references, never the content of a result or comparison.
+  return {
+    tools,
+    result: (id: string) => runCache.get(id),
+    comparison: (a: string, b: string) => comparisons.get(a + ":" + b),
+    summary: (id: string) => summaries.get(id),
   };
 }

@@ -157,6 +157,12 @@ export const api = {
     };
   },
 
+  async interpretRun(id: string) {
+    return requestJson<{ tldr: string; technical: string; caveats: string[]; warning: boolean }>(
+      `/runs/${encodeURIComponent(id)}/interpret`, { method: "POST" }
+    );
+  },
+
   async getRun(id: string, useMock = IS_MOCK_DEFAULT): Promise<Result> {
     if (useMock) {
       const found = mockStore.runs.find((r) => r.id === id);

@@ -57,17 +57,16 @@ export const ParamsPanelSchema = z.object({
   result: QueryPayloadSchema.describe(
     "Result object from get_result or rerun Query."
   ),
-  confidence_level: reactiveSchema(z.number())
-    .optional()
-    .describe(
-      "Reactive $variable binding for confidence_level (0.5 to 0.999), e.g. $confidence."
-    ),
-  group_a: reactiveSchema(z.string())
-    .optional()
-    .describe("Reactive $variable binding for group_a contrast label."),
-  group_b: reactiveSchema(z.string())
-    .optional()
-    .describe("Reactive $variable binding for group_b contrast label."),
+  // Mark the final Zod node. optional() and describe() create new schemas.
+  confidence_level: reactiveSchema(
+    z.number().optional().describe("Reactive $confidence binding (0.5 to 0.999).")
+  ),
+  group_a: reactiveSchema(
+    z.string().optional().describe("Reactive $groupA contrast label.")
+  ),
+  group_b: reactiveSchema(
+    z.string().optional().describe("Reactive $groupB contrast label.")
+  ),
   span: z
     .number()
     .optional()

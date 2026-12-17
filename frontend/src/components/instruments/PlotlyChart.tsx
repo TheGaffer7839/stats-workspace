@@ -50,9 +50,14 @@ export function PlotlyChart({
     const el = containerRef.current;
     if (!el) return;
 
-    const observer = new ResizeObserver(() => {
-      if (plotlyRef.current && el) {
-        plotlyRef.current.Plots.resize(el);
+    // A layout swap can detach the plot before Plotly's delayed resize runs.
+    const visible = () => el.isConnected && el.clientWidth > 0 && el.clientHeight > 0;
+    const observer = new ResizeObserver(async () => {
+      if (!plotlyRef.current || !visible()) return;
+      try {
+        await plotlyRef.current.Plots.resize(el);
+      } catch (error) {
+        if (visible()) console.error("Plot resize failed", error);
       }
     });
     observer.observe(el);

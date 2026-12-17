@@ -18,6 +18,7 @@ import type {
   Result,
   Scalar,
 } from "@/types/result";
+import type { createBackendToolProvider } from "./tools";
 import { findStat } from "@/lib/format";
 import { CardShell } from "@/components/instruments/CardShell";
 import { CIRuler as BaseCIRuler } from "@/components/instruments/CIRuler";
@@ -39,6 +40,8 @@ import {
 } from "./schemas";
 
 export interface OpenUIHostContextValue {
+  source: ReturnType<typeof createBackendToolProvider>;
+  onActiveRun: (id: string) => void;
   isMock: boolean;
   integrity: IntegritySnapshot;
   dataset: DatasetUploadResponse | null;
@@ -112,7 +115,8 @@ function OpenUIInsightCard({
   props,
 }: ComponentRenderProps<z.infer<typeof InsightCardSchema>>) {
   const host = useContext(OpenUIHostContext);
-  if (!isResultLike(props.result)) {
+  const result = isResultLike(props.result) ? host?.source.result(props.result.id) : undefined;
+  if (!result) {
     return (
       <div className={spanClass(props.span, 12)}>
         <SkeletonCard tag="insight.card" />
@@ -120,9 +124,8 @@ function OpenUIInsightCard({
     );
   }
 
-  const result = props.result;
   const ghostResult = isResultLike(props.ghostResult)
-    ? props.ghostResult
+    ? host?.source.result(props.ghostResult.id)
     : null;
   const integrityEntry = result.test
     ? host?.integrity.tests.find(
@@ -136,6 +139,7 @@ function OpenUIInsightCard({
         result={result}
         ghostResult={ghostResult}
         integrityEntry={integrityEntry}
+        summary={props.interpretation?.run_id === result.id ? host?.source.summary(result.id) : undefined}
         isMock={host?.isMock ?? false}
         index={0}
       />
@@ -147,7 +151,8 @@ function OpenUICompareGroups({
   props,
 }: ComponentRenderProps<z.infer<typeof CompareGroupsSchema>>) {
   const host = useContext(OpenUIHostContext);
-  if (!isResultLike(props.result)) {
+  const result = isResultLike(props.result) ? host?.source.result(props.result.id) : undefined;
+  if (!result) {
     return (
       <div className={spanClass(props.span, 8)}>
         <SkeletonCard tag="compare.groups" />
@@ -156,13 +161,13 @@ function OpenUICompareGroups({
   }
 
   const ghostResult = isResultLike(props.ghostResult)
-    ? props.ghostResult
+    ? host?.source.result(props.ghostResult.id)
     : null;
 
   return (
     <div className={spanClass(props.span, 8)}>
       <BaseCompareGroups
-        result={props.result}
+        result={result}
         dataRef={props.dataRef ?? "observations"}
         ghostResult={ghostResult}
         isMock={host?.isMock ?? false}
@@ -176,7 +181,8 @@ function OpenUICIRuler({
   props,
 }: ComponentRenderProps<z.infer<typeof CIRulerSchema>>) {
   const host = useContext(OpenUIHostContext);
-  if (!isResultLike(props.result)) {
+  const result = isResultLike(props.result) ? host?.source.result(props.result.id) : undefined;
+  if (!result) {
     return (
       <div className={spanClass(props.span, 12)}>
         <SkeletonCard tag="ci.ruler" />
@@ -184,8 +190,7 @@ function OpenUICIRuler({
     );
   }
 
-  const result = props.result;
-  const ghost = isResultLike(props.ghostResult) ? props.ghostResult : null;
+  const ghost = isResultLike(props.ghostResult) ? host?.source.result(props.ghostResult.id) : null;
   const diffStat = findStat(result, "mean_difference") ?? findStat(result, "r");
   const ghostDiffStat = ghost
     ? findStat(ghost, "mean_difference") ?? findStat(ghost, "r")
@@ -230,20 +235,16 @@ function OpenUIParamsPanel({
   const isQueryLoading = useIsQueryLoading();
   const triggerAction = useTriggerAction();
 
-  const confField = useStateField<number | undefined>(
-    "confidence_level",
-    props.confidence_level as number | undefined
-  );
-  const groupAField = useStateField<string | undefined>(
-    "group_a",
-    props.group_a as string | undefined
-  );
-  const groupBField = useStateField<string | undefined>(
-    "group_b",
-    props.group_b as string | undefined
-  );
+  const confField = useStateField("confidence_level", props.confidence_level);
+  const groupAField = useStateField("group_a", props.group_a);
+  const groupBField = useStateField("group_b", props.group_b);
 
-  if (!isResultLike(props.result)) {
+  const result = isResultLike(props.result) ? host?.source.result(props.result.id) : undefined;
+  const onActiveRun = host?.onActiveRun;
+  React.useEffect(() => {
+    if (result) onActiveRun?.(result.id);
+  }, [result, onActiveRun]);
+  if (!result) {
     return (
       <div className={spanClass(props.span, 4)}>
         <SkeletonCard tag="params.panel" />
@@ -251,7 +252,6 @@ function OpenUIParamsPanel({
     );
   }
 
-  const result = props.result;
   const controlledValues: Partial<Record<string, Scalar>> = {};
   if (confField.isReactive && typeof confField.value === "number") {
     controlledValues.confidence_level = confField.value;
@@ -316,14 +316,15 @@ function OpenUIRunCompareCard({
   if (!isCompareLike(props.comparison)) {
     return null;
   }
-  if (props.comparison.a.id === props.comparison.b.id) {
+  const comparison = host?.source.comparison(props.comparison.a.id, props.comparison.b.id);
+  if (!comparison || comparison.a.id === comparison.b.id) {
     return null;
   }
 
   return (
     <div className={spanClass(props.span, 12)}>
       <BaseRunCompareCard
-        comparison={props.comparison}
+        comparison={comparison}
         isMock={host?.isMock ?? false}
         onClose={() => host?.onCloseCompare()}
       />
@@ -335,10 +336,7 @@ function OpenUIDataPreviewCard({
   props,
 }: ComponentRenderProps<z.infer<typeof DataPreviewCardSchema>>) {
   const host = useContext(OpenUIHostContext);
-  const ds =
-    (props.dataset as DatasetUploadResponse | undefined) ??
-    host?.dataset ??
-    null;
+  const ds = host?.dataset ?? null;
   if (!host) return null;
 
   return (
@@ -362,7 +360,7 @@ function OpenUIDesignConfirmCard({
   return (
     <div className={spanClass(props.span, 12)}>
       <BaseDesignConfirmCard
-        datasetId={props.datasetId ?? host.dataset.dataset_id}
+        datasetId={host.dataset.dataset_id}
         profile={host.dataset.profile}
         confirmedDesign={host.confirmedDesign}
         onConfirmAndRun={host.onConfirmAndRun}

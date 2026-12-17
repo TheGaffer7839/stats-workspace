@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createParser } from "@openuidev/lang-core";
 import { Renderer, type ActionEvent, type OpenUIError } from "@openuidev/react-lang";
 import { Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
@@ -108,8 +109,9 @@ export function Workspace() {
   const [composeMode, setComposeMode] = useState<ComposeMode>(
     initialMock ? "fallback" : "idle"
   );
+  const [compositionBase, setCompositionBase] = useState<Result | null>(null);
   const [openuiProgram, setOpenuiProgram] = useState<string | null>(null);
-  const [openuiStreaming, setOpenuiStreaming] = useState(false);
+  const openuiStreaming = composeMode === "streaming";
   const [composeReason, setComposeReason] = useState<string | null>(
     initialMock ? "mock mode active" : null
   );
@@ -201,8 +203,8 @@ export function Workspace() {
       controller.abort("timeout");
     }, COMPOSE_TIMEOUT_MS);
 
+    setCompositionBase(run);
     setComposeMode("streaming");
-    setOpenuiStreaming(true);
     setOpenuiProgram("");
     setComposeReason("composing layout via OpenUI Gateway…");
 
@@ -225,7 +227,6 @@ export function Workspace() {
           type: p.type,
           min: p.min ?? null,
           max: p.max ?? null,
-          choices: p.choices ?? null,
           step: p.step ?? null,
         })),
       assumptions: run.assumptions.map((a) => ({
@@ -242,6 +243,7 @@ export function Workspace() {
         signal: controller.signal,
       });
 
+      if (composeAbortRef.current !== controller) return;
       if (!response.ok || !response.body) {
         let reason = `HTTP ${response.status}`;
         try {
@@ -258,7 +260,6 @@ export function Workspace() {
           // ignore
         }
         setComposeMode("fallback");
-        setOpenuiStreaming(false);
         setOpenuiProgram(null);
         setComposeReason(reason);
         return;
@@ -267,28 +268,38 @@ export function Workspace() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let accumulated = "";
-      setComposeMode("openui");
 
       while (true) {
         const { value, done } = await reader.read();
+        if (composeAbortRef.current !== controller) return;
         if (done) break;
         const chunk = decoder.decode(value, { stream: true });
         if (chunk) {
           accumulated += chunk;
-          setOpenuiProgram(accumulated);
         }
       }
 
-      setOpenuiStreaming(false);
       if (!accumulated.trim()) {
         setComposeMode("fallback");
         setOpenuiProgram(null);
         setComposeReason("empty stream from gateway");
       } else {
+        // Never execute partial Query declarations from a broken stream.
+        const parsed = createParser(
+          statsOpenUILibrary.toJSONSchema(), "Stack"
+        ).parse(accumulated);
+        if (parsed.root?.typeName !== "Stack" || parsed.meta.incomplete ||
+            !Array.isArray(parsed.root.props.children) || !parsed.root.props.children.length ||
+            parsed.meta.unresolved.length || !parsed.queryStatements.length ||
+            parsed.mutationStatements.length) {
+          throw new Error("Invalid OpenUI layout");
+        }
+        setOpenuiProgram(accumulated);
+        setComposeMode("openui");
         setComposeReason("composed by OpenUI");
       }
     } catch (err: unknown) {
-      setOpenuiStreaming(false);
+      if (composeAbortRef.current !== controller) return;
       if (controller.signal.aborted && controller.signal.reason === "timeout") {
         setComposeMode("fallback");
         setOpenuiProgram(null);
@@ -310,9 +321,10 @@ export function Workspace() {
   const handleLoadFixtureProgram = useCallback(() => {
     if (!activeRun) return;
     composeAbortRef.current?.abort();
+    setCompositionBase(activeRun);
+    composeAbortRef.current = null;
     const program = buildFixtureOpenUIProgram(activeRun);
     setOpenuiProgram(program);
-    setOpenuiStreaming(false);
     setComposeMode("fixture");
     setComposeReason("fixture OpenUI Lang active (no LLM key)");
   }, [activeRun]);
@@ -334,7 +346,6 @@ export function Workspace() {
       setIntegrity(emptyIntegrity());
       setComposeMode("idle");
       setOpenuiProgram(null);
-      setOpenuiStreaming(false);
       setComposeReason(null);
       setNotice(
         "Switched to Live FastAPI backend (http://localhost:8000). Upload a CSV to start."
@@ -355,7 +366,6 @@ export function Workspace() {
       setIntegrity(snap.integrity);
       setComposeMode("fallback");
       setOpenuiProgram(null);
-      setOpenuiStreaming(false);
       setComposeReason("mock mode active");
       setNotice("Switched to local mock Welch t-test fixture.");
     }
@@ -544,6 +554,7 @@ export function Workspace() {
     () =>
       createBackendToolProvider({
         useMock: isMock,
+        base: compositionBase,
         onRunFetched: (res) => {
           setRuns((prev) =>
             prev.some((r) => r.id === res.id) ? prev : [...prev, res]
@@ -553,17 +564,18 @@ export function Workspace() {
           setRuns((prev) =>
             prev.some((r) => r.id === child.id) ? prev : [...prev, child]
           );
-          setActiveRunId(child.id);
         },
         onIntegrityFetched: (nextInteg) => {
           setIntegrity(nextInteg);
         },
       }),
-    [isMock]
+    [isMock, compositionBase]
   );
 
   const hostBridgeValue = useMemo<OpenUIHostContextValue>(
     () => ({
+      source: toolProvider,
+      onActiveRun: setActiveRunId,
       isMock,
       integrity,
       dataset,
@@ -574,7 +586,11 @@ export function Workspace() {
       compareRunId,
       onUploadFile: handleUploadFile,
       onConfirmAndRun: handleConfirmAndRun,
-      onHostRerun: handleRerun,
+      onHostRerun: (params) => {
+        setComposeMode("fallback");
+        setComposeReason("control has no reactive binding");
+        void handleRerun(params);
+      },
       onPinCompare: handlePinCompare,
       onCloseCompare: () => {
         setCompareRunId(null);
@@ -582,6 +598,7 @@ export function Workspace() {
       },
     }),
     [
+      toolProvider,
       isMock,
       integrity,
       dataset,
@@ -689,7 +706,7 @@ export function Workspace() {
               <div className="col-span-12 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg-1/80 px-3 py-1.5 font-mono text-[11px]">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-3.5 w-3.5 text-accent" />
-                  {composeMode === "openui" && (
+                  {(composeMode === "openui" || openuiStreaming) && (
                     <span className="rounded border border-accent/45 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">
                       {openuiStreaming ? "openui streaming…" : "openui composed"}
                     </span>
@@ -751,7 +768,7 @@ export function Workspace() {
                     library={statsOpenUILibrary}
                     response={openuiProgram}
                     isStreaming={openuiStreaming}
-                    toolProvider={toolProvider}
+                    toolProvider={toolProvider.tools}
                     onAction={handleOpenUIAction}
                     onError={handleOpenUIError}
                   />
