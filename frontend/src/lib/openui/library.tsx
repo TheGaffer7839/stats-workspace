@@ -1,0 +1,486 @@
+"use client";
+
+import React, { createContext, useContext } from "react";
+import {
+  createLibrary,
+  defineComponent,
+  useIsQueryLoading,
+  useStateField,
+  useTriggerAction,
+  type ComponentRenderProps,
+} from "@openuidev/react-lang";
+import { z } from "zod/v4";
+import type {
+  CompareResponse,
+  DatasetUploadResponse,
+  Design,
+  IntegritySnapshot,
+  Result,
+  Scalar,
+} from "@/types/result";
+import { findStat } from "@/lib/format";
+import { CardShell } from "@/components/instruments/CardShell";
+import { CIRuler as BaseCIRuler } from "@/components/instruments/CIRuler";
+import { CompareGroups as BaseCompareGroups } from "@/components/instruments/CompareGroups";
+import { DataPreviewCard as BaseDataPreviewCard } from "@/components/instruments/DataPreviewCard";
+import { DesignConfirmCard as BaseDesignConfirmCard } from "@/components/instruments/DesignConfirmCard";
+import { InsightCard as BaseInsightCard } from "@/components/instruments/InsightCard";
+import { ParamsPanel as BaseParamsPanel } from "@/components/instruments/ParamsPanel";
+import { RunCompareCard as BaseRunCompareCard } from "@/components/instruments/RunCompareCard";
+import {
+  CIRulerSchema,
+  COMPONENT_DESCRIPTIONS,
+  CompareGroupsSchema,
+  DataPreviewCardSchema,
+  DesignConfirmCardSchema,
+  InsightCardSchema,
+  ParamsPanelSchema,
+  RunCompareCardSchema,
+} from "./schemas";
+
+export interface OpenUIHostContextValue {
+  isMock: boolean;
+  integrity: IntegritySnapshot;
+  dataset: DatasetUploadResponse | null;
+  datasetFilename: string | null;
+  sampleRows: { headers: string[]; rows: string[][] } | null;
+  confirmedDesign: {
+    method: string;
+    question: string;
+    design: Design;
+  } | null;
+  pinnedRunId: string | null;
+  compareRunId: string | null;
+  onUploadFile: (file: File) => void;
+  onConfirmAndRun: (payload: {
+    dataset_id: string;
+    method: string;
+    question: string;
+    design: Design;
+  }) => void;
+  onHostRerun: (params: Record<string, Scalar>) => void;
+  onPinCompare: () => void;
+  onCloseCompare: () => void;
+}
+
+const OpenUIHostContext = createContext<OpenUIHostContextValue | null>(null);
+
+export const OpenUIHostProvider = OpenUIHostContext.Provider;
+
+function isResultLike(val: unknown): val is Result {
+  if (!val || typeof val !== "object") return false;
+  const candidate = val as Partial<Result>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.method === "string" &&
+    Array.isArray(candidate.stats) &&
+    Boolean(candidate.design)
+  );
+}
+
+function isCompareLike(val: unknown): val is CompareResponse {
+  if (!val || typeof val !== "object") return false;
+  const candidate = val as Partial<CompareResponse>;
+  return (
+    isResultLike(candidate.a) &&
+    isResultLike(candidate.b) &&
+    Array.isArray(candidate.metrics)
+  );
+}
+
+function SkeletonCard({ tag }: { tag: string }) {
+  return (
+    <div className="rounded-[10px] border border-line bg-bg-1 p-4 animate-pulse space-y-3">
+      <div className="font-mono text-[11px] text-text-lo">
+        {tag} · hydrating query…
+      </div>
+      <div className="h-5 w-2/3 rounded bg-bg-2" />
+      <div className="h-24 w-full rounded bg-bg-2/70" />
+    </div>
+  );
+}
+
+function spanClass(span?: number, fallback = 12): string {
+  const s = span ?? fallback;
+  if (s <= 4) return "col-span-12 xl:col-span-4";
+  if (s <= 6) return "col-span-12 xl:col-span-6";
+  if (s <= 8) return "col-span-12 xl:col-span-8";
+  return "col-span-12";
+}
+
+function OpenUIInsightCard({
+  props,
+}: ComponentRenderProps<z.infer<typeof InsightCardSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  if (!isResultLike(props.result)) {
+    return (
+      <div className={spanClass(props.span, 12)}>
+        <SkeletonCard tag="insight.card" />
+      </div>
+    );
+  }
+
+  const result = props.result;
+  const ghostResult = isResultLike(props.ghostResult)
+    ? props.ghostResult
+    : null;
+  const integrityEntry = result.test
+    ? host?.integrity.tests.find(
+        (t) => t.hypothesis_id === result.test?.hypothesis_id
+      ) ?? null
+    : null;
+
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <BaseInsightCard
+        result={result}
+        ghostResult={ghostResult}
+        integrityEntry={integrityEntry}
+        isMock={host?.isMock ?? false}
+        index={0}
+      />
+    </div>
+  );
+}
+
+function OpenUICompareGroups({
+  props,
+}: ComponentRenderProps<z.infer<typeof CompareGroupsSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  if (!isResultLike(props.result)) {
+    return (
+      <div className={spanClass(props.span, 8)}>
+        <SkeletonCard tag="compare.groups" />
+      </div>
+    );
+  }
+
+  const ghostResult = isResultLike(props.ghostResult)
+    ? props.ghostResult
+    : null;
+
+  return (
+    <div className={spanClass(props.span, 8)}>
+      <BaseCompareGroups
+        result={props.result}
+        dataRef={props.dataRef ?? "observations"}
+        ghostResult={ghostResult}
+        isMock={host?.isMock ?? false}
+        index={1}
+      />
+    </div>
+  );
+}
+
+function OpenUICIRuler({
+  props,
+}: ComponentRenderProps<z.infer<typeof CIRulerSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  if (!isResultLike(props.result)) {
+    return (
+      <div className={spanClass(props.span, 12)}>
+        <SkeletonCard tag="ci.ruler" />
+      </div>
+    );
+  }
+
+  const result = props.result;
+  const ghost = isResultLike(props.ghostResult) ? props.ghostResult : null;
+  const diffStat = findStat(result, "mean_difference") ?? findStat(result, "r");
+  const ghostDiffStat = ghost
+    ? findStat(ghost, "mean_difference") ?? findStat(ghost, "r")
+    : undefined;
+
+  if (typeof diffStat?.value !== "number") {
+    return null;
+  }
+
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <CardShell
+        componentTag="ci.ruler"
+        runId={result.id.slice(0, 8)}
+        status={result.status}
+        isMock={host?.isMock ?? false}
+      >
+        <BaseCIRuler
+          value={diffStat.value}
+          ci={diffStat.ci}
+          nullValue={0}
+          unit={diffStat.unit}
+          ghost={
+            typeof ghostDiffStat?.value === "number"
+              ? {
+                  value: ghostDiffStat.value,
+                  ci: ghostDiffStat.ci,
+                  label: ghost?.id.slice(0, 8),
+                }
+              : null
+          }
+        />
+      </CardShell>
+    </div>
+  );
+}
+
+function OpenUIParamsPanel({
+  props,
+}: ComponentRenderProps<z.infer<typeof ParamsPanelSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  const isQueryLoading = useIsQueryLoading();
+  const triggerAction = useTriggerAction();
+
+  const confField = useStateField<number | undefined>(
+    "confidence_level",
+    props.confidence_level as number | undefined
+  );
+  const groupAField = useStateField<string | undefined>(
+    "group_a",
+    props.group_a as string | undefined
+  );
+  const groupBField = useStateField<string | undefined>(
+    "group_b",
+    props.group_b as string | undefined
+  );
+
+  if (!isResultLike(props.result)) {
+    return (
+      <div className={spanClass(props.span, 4)}>
+        <SkeletonCard tag="params.panel" />
+      </div>
+    );
+  }
+
+  const result = props.result;
+  const controlledValues: Partial<Record<string, Scalar>> = {};
+  if (confField.isReactive && typeof confField.value === "number") {
+    controlledValues.confidence_level = confField.value;
+  }
+  if (groupAField.isReactive && typeof groupAField.value === "string") {
+    controlledValues.group_a = groupAField.value;
+  }
+  if (groupBField.isReactive && typeof groupBField.value === "string") {
+    controlledValues.group_b = groupBField.value;
+  }
+
+  const handleParamChange = (
+    key: string,
+    value: Scalar,
+    allDraft: Record<string, Scalar>
+  ) => {
+    if (key === "confidence_level" && confField.isReactive) {
+      confField.setValue(Number(value));
+      return;
+    }
+    if (
+      (key === "group_a" || key === "group_b" || key === "swap_groups") &&
+      groupAField.isReactive &&
+      groupBField.isReactive
+    ) {
+      groupAField.setValue(String(allDraft.group_a));
+      groupBField.setValue(String(allDraft.group_b));
+      return;
+    }
+    host?.onHostRerun(allDraft);
+  };
+
+  return (
+    <div className={`${spanClass(props.span, 4)} flex`}>
+      <BaseParamsPanel
+        key={result.id}
+        result={result}
+        isMock={host?.isMock ?? false}
+        isRerunning={isQueryLoading}
+        isPinnedCompare={
+          host?.pinnedRunId === result.id || host?.compareRunId !== null
+        }
+        controlledValues={controlledValues}
+        onParamChange={handleParamChange}
+        onRerun={(changed) => host?.onHostRerun(changed)}
+        onPinCompare={() => {
+          triggerAction("Pin & compare", undefined, {
+            type: "pin_compare",
+            params: { run_id: result.id },
+          });
+          host?.onPinCompare();
+        }}
+      />
+    </div>
+  );
+}
+
+function OpenUIRunCompareCard({
+  props,
+}: ComponentRenderProps<z.infer<typeof RunCompareCardSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  if (!isCompareLike(props.comparison)) {
+    return null;
+  }
+  if (props.comparison.a.id === props.comparison.b.id) {
+    return null;
+  }
+
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <BaseRunCompareCard
+        comparison={props.comparison}
+        isMock={host?.isMock ?? false}
+        onClose={() => host?.onCloseCompare()}
+      />
+    </div>
+  );
+}
+
+function OpenUIDataPreviewCard({
+  props,
+}: ComponentRenderProps<z.infer<typeof DataPreviewCardSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  const ds =
+    (props.dataset as DatasetUploadResponse | undefined) ??
+    host?.dataset ??
+    null;
+  if (!host) return null;
+
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <BaseDataPreviewCard
+        dataset={ds}
+        filename={host.datasetFilename}
+        sampleRows={host.sampleRows}
+        onUploadFile={host.onUploadFile}
+      />
+    </div>
+  );
+}
+
+function OpenUIDesignConfirmCard({
+  props,
+}: ComponentRenderProps<z.infer<typeof DesignConfirmCardSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  if (!host?.dataset) return null;
+
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <BaseDesignConfirmCard
+        datasetId={props.datasetId ?? host.dataset.dataset_id}
+        profile={host.dataset.profile}
+        confirmedDesign={host.confirmedDesign}
+        onConfirmAndRun={host.onConfirmAndRun}
+      />
+    </div>
+  );
+}
+
+export const InsightCardComponent = defineComponent({
+  name: "InsightCard",
+  description: COMPONENT_DESCRIPTIONS.InsightCard,
+  props: InsightCardSchema,
+  component: (renderProps) => <OpenUIInsightCard {...renderProps} />,
+});
+
+export const CompareGroupsComponent = defineComponent({
+  name: "CompareGroups",
+  description: COMPONENT_DESCRIPTIONS.CompareGroups,
+  props: CompareGroupsSchema,
+  component: (renderProps) => <OpenUICompareGroups {...renderProps} />,
+});
+
+export const CIRulerComponent = defineComponent({
+  name: "CIRuler",
+  description: COMPONENT_DESCRIPTIONS.CIRuler,
+  props: CIRulerSchema,
+  component: (renderProps) => <OpenUICIRuler {...renderProps} />,
+});
+
+export const ParamsPanelComponent = defineComponent({
+  name: "ParamsPanel",
+  description: COMPONENT_DESCRIPTIONS.ParamsPanel,
+  props: ParamsPanelSchema,
+  component: (renderProps) => <OpenUIParamsPanel {...renderProps} />,
+});
+
+export const RunCompareCardComponent = defineComponent({
+  name: "RunCompareCard",
+  description: COMPONENT_DESCRIPTIONS.RunCompareCard,
+  props: RunCompareCardSchema,
+  component: (renderProps) => <OpenUIRunCompareCard {...renderProps} />,
+});
+
+export const DataPreviewCardComponent = defineComponent({
+  name: "DataPreviewCard",
+  description: COMPONENT_DESCRIPTIONS.DataPreviewCard,
+  props: DataPreviewCardSchema,
+  component: (renderProps) => <OpenUIDataPreviewCard {...renderProps} />,
+});
+
+export const DesignConfirmCardComponent = defineComponent({
+  name: "DesignConfirmCard",
+  description: COMPONENT_DESCRIPTIONS.DesignConfirmCard,
+  props: DesignConfirmCardSchema,
+  component: (renderProps) => <OpenUIDesignConfirmCard {...renderProps} />,
+});
+
+const LeafUnion = z.union([
+  InsightCardComponent.ref,
+  CompareGroupsComponent.ref,
+  CIRulerComponent.ref,
+  ParamsPanelComponent.ref,
+  RunCompareCardComponent.ref,
+  DataPreviewCardComponent.ref,
+  DesignConfirmCardComponent.ref,
+]);
+
+export const GridComponent = defineComponent({
+  name: "Grid",
+  description: COMPONENT_DESCRIPTIONS.Grid,
+  props: z.object({
+    children: z.array(LeafUnion).describe("Cards to arrange on the 12-column grid."),
+    columns: z.number().optional().describe("Optional column count (default 12)."),
+  }),
+  component: ({ props, renderNode }) => (
+    <div className="col-span-12 grid grid-cols-12 gap-3">
+      {renderNode(props.children)}
+    </div>
+  ),
+});
+
+export const StackComponent = defineComponent({
+  name: "Stack",
+  description: COMPONENT_DESCRIPTIONS.Stack,
+  props: z.object({
+    children: z
+      .array(
+        z.union([
+          GridComponent.ref,
+          InsightCardComponent.ref,
+          CompareGroupsComponent.ref,
+          CIRulerComponent.ref,
+          ParamsPanelComponent.ref,
+          RunCompareCardComponent.ref,
+          DataPreviewCardComponent.ref,
+          DesignConfirmCardComponent.ref,
+        ])
+      )
+      .describe("Ordered list of cards or Grid rows in the centre canvas."),
+    gap: z.enum(["sm", "md", "lg"]).optional(),
+  }),
+  component: ({ props, renderNode }) => (
+    <div className="grid grid-cols-12 gap-3">{renderNode(props.children)}</div>
+  ),
+});
+
+// Single module-scope library instance
+export const statsOpenUILibrary = createLibrary({
+  root: "Stack",
+  components: [
+    StackComponent,
+    GridComponent,
+    InsightCardComponent,
+    CompareGroupsComponent,
+    CIRulerComponent,
+    ParamsPanelComponent,
+    RunCompareCardComponent,
+    DataPreviewCardComponent,
+    DesignConfirmCardComponent,
+  ],
+});

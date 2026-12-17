@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Renderer, type ActionEvent, type OpenUIError } from "@openuidev/react-lang";
+import { Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import {
   MOCK_DATASET_LABEL,
@@ -8,6 +10,13 @@ import {
   MOCK_SESSION_ID,
   MOCK_WELCH_RESULT,
 } from "@/data/mockResult";
+import { buildFixtureOpenUIProgram } from "@/lib/openui/fixtureProgram";
+import {
+  OpenUIHostProvider,
+  statsOpenUILibrary,
+  type OpenUIHostContextValue,
+} from "@/lib/openui/library";
+import { createBackendToolProvider } from "@/lib/openui/tools";
 import type {
   CompareResponse,
   DatasetUploadResponse,
@@ -27,6 +36,10 @@ import { InsightCard } from "./instruments/InsightCard";
 import { CompareGroups } from "./instruments/CompareGroups";
 import { ParamsPanel } from "./instruments/ParamsPanel";
 import { RunCompareCard } from "./instruments/RunCompareCard";
+
+type ComposeMode = "idle" | "streaming" | "openui" | "fixture" | "fallback";
+
+const COMPOSE_TIMEOUT_MS = 15_000;
 
 function emptyIntegrity(familyId = "pending"): IntegritySnapshot {
   return {
@@ -91,6 +104,16 @@ export function Workspace() {
     initialMock ? MOCK_INTEGRITY_SNAPSHOT : emptyIntegrity()
   );
 
+  // OpenUI generative composition state
+  const [composeMode, setComposeMode] = useState<ComposeMode>(
+    initialMock ? "fallback" : "idle"
+  );
+  const [openuiProgram, setOpenuiProgram] = useState<string | null>(null);
+  const [openuiStreaming, setOpenuiStreaming] = useState(false);
+  const [composeReason, setComposeReason] = useState<string | null>(
+    initialMock ? "mock mode active" : null
+  );
+
   const [isUploading, setIsUploading] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [isRerunning, setIsRerunning] = useState(false);
@@ -98,8 +121,8 @@ export function Workspace() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const commandInputRef = useRef<HTMLInputElement | null>(null);
+  const composeAbortRef = useRef<AbortController | null>(null);
 
-  // Global Cmd+K / Ctrl+K shortcut to focus CommandBar
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -109,6 +132,12 @@ export function Workspace() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      composeAbortRef.current?.abort();
+    };
   }, []);
 
   const activeRun = useMemo(() => {
@@ -130,7 +159,7 @@ export function Workspace() {
     );
   }, [activeRun, integrity.tests]);
 
-  // Fetch comparison whenever activeRun & compareRunId differ
+  // Fetch comparison in fallback mode when activeRun & compareRunId differ
   useEffect(() => {
     if (!activeRun || !compareRunId || compareRunId === activeRun.id) {
       return;
@@ -163,7 +192,133 @@ export function Workspace() {
       ? comparison
       : null;
 
+  const composeWithOpenUI = useCallback(async (run: Result) => {
+    composeAbortRef.current?.abort();
+    const controller = new AbortController();
+    composeAbortRef.current = controller;
+
+    const timeoutId = setTimeout(() => {
+      controller.abort("timeout");
+    }, COMPOSE_TIMEOUT_MS);
+
+    setComposeMode("streaming");
+    setOpenuiStreaming(true);
+    setOpenuiProgram("");
+    setComposeReason("composing layout via OpenUI Gateway…");
+
+    const payload = {
+      run_id: run.id,
+      session_id: run.session_id,
+      method: run.method,
+      question: run.question,
+      status: run.status,
+      design: {
+        sampling: run.design.sampling,
+        confirmed: run.design.confirmed,
+        variables: run.design.variables,
+        group_labels: run.design.groups?.map((g) => g.label),
+      },
+      editable_params: Object.entries(run.params)
+        .filter(([, p]) => p.editable)
+        .map(([key, p]) => ({
+          key,
+          type: p.type,
+          min: p.min ?? null,
+          max: p.max ?? null,
+          choices: p.choices ?? null,
+          step: p.step ?? null,
+        })),
+      assumptions: run.assumptions.map((a) => ({
+        check: a.check,
+        passed: a.passed,
+      })),
+    };
+
+    try {
+      const response = await fetch("/api/compose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      if (!response.ok || !response.body) {
+        let reason = `HTTP ${response.status}`;
+        try {
+          const errJson = (await response.json()) as {
+            error?: string;
+            code?: string;
+          };
+          if (errJson.code === "MISSING_API_KEY") {
+            reason = "no API key set";
+          } else if (errJson.error) {
+            reason = errJson.error;
+          }
+        } catch {
+          // ignore
+        }
+        setComposeMode("fallback");
+        setOpenuiStreaming(false);
+        setOpenuiProgram(null);
+        setComposeReason(reason);
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let accumulated = "";
+      setComposeMode("openui");
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        if (chunk) {
+          accumulated += chunk;
+          setOpenuiProgram(accumulated);
+        }
+      }
+
+      setOpenuiStreaming(false);
+      if (!accumulated.trim()) {
+        setComposeMode("fallback");
+        setOpenuiProgram(null);
+        setComposeReason("empty stream from gateway");
+      } else {
+        setComposeReason("composed by OpenUI");
+      }
+    } catch (err: unknown) {
+      setOpenuiStreaming(false);
+      if (controller.signal.aborted && controller.signal.reason === "timeout") {
+        setComposeMode("fallback");
+        setOpenuiProgram(null);
+        setComposeReason("composition timed out (15s)");
+        return;
+      }
+      if (controller.signal.aborted) {
+        return;
+      }
+      const msg = err instanceof Error ? err.message : "composition failed";
+      setComposeMode("fallback");
+      setOpenuiProgram(null);
+      setComposeReason(msg);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }, []);
+
+  const handleLoadFixtureProgram = useCallback(() => {
+    if (!activeRun) return;
+    composeAbortRef.current?.abort();
+    const program = buildFixtureOpenUIProgram(activeRun);
+    setOpenuiProgram(program);
+    setOpenuiStreaming(false);
+    setComposeMode("fixture");
+    setComposeReason("fixture OpenUI Lang active (no LLM key)");
+  }, [activeRun]);
+
   const handleToggleMockMode = useCallback(() => {
+    composeAbortRef.current?.abort();
     if (isMock) {
       setIsMock(false);
       setSessionId(null);
@@ -177,7 +332,13 @@ export function Workspace() {
       setCompareRunId(null);
       setComparison(null);
       setIntegrity(emptyIntegrity());
-      setNotice("Switched to Live FastAPI backend (http://localhost:8000). Upload a CSV to start.");
+      setComposeMode("idle");
+      setOpenuiProgram(null);
+      setOpenuiStreaming(false);
+      setComposeReason(null);
+      setNotice(
+        "Switched to Live FastAPI backend (http://localhost:8000). Upload a CSV to start."
+      );
     } else {
       const snap = api.getMockWorkspace();
       setIsMock(true);
@@ -192,6 +353,10 @@ export function Workspace() {
       setCompareRunId(null);
       setComparison(null);
       setIntegrity(snap.integrity);
+      setComposeMode("fallback");
+      setOpenuiProgram(null);
+      setOpenuiStreaming(false);
+      setComposeReason("mock mode active");
       setNotice("Switched to local mock Welch t-test fixture.");
     }
   }, [isMock]);
@@ -258,6 +423,8 @@ export function Workspace() {
           isMock
         );
         setIntegrity(nextIntegrity);
+        // Trigger OpenUI composition (auto-falls back cleanly if no key / timeout)
+        void composeWithOpenUI(created);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Run failed";
         setNotice(`Run error: ${msg}`);
@@ -265,7 +432,7 @@ export function Workspace() {
         setIsRunning(false);
       }
     },
-    [isMock]
+    [composeWithOpenUI, isMock]
   );
 
   const handleRerun = useCallback(
@@ -361,18 +528,102 @@ export function Workspace() {
         return;
       }
       if (text) {
-        setNotice(
-          `Prompt "${text}" noted. AI planner / OpenUI composition connects in the next phase; use data.preview + design.confirm above to run.`
-        );
+        if (activeRun) {
+          void composeWithOpenUI({ ...activeRun, question: text });
+        } else {
+          setNotice(
+            `Prompt "${text}" noted. Upload a CSV and confirm a design to compose with OpenUI.`
+          );
+        }
       }
     },
-    [handleUploadFile]
+    [activeRun, composeWithOpenUI, handleUploadFile]
+  );
+
+  const toolProvider = useMemo(
+    () =>
+      createBackendToolProvider({
+        useMock: isMock,
+        onRunFetched: (res) => {
+          setRuns((prev) =>
+            prev.some((r) => r.id === res.id) ? prev : [...prev, res]
+          );
+        },
+        onRerunCreated: (child) => {
+          setRuns((prev) =>
+            prev.some((r) => r.id === child.id) ? prev : [...prev, child]
+          );
+          setActiveRunId(child.id);
+        },
+        onIntegrityFetched: (nextInteg) => {
+          setIntegrity(nextInteg);
+        },
+      }),
+    [isMock]
+  );
+
+  const hostBridgeValue = useMemo<OpenUIHostContextValue>(
+    () => ({
+      isMock,
+      integrity,
+      dataset,
+      datasetFilename,
+      sampleRows,
+      confirmedDesign,
+      pinnedRunId,
+      compareRunId,
+      onUploadFile: handleUploadFile,
+      onConfirmAndRun: handleConfirmAndRun,
+      onHostRerun: handleRerun,
+      onPinCompare: handlePinCompare,
+      onCloseCompare: () => {
+        setCompareRunId(null);
+        setPinnedRunId(null);
+      },
+    }),
+    [
+      isMock,
+      integrity,
+      dataset,
+      datasetFilename,
+      sampleRows,
+      confirmedDesign,
+      pinnedRunId,
+      compareRunId,
+      handleUploadFile,
+      handleConfirmAndRun,
+      handleRerun,
+      handlePinCompare,
+    ]
+  );
+
+  const handleOpenUIAction = useCallback((event: ActionEvent) => {
+    if (event.type === "continue_conversation") {
+      setNotice(`OpenUI action: ${event.humanFriendlyMessage}`);
+    }
+  }, []);
+
+  const handleOpenUIError = useCallback(
+    (errors: OpenUIError[]) => {
+      if (openuiStreaming || errors.length === 0) return;
+      const fatal = errors.filter((e) => e.severity !== "warning");
+      if (fatal.length > 0) {
+        setComposeMode("fallback");
+        setOpenuiProgram(null);
+        setComposeReason(`OpenUI error: ${fatal[0].message}`);
+      }
+    },
+    [openuiStreaming]
   );
 
   const headerLabel = isMock
     ? MOCK_DATASET_LABEL
     : datasetFilename ??
       (sessionId ? `session:${sessionId.slice(0, 8)}` : "no dataset");
+
+  const isOpenUIRendering =
+    (composeMode === "openui" || composeMode === "fixture") &&
+    openuiProgram !== null;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-bg-0 text-text-hi">
@@ -393,11 +644,17 @@ export function Workspace() {
           runs={runs}
           activeRunId={activeRun?.id ?? null}
           compareRunId={compareRunId}
-          onSelectRun={(id) => setActiveRunId(id)}
+          onSelectRun={(id) => {
+            setActiveRunId(id);
+            if (isOpenUIRendering) {
+              setComposeMode("fallback");
+              setComposeReason("inspecting selected run");
+            }
+          }}
           onToggleCompare={handleToggleCompare}
         />
 
-        {/* Centre Canvas — 12-column grid over dot-grid background */}
+        {/* Centre Canvas — OpenUI generative Renderer or deterministic fallback layout */}
         <main className="instrument-canvas flex-1 overflow-y-auto p-4">
           <div className="mx-auto grid max-w-[1280px] grid-cols-12 gap-3">
             {/* Live mode: CSV upload / data.preview & design.confirm */}
@@ -427,8 +684,83 @@ export function Workspace() {
               </div>
             )}
 
-            {/* Active Result Instruments */}
+            {/* Composition status strip when an active Run exists */}
             {activeRun && (
+              <div className="col-span-12 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg-1/80 px-3 py-1.5 font-mono text-[11px]">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  {composeMode === "openui" && (
+                    <span className="rounded border border-accent/45 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">
+                      {openuiStreaming ? "openui streaming…" : "openui composed"}
+                    </span>
+                  )}
+                  {composeMode === "fixture" && (
+                    <span className="rounded border border-run-a/45 bg-run-a/10 px-1.5 py-0.5 text-[10px] text-run-a">
+                      openui fixture
+                    </span>
+                  )}
+                  {(composeMode === "fallback" || composeMode === "idle") && (
+                    <span className="rounded border border-line bg-bg-2 px-1.5 py-0.5 text-[10px] text-text-mid">
+                      fallback layout
+                    </span>
+                  )}
+                  {composeReason && (
+                    <span className="text-text-lo">{composeReason}</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleLoadFixtureProgram}
+                    className="rounded border border-line bg-bg-2 px-2 py-0.5 text-[10px] text-text-mid transition-colors hover:border-run-a/60 hover:text-run-a"
+                    title="Render the deterministic OpenUI Lang fixture through <Renderer /> with live toolProvider"
+                  >
+                    test OpenUI fixture
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void composeWithOpenUI(activeRun)}
+                    className="rounded border border-accent/45 bg-accent/10 px-2 py-0.5 text-[10px] text-accent transition-colors hover:bg-accent hover:text-bg-0"
+                  >
+                    compose via gateway
+                  </button>
+                  {isOpenUIRendering && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        composeAbortRef.current?.abort();
+                        setComposeMode("fallback");
+                        setOpenuiProgram(null);
+                        setComposeReason("manual fallback");
+                      }}
+                      className="rounded border border-line bg-bg-2 px-2 py-0.5 text-[10px] text-text-mid hover:text-text-hi"
+                    >
+                      use fallback
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* OpenUI Generative Canvas */}
+            {activeRun && isOpenUIRendering && (
+              <div className="col-span-12">
+                <OpenUIHostProvider value={hostBridgeValue}>
+                  <Renderer
+                    library={statsOpenUILibrary}
+                    response={openuiProgram}
+                    isStreaming={openuiStreaming}
+                    toolProvider={toolProvider}
+                    onAction={handleOpenUIAction}
+                    onError={handleOpenUIError}
+                  />
+                </OpenUIHostProvider>
+              </div>
+            )}
+
+            {/* Fixed Default Fallback Layout */}
+            {activeRun && !isOpenUIRendering && (
               <>
                 <div className="col-span-12">
                   <InsightCard
@@ -463,21 +795,20 @@ export function Workspace() {
                     onPinCompare={handlePinCompare}
                   />
                 </div>
-              </>
-            )}
 
-            {/* Side-by-side diff card from GET /compare?a=&b= */}
-            {activeComparison && (
-              <div className="col-span-12">
-                <RunCompareCard
-                  comparison={activeComparison}
-                  isMock={isMock}
-                  onClose={() => {
-                    setCompareRunId(null);
-                    setPinnedRunId(null);
-                  }}
-                />
-              </div>
+                {activeComparison && (
+                  <div className="col-span-12">
+                    <RunCompareCard
+                      comparison={activeComparison}
+                      isMock={isMock}
+                      onClose={() => {
+                        setCompareRunId(null);
+                        setPinnedRunId(null);
+                      }}
+                    />
+                  </div>
+                )}
+              </>
             )}
           </div>
         </main>

@@ -11,6 +11,12 @@ interface ParamsPanelProps {
   isRerunning?: boolean;
   isPinnedCompare?: boolean;
   index?: number;
+  controlledValues?: Partial<Record<string, Scalar>>;
+  onParamChange?: (
+    key: string,
+    value: Scalar,
+    allDraft: Record<string, Scalar>
+  ) => void;
   onRerun: (changedParams: Record<string, Scalar>) => void;
   onPinCompare: () => void;
 }
@@ -21,13 +27,15 @@ export function ParamsPanel({
   isRerunning = false,
   isPinnedCompare = false,
   index = 2,
+  controlledValues,
+  onParamChange,
   onRerun,
   onPinCompare,
 }: ParamsPanelProps) {
   const [draft, setDraft] = useState<Record<string, Scalar>>(() => {
     const init: Record<string, Scalar> = {};
     for (const [k, p] of Object.entries(result.params)) {
-      init[k] = p.value;
+      init[k] = controlledValues?.[k] ?? p.value;
     }
     return init;
   });
@@ -40,6 +48,13 @@ export function ParamsPanel({
     };
   }, []);
 
+  const mergedDraft: Record<string, Scalar> = { ...draft };
+  if (controlledValues) {
+    for (const [k, v] of Object.entries(controlledValues)) {
+      if (v !== undefined) mergedDraft[k] = v;
+    }
+  }
+
   const scheduleRerun = (nextDraft: Record<string, Scalar>) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
@@ -48,33 +63,44 @@ export function ParamsPanel({
   };
 
   const updateField = (key: string, val: Scalar) => {
-    const nextDraft = { ...draft, [key]: val };
+    const nextDraft = { ...mergedDraft, [key]: val };
     setDraft(nextDraft);
-    scheduleRerun(nextDraft);
+    if (onParamChange) {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        onParamChange(key, val, nextDraft);
+      }, 180);
+    } else {
+      scheduleRerun(nextDraft);
+    }
   };
 
   const hasGroupSwap =
     "group_a" in result.params &&
     "group_b" in result.params &&
-    draft.group_a !== undefined &&
-    draft.group_b !== undefined;
+    mergedDraft.group_a !== undefined &&
+    mergedDraft.group_b !== undefined;
 
   const swapGroups = () => {
     if (!hasGroupSwap) return;
     const nextDraft = {
-      ...draft,
-      group_a: draft.group_b,
-      group_b: draft.group_a,
+      ...mergedDraft,
+      group_a: mergedDraft.group_b,
+      group_b: mergedDraft.group_a,
     };
     setDraft(nextDraft);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    onRerun(nextDraft);
+    if (onParamChange) {
+      onParamChange("swap_groups", String(nextDraft.group_a), nextDraft);
+    } else {
+      onRerun(nextDraft);
+    }
   };
 
   const groupLabels = (result.design.groups ?? []).map((g) => g.label);
 
   const renderControl = (key: string, param: Param) => {
-    const currentValue = draft[key] ?? param.value;
+    const currentValue = mergedDraft[key] ?? param.value;
 
     if (!param.editable) {
       return (
@@ -85,7 +111,6 @@ export function ParamsPanel({
       );
     }
 
-    // Group contrast selectors: keep group_a and group_b distinct on the backend
     if ((key === "group_a" || key === "group_b") && groupLabels.length === 2) {
       return (
         <select
@@ -95,10 +120,14 @@ export function ParamsPanel({
             const other = groupLabels.find((l) => l !== picked) ?? picked;
             const nextDraft =
               key === "group_a"
-                ? { ...draft, group_a: picked, group_b: other }
-                : { ...draft, group_b: picked, group_a: other };
+                ? { ...mergedDraft, group_a: picked, group_b: other }
+                : { ...mergedDraft, group_b: picked, group_a: other };
             setDraft(nextDraft);
-            scheduleRerun(nextDraft);
+            if (onParamChange) {
+              onParamChange(key, picked, nextDraft);
+            } else {
+              scheduleRerun(nextDraft);
+            }
           }}
           className="w-full rounded-md border border-line bg-bg-2 px-2.5 py-1.5 font-mono text-[12px] text-text-hi focus:border-accent focus:outline-none"
         >
@@ -276,7 +305,8 @@ export function ParamsPanel({
             className="flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-bg-2/70 px-2.5 py-1.5 font-mono text-[11px] text-text-mid transition-colors hover:border-accent/60 hover:text-accent disabled:opacity-50"
           >
             <ArrowLeftRight className="h-3 w-3" />
-            Swap contrast ({String(draft.group_a)} ↔ {String(draft.group_b)})
+            Swap contrast ({String(mergedDraft.group_a)} ↔{" "}
+            {String(mergedDraft.group_b)})
           </button>
         )}
       </div>
@@ -296,7 +326,9 @@ export function ParamsPanel({
         </button>
 
         <p className="text-[11px] leading-snug text-text-lo">
-          Control changes call <span className="font-mono">POST /runs/&#123;id&#125;/rerun</span> directly and create an immutable child run.
+          Control changes call{" "}
+          <span className="font-mono">POST /runs/&#123;id&#125;/rerun</span>{" "}
+          directly and create an immutable child run.
         </p>
       </div>
     </CardShell>

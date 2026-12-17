@@ -1,0 +1,116 @@
+import { markReactive, type StateField } from "@openuidev/lang-core";
+import { z } from "zod/v4";
+
+function reactiveSchema<T extends z.ZodType>(
+  schema: T
+): z.ZodType<StateField<z.infer<T>>> {
+  markReactive(schema);
+  return schema as unknown as z.ZodType<StateField<z.infer<T>>>;
+}
+
+export const QueryPayloadSchema = z.record(z.string(), z.unknown());
+
+export const InsightCardSchema = z.object({
+  result: QueryPayloadSchema.describe(
+    "Result object from get_result or rerun Query. Never pass hardcoded numeric values."
+  ),
+  interpretation: QueryPayloadSchema.optional().describe(
+    "Optional output from interpret(run_id) Query."
+  ),
+  ghostResult: QueryPayloadSchema.optional().describe(
+    "Optional baseline/parent Result object from get_result Query."
+  ),
+  span: z
+    .number()
+    .optional()
+    .describe("12-column grid span (default 12)."),
+});
+
+export const CompareGroupsSchema = z.object({
+  result: QueryPayloadSchema.describe(
+    "Result object from get_result or rerun Query."
+  ),
+  ghostResult: QueryPayloadSchema.optional().describe(
+    "Optional parent Result object to render as a 25%-opacity ghost overlay."
+  ),
+  dataRef: z
+    .string()
+    .optional()
+    .describe("Data key in result.data (defaults to observations)."),
+  span: z
+    .number()
+    .optional()
+    .describe("12-column grid span (8 when paired with ParamsPanel, or 12)."),
+});
+
+export const CIRulerSchema = z.object({
+  result: QueryPayloadSchema.describe(
+    "Result object from get_result or rerun Query. Reads CI and estimate directly from Result."
+  ),
+  ghostResult: QueryPayloadSchema.optional().describe(
+    "Optional parent Result object for 25%-opacity ghost ruler comparison."
+  ),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
+export const ParamsPanelSchema = z.object({
+  result: QueryPayloadSchema.describe(
+    "Result object from get_result or rerun Query."
+  ),
+  confidence_level: reactiveSchema(z.number())
+    .optional()
+    .describe(
+      "Reactive $variable binding for confidence_level (0.5 to 0.999), e.g. $confidence."
+    ),
+  group_a: reactiveSchema(z.string())
+    .optional()
+    .describe("Reactive $variable binding for group_a contrast label."),
+  group_b: reactiveSchema(z.string())
+    .optional()
+    .describe("Reactive $variable binding for group_b contrast label."),
+  span: z
+    .number()
+    .optional()
+    .describe("12-column grid span (default 4 when next to CompareGroups)."),
+});
+
+export const RunCompareCardSchema = z.object({
+  comparison: QueryPayloadSchema.describe(
+    "CompareResponse object returned by compare(a, b) Query."
+  ),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
+export const DataPreviewCardSchema = z.object({
+  dataset: QueryPayloadSchema.optional().describe(
+    "Optional dataset upload profile payload."
+  ),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
+export const DesignConfirmCardSchema = z.object({
+  datasetId: z.string().optional().describe("Active dataset ID."),
+  method: z.string().optional().describe("Method ID from registry."),
+  sampling: z.string().optional().describe("Sampling design string."),
+  confirmed: z.boolean().optional().describe("Whether design is confirmed."),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
+export const COMPONENT_DESCRIPTIONS = {
+  InsightCard:
+    "Three-level summary card (TL;DR / Visual / Technical) displaying headline, question, hero stats, and test assumptions directly from a Result Query.",
+  CompareGroups:
+    "Instrument chart comparing groups (jittered strip + box plot with optional 25%-opacity ghost parent run) plus CIRuler. Use for welch_t, describe, or pearson Results.",
+  CIRuler:
+    "Standalone confidence interval ruler with null reference line and optional ghost parent CI. Reads estimate and CI strictly from a Result Query.",
+  ParamsPanel:
+    "Interactive controls panel for rerunning with updated confidence_level or group contrast. Bind confidence_level, group_a, and group_b to $variables so slider/select changes re-run the rerun Query with no LLM call.",
+  RunCompareCard:
+    "Side-by-side A | B | Delta comparison table from compare(a, b) Query, highlighting changed inputs and labelling non-comparable metrics.",
+  DataPreviewCard:
+    "Displays uploaded dataset column profile (columns, dtypes, missingness, n).",
+  DesignConfirmCard:
+    "Pre-inference design gate showing method, column roles, and sampling confirmation.",
+  Grid: "12-column responsive CSS grid layout container. Children with span 8 and span 4 sit side-by-side on desktop.",
+  Stack: "Vertical stack layout root organizing cards cleanly with Instrument Lab spacing.",
+} as const;
