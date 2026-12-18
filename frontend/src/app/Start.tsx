@@ -34,7 +34,7 @@ export default function Start() {
       <label htmlFor="start-question" className="sr-only">{mode==="comparison"?"What do you want to compare?":"What are you considering buying?"}</label>
       <textarea id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={mode==="ownership"?200:400} rows={2} placeholder={mode==="comparison"?"What do you want to compare?":"What are you considering buying?"} value={question} onChange={e=>setQuestion(e.target.value)}/>
       <div className={styles.formBottom}>
-       <div className={styles.mode} role="group" aria-label="Question type"><button type="button" aria-pressed={mode==="comparison"} onClick={()=>setMode("comparison")}><Search size={15}/> Compare options</button><button type="button" aria-pressed={mode==="ownership"} onClick={()=>setMode("ownership")}><Coffee size={15}/> Buy vs pay per use</button></div>
+       <div className={styles.mode} role="group" aria-label="Question type"><button type="button" aria-pressed={mode==="comparison"} onClick={()=>setMode("comparison")}><Search size={15}/> Auto-detect</button><button type="button" aria-pressed={mode==="ownership"} onClick={()=>setMode("ownership")}><Coffee size={15}/> Buy vs pay per use</button></div>
        <button className={styles.submit} type="submit" disabled={question.trim().length<3}>Investigate <ArrowRight size={17}/></button>
       </div>
     </form>

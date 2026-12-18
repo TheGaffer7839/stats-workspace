@@ -1,7 +1,7 @@
 "use client";
 import { createContext,useContext } from "react";
 import { CalendarDays, ReceiptText, CheckCircle2 } from "lucide-react";
-import { optimize,money,fixedCost,longestTermCeiling,type PlanSet } from "./plan-math";
+import { optimize,money as formatMoney,fixedCost,longestTermCeiling,type PlanSet } from "./plan-math";
 import styles from "./investigation.module.css";
 
 export const PlanContext=createContext<{data:PlanSet;months:number;change:(n:number)=>void;budget:number;changeBudget:(n:number)=>void;hypotheticalPrice:number|null;changeHypotheticalPrice:(n:number|null)=>void}>({data:{region:"",tier:"",currency:"USD",plans:[{months:1,cents:1,source_label:"1 month"}]},months:6,change:()=>{},budget:2000,changeBudget:()=>{},hypotheticalPrice:null,changeHypotheticalPrice:()=>{}});
@@ -18,6 +18,7 @@ export function DurationView(){
 }
 export function PlanVerdictView(){
   const {data,months}=useContext(PlanContext);
+  const money=(n:number)=>formatMoney(n,data.currency);
   const best=optimize(data.plans,months);
   const monthly=data.plans.find(p=>p.months===1);
   const names=best.counts.flatMap((n,i)=>n?[n+" × "+title(data.plans[i].months).toLowerCase()]:[]);
@@ -32,6 +33,7 @@ export function PlanVerdictView(){
 }
 export function CostCurveView(){
   const {data,months,change}=useContext(PlanContext);
+  const money=(n:number)=>formatMoney(n,data.currency);
   const horizon=Math.max(12,months);
   const costs=Array.from({length:horizon},(_,i)=>optimize(data.plans,i+1).cents);
   const monthly=data.plans.find(p=>p.months===1);
@@ -46,12 +48,14 @@ export function CostCurveView(){
 }
 export function PlanPricesView(){
   const {data,months}=useContext(PlanContext);
+  const money=(n:number)=>formatMoney(n,data.currency);
   return <section className={styles.records}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Source prices</span><h2>Compare individual terms</h2></div><ReceiptText size={20}/></div>
     <table><thead><tr><th>Term</th><th>Upfront price</th><th>Total for {months} mo</th></tr></thead><tbody>{data.plans.map(p=><tr key={p.months}><th>{title(p.months)}<small>{p.source_label}</small></th><td><strong>{money(p.cents)}</strong><small>{money(p.cents/p.months)}/mo effective</small></td><td><strong>{money(fixedCost(p,months))}</strong><small>{Math.ceil(months/p.months)} purchase(s)</small></td></tr>)}</tbody></table>
   </section>
 }
 export function ScheduleView(){
   const {data,months}=useContext(PlanContext);
+  const money=(n:number)=>formatMoney(n,data.currency);
   const best=optimize(data.plans,months);
   const blocks=data.plans.flatMap((p,i)=>Array.from({length:best.counts[i]},()=>p.months)).sort((a,b)=>b-a);
   const timeline=blocks.map((length,index)=>{const start=blocks.slice(0,index).reduce((sum,n)=>sum+n,0);return {length,index,used:Math.max(0,Math.min(length,months-start))}});
@@ -67,14 +71,16 @@ export function ScheduleView(){
 
 export function PlanBudgetView(){
   const {data,change,budget,changeBudget}=useContext(PlanContext);
+  const money=(n:number)=>formatMoney(n,data.currency);
   const costs=Array.from({length:24},(_,i)=>optimize(data.plans,i+1).cents);
   const affordable=costs.reduce((last,c,i)=>c<=budget?i+1:last,0);
-  const max=Math.max(5000,Math.ceil(costs[23]/500)*500);
+  const step=data.currency==="INR"?1000:100;
+  const max=Math.max(budget,step, Math.ceil(costs[23]/step)*step);
   const spend=affordable?costs[affordable-1]:0;
   return <section className={styles.weight}>
     <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Budget planner</span><h2>How much access can you afford?</h2></div><span className={styles.number}>{money(budget)}</span></div>
     <p>Set your maximum spend. We’ll find the longest continuous coverage within your budget, up to 24 months.</p>
-    <label className={styles.rangeLabel}>Maximum spend<input type="range" min={0} max={max} step={100} value={Math.min(budget,max)} onChange={e=>changeBudget(e.target.valueAsNumber)}/></label>
+    <label className={styles.rangeLabel}>Maximum spend<input type="range" min={0} max={max} step={step} value={Math.min(budget,max)} onChange={e=>changeBudget(e.target.valueAsNumber)}/></label>
     <div className={styles.budgetResult}><strong>{affordable} <small>months</small></strong><span>{money(spend)} used · {money(budget-spend)} left</span></div>
     <button disabled={!affordable} onClick={()=>change(affordable||1)}>Explore this duration</button>
   </section>
@@ -82,6 +88,7 @@ export function PlanBudgetView(){
 
 export function PriceStressView(){
   const {data,months,hypotheticalPrice:override,changeHypotheticalPrice:setOverride}=useContext(PlanContext);
+  const money=(n:number)=>formatMoney(n,data.currency);
   const longest=data.plans.reduce((a,b)=>a.months>b.months?a:b);
   const short=data.plans.filter(p=>p.months!==longest.months);
   if(!short.length)return null;

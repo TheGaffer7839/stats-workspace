@@ -7,6 +7,9 @@ import { createLibrary,defineComponent,Renderer } from "@openuidev/react-lang";
 import { parseMessage } from "@openuidev/lang-core";
 import { z } from "zod/v4";
 import Link from "next/link";
+import {useRouter} from "next/navigation";
+import {classifyQuestion,subscriptionQuestion} from "../entry-routing";
+import {rankProductSources,relevantPrice} from "../source-discovery";
 import { ArrowLeft,ArrowRight,ExternalLink,Search,ScanLine,LoaderCircle,Check,Bookmark,RotateCcw,Wallet,ShoppingBag } from "lucide-react";
 import { DecisionContext,OutcomeView,AssumptionsView,CostLinesView,ScenarioMapView,LimitsView,SourcesView } from "./DecisionInstruments";
 import { descriptions,decisionFallback,validDecision } from "./spec";
@@ -36,6 +39,7 @@ function defaultInputs(market:Market,upfront:number):Inputs{
  return {upfront,outside:market==="in"?15000:market==="gb"?350:400,own:market==="in"?2500:75,maintenance:0,uses:20,months:6};
 }
 export default function DecisionPage(){
+ const router=useRouter();
  const [query,setQuery]=useState("Bialetti Moka Express 3 cup stovetop coffee maker");
  const [market,setMarket]=useState<Market>("us");
  const [sources,setSources]=useState<Source[]>([]);
@@ -60,7 +64,7 @@ export default function DecisionPage(){
  const change=(v:Partial<Inputs>)=>setInputs(x=>({...x,...v}));
  function addQuotes(incoming:Quote[]){
    setQuotes(old=>{
-     const all=[...incoming.filter(q=>compatible(q,market)),...old].sort((a,b)=>Number(b.provenance==="shopping")-Number(a.provenance==="shopping"));
+     const all=[...incoming.filter(q=>compatible(q,market)&&relevantPrice(query,q)),...old].sort((a,b)=>Number(b.provenance==="shopping")-Number(a.provenance==="shopping"));
      return all.filter((q,i)=>all.findIndex(x=>x.url===q.url&&x.cents===q.cents&&x.title===q.title&&x.provenance===q.provenance)===i).slice(0,36);
    });
  }
@@ -68,14 +72,16 @@ export default function DecisionPage(){
    setPhase("inspect");setStatus("Reading source pages for literal price mentions…");
    const result=await post("prices",{urls});
    setReceipts(old=>[...old,result.receipt]);addQuotes(result.quotes??[]);
-   setStatus(result.quotes?.length?"Review the price mentions. Choose the correct variant and currency.":"No explicit price found. Try another seller, or structured shopping.");
+   setStatus(result.quotes?.some((q:Quote)=>compatible(q,market)&&relevantPrice(query,q))?"Review the matching price mentions. Choose the correct variant and currency.":"No matching product price found. Try another seller or enter a price yourself.");
  }
  async function search(){
+   if(classifyQuestion(query)==="plans"){router.push("/investigate?q="+encodeURIComponent(subscriptionQuestion(query,market)));return;}
    setBusy(true);refresh();setPhase("search");setStatus("Discovering live product sources through Monid…");
    try{
      const result=await post("search",{claim:query.trim()+" price "+labels[market],purpose:"prices"});
-     setSources(result.sources??[]);setReceipts([result.receipt]);
-     const urls=(result.sources??[]).slice(0,3).map((s:Source)=>s.url);
+     const ranked=rankProductSources(query,result.sources??[]);
+     setSources(ranked);setReceipts([result.receipt]);
+     const urls=ranked.slice(0,3).map((s:Source)=>s.url);
      if(urls.length)await inspect(urls);else setStatus("No source pages found. Try another search.");
    }catch(e){setStatus(e instanceof Error?e.message:"Search failed")}
    finally{setBusy(false);setPhase(null)}
@@ -136,7 +142,8 @@ export default function DecisionPage(){
      <label htmlFor="product">What are you considering?</label>
      <textarea id="product" name="product" autoComplete="off" rows={3} maxLength={200} required value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);refresh()}}/>
      <label htmlFor="market">Market</label><select id="market" name="market" value={market} disabled={busy} onChange={e=>{setMarket(e.target.value as Market);refresh()}}>{Object.entries(labels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
-     <button className={styles.primary} disabled={busy||query.trim().length<3}>{busy?<LoaderCircle size={16}/>:<Search size={16}/>} Find live prices</button>
+     {classifyQuestion(query)==="plans"&&<p className={styles.routeHint}>This looks like a subscription. We’ll compare billing periods instead of treating it as a purchase.</p>}
+     <button className={styles.primary} disabled={busy||query.trim().length<3}>{busy?<LoaderCircle size={16}/>:<Search size={16}/>} {classifyQuestion(query)==="plans"?"Compare subscription plans":"Find live prices"}</button>
     </form>
     <details><summary>Use a product page directly</summary><form onSubmit={e=>{e.preventDefault();void fetchSource(sourceUrl)}}><input type="url" name="source-url" autoComplete="off" value={sourceUrl} required placeholder="https://…" aria-label="Product URL" onChange={e=>setSourceUrl(e.target.value)}/><button disabled={busy}>Read page <ArrowRight size={14}/></button></form></details>
     <details><summary>Enter a price yourself</summary><form onSubmit={e=>{e.preventDefault();const cents=Math.round(Number(manualPrice)*100);if(Number.isSafeInteger(cents)&&cents>0&&cents<=100000000)void choose({token:manualPrice,cents,currency,context:"Upfront price entered by you. Not verified by Monid.",provenance:"manual",title:query})}}><label htmlFor="manual">Upfront price ({currency})</label><input id="manual" name="manual-price" inputMode="decimal" autoComplete="off" type="number" min=".01" max="1000000" step=".01" required value={manualPrice} onChange={e=>setManualPrice(e.target.value)}/><button disabled={busy||query.trim().length<3}>Explore this price <ArrowRight size={14}/></button></form></details>

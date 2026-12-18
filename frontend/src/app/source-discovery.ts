@@ -27,13 +27,14 @@ export function discoveryQuery(claim:string):string{
     const query=claim.replace(/\b(when|what|which|how|is|are|a|an|the|should|i|buy|pay|cheaper|cheapest|better|than|versus|vs|or|and|in|for|monthly|annual|annually|quarterly|yearly|month|months|membership|subscription|plan|plans|price|pricing|cost|costs)\b/gi," ").replace(/[^\p{L}\p{N} ]/gu," ").replace(/\s+/g," ").trim();
     return query? (query.slice(0,290)+" official support membership pricing table monthly annual"):claim;
   }
+  if(/\b(cricket|football|basketball|soccer)\b/i.test(claim)&&/\b(win|wins|statistics|stats|record)\b/i.test(claim))return claim.slice(0,300)+" match results wins counts by season table";
   return claim;
 }
 export function rankSources(claim:string,sources:Source[]):Source[]{
   const seen=new Set<string>();
   return sources.filter(s=>{
     const key=canonical(s.url);
-    if(!host(s.url)||!/^https?:\/\//i.test(s.url)||/^(www\.)?(youtube\.com|youtu\.be|tiktok\.com)$/.test(host(s.url))||seen.has(key)||/\.(pdf|zip|xlsx?|docx?|csv)(\?|$)/i.test(s.url))return false;
+    if(!host(s.url)||socialHost(s.url)||!/^https?:\/\//i.test(s.url)||/^(www\.)?(youtube\.com|youtu\.be|tiktok\.com)$/.test(host(s.url))||seen.has(key)||/\.(pdf|zip|xlsx?|docx?|csv)(\?|$)/i.test(s.url))return false;
     seen.add(key);return true;
   }).map((s,i)=>{
     const h=host(s.url), title=s.title??"", body=[title,s.snippet??"",s.url].join(" ");
@@ -66,17 +67,20 @@ export function inspectCandidates(claim:string,sources:Source[],docs:DocumentRes
     const local:Candidate[]=[];
     doc.tables.forEach((table,i)=>{
       const comparison=table.comparison;
-      if(comparison){
+      if(comparison&&!planQuestion(claim)){
         const qwords=new Set(tokenize(claim));
         const groupsMatch=comparison.groups.every(g=>tokenize(g).filter(Boolean).every(w=>qwords.has(w)));
         const score=(groupsMatch?20:0)+coverage(claim,context)*6+(planQuestion(claim)?-8:0);
         local.push({comparison,url:src.url,title,table:i+1,score,match:groupsMatch?"Both group names match the question":"Check the group names and metric",rows:table.rows});
       }
       for(const plan of table.plans??[]){
+        const expected=requestedCurrency(claim);
+        if(expected&&plan.currency!==expected)continue;
         const region=plan.region.toLowerCase();
         const regionMatch=claim.toLowerCase().includes(region)||(region==="united states"&&/\b(us|usa)\b/i.test(claim));
         const cov=coverage(claim,context);
-        const score=(planQuestion(claim)?10:0)+cov*10+(regionMatch?4:0);
+        if(!planQuestion(claim))continue;
+        const score=10+cov*10+(regionMatch?4:0);
         local.push({plan,url:src.url,title,table:i+1,score,match:regionMatch?"Requested market matches":"Verify market and membership tier",rows:table.rows});
       }
     });
@@ -119,4 +123,27 @@ export function sameShape(a:Candidate,b:Candidate):boolean{
 }
 export function sourceDifferences(selected:Candidate,items:Candidate[]):Candidate[]{
   return items.filter(c=>c.url!==selected.url&&sameShape(selected,c)&&candidateKey(c)!==candidateKey(selected));
+}
+
+const socialHost=(url:string)=>/(^|\.)(facebook\.com|instagram\.com|reddit\.com|tiktok\.com|youtube\.com|youtu\.be|x\.com|twitter\.com|pinterest\.com)$/.test(host(url).toLowerCase());
+export function rankProductSources(question:string,sources:Source[]):Source[]{
+  return rankSources(question,sources.filter(s=>!socialHost(s.url))).sort((a,b)=>{
+    const score=(s:Source)=>coverage(question,(s.title??"")+" "+s.url)*8+coverage(question,s.snippet??"")*2-(/\b(news|announcement|review|forum|discussion)\b/i.test((s.title??"")+" "+s.url)?2:0);
+    return score(b)-score(a);
+  });
+}
+export function relevantPrice(question:string,quote:{url?:string|null;title?:string;context:string;provenance:string}){
+  if(quote.provenance==="manual")return true;
+  if(quote.url&&socialHost(quote.url))return false;
+  const tokens=terms(question).filter(t=>!["buy","buying","purchase","own","owning","rent","renting","worth","use","per","product","item"].includes(t));
+  if(!tokens.length)return false;
+  const text=[quote.title??"",quote.context,quote.url??""].join(" ");
+  const words=new Set(tokenize(text));
+  return tokens.filter(t=>words.has(t)).length>=Math.max(1,Math.ceil(tokens.length*.4));
+}
+export function requestedCurrency(q:string):"USD"|"INR"|"GBP"|null{
+  if(/\b(india|inr)\b|₹/i.test(q))return "INR";
+  if(/\b(uk|united kingdom|gbp)\b|£/i.test(q))return "GBP";
+  if(/\b(united states|usa|usd|us)\b/i.test(q))return "USD";
+  return null;
 }

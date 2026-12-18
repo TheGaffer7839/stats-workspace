@@ -1,5 +1,6 @@
 export type Plan = { months:number; cents:number; source_label:string };
-export type PlanSet = { region:string; tier:string; currency:"USD"; plans:Plan[] };
+export type PlanCurrency = "USD"|"INR"|"GBP";
+export type PlanSet = { region:string; tier:string; currency:PlanCurrency; plans:Plan[] };
 export type Schedule = { cents:number; covered:number; counts:number[] };
 
 // Exact integer cents. Positive terms/costs mean no optimal purchase covers
@@ -22,7 +23,8 @@ export function optimize(plans:Plan[], months:number):Schedule {
   const options=dp.slice(months).filter((x):x is Schedule=>!!x);
   return options.reduce((a,b)=>b.cents<a.cents?b:a);
 }
-export const money=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
+export const money=(cents:number,currency:PlanCurrency="USD")=>new Intl.NumberFormat(currency==="INR"?"en-IN":currency==="GBP"?"en-GB":"en-US",{style:"currency",currency}).format(cents/100);
+export const initialBudget=(data:PlanSet)=>optimize(data.plans,12).cents;
 export const fixedCost=(plan:Plan,months:number)=>Math.ceil(months/plan.months)*plan.cents;
 
 // First horizon at which including a longest term strictly beats every

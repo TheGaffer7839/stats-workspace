@@ -8,7 +8,8 @@ import Brand from "./Brand";
 import LayoutDetails from "./LayoutDetails";
 import Trace,{type TraceStep} from "./Trace";
 import {receiptTotals} from "./receipt-math";
-import {readEntry} from "./entry-routing";
+import {readEntry,needsTeamScope,classifyQuestion} from "./entry-routing";
+import {useRouter} from "next/navigation";
 import { ArrowUpRight, ArrowRight, Search, Link2, Layers3, Plane, ChartNoAxesCombined, Database, CheckCircle2, LoaderCircle, RotateCcw, ChevronDown, ExternalLink, Wallet, Goal, Copy, Download, Bookmark, Trash2 } from "lucide-react";
 import { parseMessage } from "@openuidev/lang-core";
 import sample from "./sample.json";
@@ -16,7 +17,7 @@ import styles from "./investigation.module.css";
 import { descriptions, layoutSchema, defaultProgram, livePlanProgram, liveRateProgram, footballProgram, validReport } from "./investigation-spec";
 
 import { PlanContext, PlanVerdictView, DurationView, CostCurveView, PlanPricesView, ScheduleView, PlanBudgetView, PriceStressView } from "./PlanInstruments";
-import { firstLongTermSwitch, optimize, money, type PlanSet } from "./plan-math";
+import { firstLongTermSwitch, optimize, money, initialBudget, type PlanSet } from "./plan-math";
 import { FootballContext, FootballVerdictView, CutoffCurveView, AdjustmentControlView, TierTableView, OpponentMixView } from "./FootballInstruments";
 import { blend, formatCutoff, formatPp, gridPoint, weightLabel, type FootballEvidence } from "./football-math";
 import { rankSources, inspectCandidates, mergeCandidates, previewTable, discoveryQuery, type Comparison, type Candidate, type Source, type SourceCheck, type DocumentResult } from "./source-discovery";
@@ -172,6 +173,8 @@ const airlineQuestion="Historical airline data: which was more punctual, AA (Ala
 const example="Who had the higher batting average, Derek Jeter or David Justice, 1995–1997?";
 const footballQuestion="Do teams with higher completed-pass share win more often? (Premier League 2015/16)";
 export default function Investigation(){
+  const router=useRouter();
+  const [scopeNeeded,setScopeNeeded]=useState(false);
   const [claim,setClaim]=useState("");
   const [sourceUrl,setSourceUrl]=useState("");
   const [report,setReport]=useState<Evidence>(sample);
@@ -238,7 +241,7 @@ export default function Investigation(){
     finally{setStreaming(false)}
   }
   async function openFootball(question:string,fallbackToSaved=false,onData?:()=>void){
-    setBusy(true);setPending(true);setFlow("football");setStage("inspect");setChoices(null);setSearch(null);setPreview([]);
+    setScopeNeeded(false);setBusy(true);setPending(true);setFlow("football");setStage("inspect");setChoices(null);setSearch(null);setPreview([]);
     setMessage("Loading curated open football evidence…");
     try{
       const data=await loadFootballPack();
@@ -291,8 +294,8 @@ export default function Investigation(){
     setSearch(current=>current&&current.claim===question?{...current,receipts,checks:allChecks,candidates}:current);
     if(!candidates.length){
       setPreview(previewTable(docs));
-      setMessage("No compatible data in these sources. Try another source or a more specific question.");
-      return;
+      setMessage("No compatible comparison in these sources. Try another source or refine the question.");
+      return {receipts,checks:allChecks,candidates};
     }
     if(requireReview||candidates.length>1){
       setChoices({items:candidates,receipts,question,checks:allChecks});
@@ -302,7 +305,10 @@ export default function Investigation(){
     await compose(candidates[0],receipts,question,candidates,allChecks);
   }
   async function run(url?:string,questionOverride?:string,batch?:Source[]){
-    setPending(true);setFlow("live");setBusy(true);setPreview([]);setChoices(null);
+    const requested=(questionOverride??claim).trim();
+    if(!url&&!batch&&classifyQuestion(requested)==="ownership"){router.push("/decision?product="+encodeURIComponent(requested));return;}
+    if(!url&&!batch&&needsTeamScope(requested)){setScopeNeeded(true);setSearch(null);setChoices(null);setPreview([]);setPending(true);setMessage("");return;}
+    setScopeNeeded(false);setPending(true);setFlow("live");setBusy(true);setPreview([]);setChoices(null);
     try{
       if(!url&&!batch){
         setSearch(null);setFlow("live");setStage("search");
@@ -314,7 +320,11 @@ export default function Investigation(){
         const receipts=[result.receipt as Receipt];
         setSearch({sources,receipts,claim:question,query,checks:[],candidates:[]});
         if(!sources.length){setMessage("No readable HTML sources found. Try a specific source URL.");return;}
-        await checkSources(sources.slice(0,3),question,receipts,[],true);
+        const first=await checkSources(sources.slice(0,3),question,receipts,[],true);
+        if(first&&!first.candidates.length&&sources.length>3){
+          setMessage("First sources did not contain usable comparisons. Checking the next three…");
+          await checkSources(sources.slice(3,6),question,first.receipts,first.checks,true,first.candidates);
+        }
         return;
       }
       const question=questionOverride??search?.claim??claim;
@@ -328,7 +338,7 @@ export default function Investigation(){
       setStage("compose");
       const kind=selected.plan?"plans":"rates";
       setShowReport(true);setFootball(null);
-      if(selected.plan){setPlan({data:selected.plan,url:selected.url,receipts});setMonths(6);setBudget(2000);setHypotheticalPrice(null);}
+      if(selected.plan){setPlan({data:selected.plan,url:selected.url,receipts});setMonths(6);setBudget(initialBudget(selected.plan));setHypotheticalPrice(null);}
       else if(selected.comparison){setPlan(null);setReport({comparison:selected.comparison,url:selected.url,receipts});}
       else return;
       setChoices(null);setSearch(null);setLabel(question);setIsLive(true);setPending(false);setSavedAt(null);setAudit({selected,candidates,checks,receipts});
@@ -339,7 +349,7 @@ export default function Investigation(){
       try{await streamLayout(payload,kind,kind==="plans"?livePlanProgram:liveRateProgram);}finally{setStage(null)}
   }
 
-  const reset=()=>{setShowReport(true);setFootball(null);setPlan(null);setAudit(null);setPending(false);setSavedAt(null);setChoices(null);setSearch(null);setClaim(example);setPreview([]);setReport(sample);setProgram(defaultProgram);change(0);setMessage("");setCopyStatus("");setLabel(example);setIsLive(false);setCutoff(50);setWeight(0)};
+  const reset=()=>{setScopeNeeded(false);setShowReport(true);setFootball(null);setPlan(null);setAudit(null);setPending(false);setSavedAt(null);setChoices(null);setSearch(null);setClaim(example);setPreview([]);setReport(sample);setProgram(defaultProgram);change(0);setMessage("");setCopyStatus("");setLabel(example);setIsLive(false);setCutoff(50);setWeight(0)};
   const runPreset=(url:string,question:string)=>{setClaim(question);setSearch(null);void run(url,question)};
   const remaining=search?.sources.filter(s=>!search.checks.some(c=>c.url===s.url))??[];
   const longTermSwitch=plan?firstLongTermSwitch(plan.data.plans):null;
@@ -359,7 +369,7 @@ export default function Investigation(){
     if(!validReport(item.program,kind,!!item.audit)){setCopyStatus("Saved investigation is incompatible with this version.");return;}
     setShowReport(true);setFootball(item.football);setPlan(item.plan);setReport(item.report);setAudit(item.audit);setProgram(item.program);
     setLabel(item.label);setClaim(item.label);setSavedAt(item.savedAt);setIsLive(false);
-    setCutoff(item.cutoff);setWeight(item.weight);setMonths(item.months);change(item.t);setBudget(item.budget??2000);setHypotheticalPrice(item.hypotheticalPrice??null);
+    setCutoff(item.cutoff);setWeight(item.weight);setMonths(item.months);change(item.t);setBudget(item.budget??(item.plan?initialBudget(item.plan.data):2000));setHypotheticalPrice(item.hypotheticalPrice??null);
     setPending(false);setSearch(null);setChoices(null);setPreview([]);setMessage("Reopened saved investigation · no new Monid calls");setCopyStatus("");
   }
   function finding(){
@@ -371,7 +381,7 @@ export default function Investigation(){
     }
     if(plan){
       const best=optimize(plan.data.plans,months);
-      return [label,months+" months of "+plan.data.tier+" access in "+plan.data.region+": "+money(best.cents),
+      return [label,months+" months of "+plan.data.tier+" access in "+plan.data.region+": "+money(best.cents,plan.data.currency),
         "Purchase schedule: "+best.counts.flatMap((count,i)=>count?[count+" × "+plan.data.plans[i].months+"-month term"]:[]).join(", "),
         "Assumes unchanged prices, same tier, continuous access; excludes taxes and promotions.",plan.url].join("\n");
     }
@@ -429,7 +439,7 @@ export default function Investigation(){
         <div className={styles.composer}>
           <form onSubmit={e=>{e.preventDefault();void run()}} className={styles.claimForm}>
             <Search size={20}/><textarea aria-label="Claim" name="claim" autoComplete="off" placeholder="When does a Nintendo Switch Online annual membership become cheaper?" required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
-              onChange={e=>{setClaim(e.target.value);setPreview([]);setChoices(null);setSearch(null);setMessage("");setCopyStatus("")}}/>
+              onChange={e=>{setClaim(e.target.value);setScopeNeeded(false);setPreview([]);setChoices(null);setSearch(null);setMessage("");setCopyStatus("")}}/>
             <button className={styles.primary} disabled={busy||claim.trim().length<3}>{busy?<LoaderCircle className={styles.spin} size={17}/>:<ArrowRight size={17}/>} Investigate</button>
           </form>
           <details className={styles.urlDetails}><summary><Link2 size={14}/> Use a specific source <ChevronDown size={14}/></summary>
@@ -442,14 +452,15 @@ export default function Investigation(){
         </div>
         {(busy||choices)&&<Trace steps={trace}/>}
         <div className={styles.status} role="status">{busy&&<LoaderCircle className={styles.spin} size={15}/>} {message||null}</div>
-        {preview.length>0&&<details className={styles.evidence}><summary>First rows from the unmatched table</summary>
+        {scopeNeeded&&<div className={styles.sources}><h2>Which teams should we compare?</h2><p className={styles.sourceHint}>Choose two teams, a competition or format, and a time range. Breakpoint compares matched win counts across periods; it does not yet produce a full league leaderboard.</p><button onClick={()=>{setClaim("India vs Australia Test cricket win rates by year");setScopeNeeded(false);void run(undefined,"India vs Australia Test cricket win rates by year")}}>Try India vs Australia <ArrowRight size={14}/></button> <button onClick={()=>{setScopeNeeded(false);document.querySelector<HTMLTextAreaElement>('textarea[name="claim"]')?.focus()}}>Refine question</button></div>}
+        {preview.length>0&&<details className={styles.evidence}><summary>Inspect rejected source table</summary>
           <table><tbody>{preview.map((row,i)=><tr key={i}>{row.slice(0,12).map((cell,j)=>
             <td key={j}>{cell.slice(0,100)}</td>)}</tr>)}</tbody></table></details>}
         {choices&&<div className={styles.sources}>
           <div className={styles.cardHeader}><div><h2>Review the evidence</h2><p className={styles.sourceHint}>Select the data that matches your question. Verify the source, scope and prices or counts before proceeding.</p></div><Database size={20}/></div>
           {choices.items.map((item,i)=><div className={styles.candidate} key={item.url+":"+item.table+":"+i}>
             <div className={styles.cardHeader}><div><strong>{item.plan?item.plan.region+" · "+item.plan.tier+" membership":item.comparison?.groups.join(" vs ")}</strong><small>{item.plan?item.plan.plans.length+" subscription terms":item.comparison?.periods.length+" "+segments(item.comparison!)} · {item.match}</small></div><button disabled={busy} onClick={async()=>{setBusy(true);try{await compose(item,choices.receipts,choices.question,choices.items,choices.checks)}finally{setBusy(false)}}}>Use data <ArrowRight size={14}/></button></div>
-            <div className={styles.candidateStats}>{item.plan?item.plan.plans.map(p=><div key={p.months}><small>{p.months} mo</small><strong>{money(p.cents)}</strong></div>):item.comparison?.groups.map((g,j)=><div key={g}><small>{g}</small><strong>{rate(item.comparison!.pooled[j])}</strong></div>)}</div>
+            <div className={styles.candidateStats}>{item.plan?item.plan.plans.map(p=><div key={p.months}><small>{p.months} mo</small><strong>{money(p.cents,item.plan!.currency)}</strong></div>):item.comparison?.groups.map((g,j)=><div key={g}><small>{g}</small><strong>{rate(item.comparison!.pooled[j])}</strong></div>)}</div>
             <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title||new URL(item.url).hostname} <ExternalLink size={12}/></a>
             <details><summary>Preview source table {item.table}</summary><div className={styles.previewTable}><table><tbody>{item.rows.slice(0,5).map((row,j)=><tr key={j}>{row.slice(0,10).map((cell,k)=><td key={k}>{cell.slice(0,100)}</td>)}</tr>)}</tbody></table></div></details>
           </div>)}
@@ -474,7 +485,7 @@ export default function Investigation(){
             {footballPoint&&<div className={styles.breakpoint}><span>{footballPoint.crossing_weight!==null?"Equal-tier reweighting ties at":"No tier-adjustment tie here"}</span><strong>{footballPoint.crossing_weight!==null?weightLabel(footballPoint.crossing_weight):"—"}</strong></div>}
           </div>
           <div className={styles.insight}><span className={styles.insightIcon}>↗</span>{footballInsight}</div>
-        </>:plan?<div className={styles.reportHeader}><div><div className={styles.sourceState}><CheckCircle2 size={15}/>{savedAt?"Saved investigation":"Live evidence"} · {plan.data.plans.length} subscription terms</div><h2>{label}</h2><p>{plan.data.region} · {plan.data.tier} membership · USD</p></div>{longTermSwitch!==null&&<div className={styles.breakpoint}><span>First longest-term win</span><button className={styles.breakpointButton} onClick={()=>setMonths(longTermSwitch)}>{longTermSwitch} mo <ArrowUpRight size={14}/></button></div>}</div>:<>
+        </>:plan?<div className={styles.reportHeader}><div><div className={styles.sourceState}><CheckCircle2 size={15}/>{savedAt?"Saved investigation":"Live evidence"} · {plan.data.plans.length} subscription terms</div><h2>{label}</h2><p>{plan.data.region} · {plan.data.tier} membership · {plan.data.currency}</p></div>{longTermSwitch!==null&&<div className={styles.breakpoint}><span>First longest-term win</span><button className={styles.breakpointButton} onClick={()=>setMonths(longTermSwitch)}>{longTermSwitch} mo <ArrowUpRight size={14}/></button></div>}</div>:<>
           <div className={styles.reportHeader}><div><div className={styles.sourceState}><CheckCircle2 size={15}/>{isLive?"Live evidence":"Saved evidence"}<span>·</span>{report.comparison.periods.length} {segments(report.comparison)}</div><h2>{label}</h2><p>{report.comparison.groups.join(" vs ")} · {metric(report.comparison)}</p></div>
             {crossing!==null&&<div className={styles.breakpoint}><span>Ranking flips at</span><strong>{(100*crossing).toFixed(2)}%</strong></div>}
           </div>
@@ -486,7 +497,7 @@ export default function Investigation(){
         <AuditContext.Provider value={{audit,select:(candidate)=>{
           if(!audit||busy)return;
           // Same report kind and dimensions, chosen explicitly by the user.
-          if(candidate.plan){setPlan({data:candidate.plan,url:candidate.url,receipts:audit.receipts});setHypotheticalPrice(null);setBudget(2000);}
+          if(candidate.plan){setPlan({data:candidate.plan,url:candidate.url,receipts:audit.receipts});setHypotheticalPrice(null);setBudget(initialBudget(candidate.plan));}
           else if(candidate.comparison)setReport({comparison:candidate.comparison,url:candidate.url,receipts:audit.receipts});
           setAudit({...audit,selected:candidate});setCopyStatus("");
         }}}>
