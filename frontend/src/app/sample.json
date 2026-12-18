@@ -1,0 +1,88 @@
+{
+  "comparison": {
+    "groups": [
+      "Derek Jeter",
+      "David Justice"
+    ],
+    "periods": [
+      {
+        "label": "1995",
+        "counts": [
+          [
+            12,
+            48
+          ],
+          [
+            104,
+            411
+          ]
+        ]
+      },
+      {
+        "label": "1996",
+        "counts": [
+          [
+            183,
+            582
+          ],
+          [
+            45,
+            140
+          ]
+        ]
+      },
+      {
+        "label": "1997",
+        "counts": [
+          [
+            190,
+            654
+          ],
+          [
+            163,
+            495
+          ]
+        ]
+      }
+    ],
+    "totals": [
+      [
+        385,
+        1284
+      ],
+      [
+        312,
+        1046
+      ]
+    ],
+    "pooled": [
+      0.2998442367601246,
+      0.2982791586998088
+    ],
+    "equal": [
+      0.28498428912218754,
+      0.3012542877506381
+    ],
+    "crossing": 0.08775280799894716
+  },
+  "url": "https://stats.libretexts.org/Bookshelves/Introductory_Statistics/Statistical_Thinking_for_the_21st_Century_%28Poldrack%29/22%3A_Modeling_Categorical_Relationships/22.08%3A_Beware_of_Simpsons_Paradox",
+  "receipts": [
+    {
+      "provider": "tinyfish",
+      "endpoint": "/free/fetch",
+      "run_id": "01MA3HDZEMMSZBT82CH200X9AC",
+      "price": {
+        "type": "PER_RESULT",
+        "amount": {
+          "value": 0,
+          "currency": "USD"
+        }
+      },
+      "reported_cost": {
+        "value": 0,
+        "currency": "USD"
+      },
+      "completed_at": "2026-12-18T02:59:22.999Z"
+    }
+  ]
+}

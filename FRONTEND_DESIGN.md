@@ -1,257 +1,216 @@
-# Frontend design — AI Statistical Research Workspace
+# Frontend design — Breakpoint
 
-Design spec for the frontend builder. Source of truth for data shapes: PRD v0.2, section 6.1 (`Result`). Stack: Next.js + React + TypeScript + OpenUI + Plotly.js.
+**In one line:** a light, evidence-first investigation page where a claim becomes a set of deterministic calculations, OpenUI composes the report from a fixed instrument catalogue, and every assumption is a slider that recomputes in the browser.
 
-**In one line:** a dark "lab instrument" workspace. The AI assembles cards ("instruments") on a canvas. Every number comes from the backend `Result`. An always-visible integrity rail shows the honesty layer: tests counted, p-values adjusted, assumptions with three states.
-
----
-
-## 1. Visual direction: "Instrument Lab"
-
-Picture a scientific instrument panel crossed with Linear and Bloomberg: dark, precise, monospaced numbers, one acid accent colour, glowing data. It should look like a tool that measures things, not a SaaS dashboard.
-
-**Why this direction:** statistics is about measurement and uncertainty. An instrument look makes CIs, test counters and provenance feel like part of the product rather than footnotes. It is also cheap to build: one dark theme, two fonts, borders instead of shadows, and no illustrations.
-
-### Palette (dark only; skip light mode for the hackathon)
-
-| Token | Hex | Use |
-|---|---|---|
-| `bg-0` | `#07090C` | canvas (with a faint dot grid, `#151B23`, 24px) |
-| `bg-1` | `#0D1117` | cards |
-| `bg-2` | `#141A22` | raised: inputs, chips, hover |
-| `line` | `#1F2833` | 1px borders, axes, gridlines |
-| `text-hi` | `#E6EDF3` | primary text, numbers |
-| `text-mid` | `#8B98A8` | labels |
-| `text-lo` | `#55606E` | meta, ids, tags |
-| `accent` | `#D4FF3A` | **AI / interactive only**: focus, primary button, AI-proposed items, slider thumbs |
-| `run-a` | `#2DD4BF` | baseline run / group 1 |
-| `run-b` | `#A78BFA` | revised run / group 2 |
-| `ok` | `#4ADE80` | assumption passed |
-| `warn` | `#FBBF24` | warning status, failed non-blocking assumption |
-| `fail` | `#FB7185` | blocked / error |
-| `unknown` | `#94A3B8` | `passed: null`, always drawn with a **dashed** outline and `?` |
-
-Rules: lime means "you can touch this" or "the AI proposed this", and is never used for data. Teal and violet are reserved for run A and run B everywhere (charts, chips, diff table), so the comparison reads instantly. Status colours always come with a glyph (✓ ✕ ! ?), never colour alone.
-
-### Type
-
-- **Geist Sans** for UI and prose; **Geist Mono** for every number, parameter, id, p-value and component tag. Both fonts ship in the `geist` npm package and work with zero setup in Next.js.
-- Numbers use `font-variant-numeric: tabular-nums`, so digits do not jitter when they roll.
-- Scale: 12px meta, 13px chrome, 15px body/TL;DR, 28px/600/-0.02em for the TL;DR headline and the hero numbers.
-
-### Density
-
-Medium-high. Cards have 16px padding, 12px gaps and a 10px radius. Each card shows a mono **component tag** in its top-left corner, e.g. `compare.groups · r_7f3a`. This makes the generative composition visible: it reads like the machine labelling its own instruments, which looks techy at no cost.
-
-### Motion (four motions only; respect `prefers-reduced-motion`)
-
-1. **Assemble:** when OpenUI composes a layout, cards appear as skeletons with a 600ms scanline sweep, then fade and rise 8px into place, staggered by 60ms.
-2. **Number roll:** on recompute, changed numbers count from the old value to the new one over 400ms. Unchanged numbers do not move.
-3. **Ghost of the previous run:** after a rerun, the parent run's points and CI stay on the chart as a 25%-opacity outline. This is the product's signature visual, because it directly shows "how the result behaves as inputs change". It is cheap: one extra Plotly trace built from `parent_id`.
-4. **Counter tick:** when the session test count goes up, the counter flips like an odometer, and the adjusted p-values that changed flash `warn` once.
-
-Use Framer Motion for card assembly and CSS transitions for everything else. Plotly charts use `transition: {duration: 300}` on `react`.
-
-### Plotly theme (do this on day 1)
-
-One `plotlyTheme.ts` covering: transparent paper/plot background, `line` gridlines at 0.5 opacity, Geist Mono 11px ticks, no modebar (`displayModeBar: false`), no Plotly legend (legends are drawn in React as chips), and the teal/violet colourway. Default Plotly is what makes these tools look bland, so this single file does most of the visual work.
+This document describes the homepage shipped for the OpenUI **Burn the Chat** hackathon. The original dark "Instrument Lab" workspace still exists at `/lab` for CSV uploads and registered statistical methods; it is linked from the top bar and is not needed for the main experience.
 
 ---
 
-## 2. Workspace layout
+## 1. Product flow
 
 ```
-┌───────────────────────────────────────────────────────────────────────────────┐
-│ ◆ session: student-scores.csv · 2 runs · 2 tests                [Export] [⌘K] │
-├──────────────┬───────────────────────────────────────────────┬────────────────┤
-│ SESSION RAIL │ CANVAS (OpenUI composes cards here)           │ INTEGRITY RAIL │
-│              │                                               │                │
-│ ● r_7f3a     │ ┌ TL;DR ─────────────────────────────────────┐│ TESTS IN       │
-│ │ Welch t    │ │ Afternoon +3.0 pts, but CI crosses 0       ││ SESSION   [2]  │
-│ └● r_91c0    │ └────────────────────────────────────────────┘│ family F1 · BH │
-│   cohort=25  │ ┌ compare.groups ──────┐ ┌ params ───────────┐│ raw → adj p    │
-│              │ │ strip plot + ghost   │ │ cohort  [2025 ▾]  ││                │
-│ ○ r_c2e1     │ │ CI ruler             │ │ alt     [two-sided]││ ASSUMPTIONS    │
-│   sigmoid    │ └──────────────────────┘ └───────────────────┘│ ✓ ! ? chips    │
-│              │ ┌ run.compare  A | B | Δ ─────────────────────┐│ DATA ISSUES    │
-│ [+ compare]  │ └────────────────────────────────────────────┘│ PROVENANCE ›   │
-├──────────────┴───────────────────────────────────────────────┴────────────────┤
-│ ✦ Ask or describe an investigation…                        [attach CSV] [↵]   │
-└───────────────────────────────────────────────────────────────────────────────┘
+claim / preset / URL
+        │
+        ▼
+ resolve evidence ──────────────► curated football pack (StatsBomb Open Data, pinned)
+        │                        or saved baseball example (sample.json)
+        │                        or Monid: search → fetch batch → inspect → review/candidate
+        ▼
+ ask OpenUI gateway for a layout program (metadata only, never statistics)
+        │
+        ▼
+ validate program against the kind's allowed + required instruments
+        │  invalid / gateway down → validated local fallback program
+        ▼
+ render one <Renderer>; instruments read numbers from React contexts
+        │
+        ▼
+ sliders and presets update context state → pure functions recompute → no network, no LLM
 ```
 
-- **Session rail (left, 220px):** every run as a node in a lineage list. Child runs are indented under their parent (`parent_id`). Click a run to view it; shift-click a second run to compare.
-- **Canvas (centre, fluid):** a 12-column CSS grid. OpenUI decides which cards appear and how wide they are; the canvas only renders them.
-- **Integrity rail (right, 300px):** always visible and never generated. It belongs to the session, not to a single run.
-- **Command bar (bottom):** natural-language input. The `✦` glyph is lime, which marks it as the AI's entry point.
+The workspace is **not a chat**. There is a single claim box and a report composed of instruments. The generated layout program can reorder and choose instruments; it cannot change the numbers, add raw HTML/Markdown, invent components or call tools.
 
-### The session, step by step (plain language)
+### Claim routing (`Investigation.tsx`)
 
-1. **Upload + ask.** Drop a CSV into the command bar. A **Data preview** card shows the columns, their types, missing counts and the first rows. Type the question: "Do afternoon classes score differently from morning?"
-2. **The AI proposes a design.** The AI does not run anything yet. A **Design confirmation** card (lime border = "AI proposal, waiting for you") says: *"I think each student appears in only one group (independent). I plan a Welch t-test comparing mean score by time of day."* It shows the group sizes and two buttons: **Confirm: different students** / **They're the same students (paired)**. Nothing inferential runs until the user clicks one. This gate maps to `design.confirmed`.
-3. **Findings appear.** Python runs the test. The canvas assembles: a TL;DR card on top, then the comparison chart and the parameter controls. Every number on screen comes from the backend `Result`; the AI only writes the sentence and picks the layout.
-4. **Tweak a parameter.** Change "cohort" in the params card. The frontend calls the backend directly (**no LLM call**), gets a child `Result`, and the same layout re-hydrates. Numbers roll and the old run stays as a ghost on the chart.
-5. **Compare side by side.** Click **Pin & compare**. A Run comparison card shows A (teal) and B (violet): what changed in the inputs, n, estimate, CI, p and warnings, with Δ only where the two values are comparable.
-6. **The test counter moves.** If the change counts as a new hypothesis, the integrity rail ticks from 1 to 2 tests, and both p-values now show raw and Bonferroni/BH-adjusted values. Plain-language note: *"You've run 2 tests on this data. The more you test, the more likely a fluke looks real, so we adjust the p-values."*
-7. **Provenance.** Click **Provenance ›**. A drawer slides out with the dataset hash, library versions, code reference, parameters, seed and preprocessing. Its tagline reads: "anyone can rerun this exactly."
+1. **Boot (once, guarded by `bootRef` for React strict mode).** `openFootball(footballQuestion, true)` loads `GET /api/backend/evidence/football`, renders the football report, and asks `/api/investigation` for a `kind: "football"` layout. If the pack cannot be loaded, the saved baseball report (`sample.json`) is shown and the status explains the fallback.
+2. **Sidebar presets.** `Football possession`, `Subscription costs` (Nintendo Support US pricing page), `Baseball` (saved page), `Airline punctuality` (course page with a multi-city AA/AW table) and `Load saved example` (local reset, no network). Presets fill the claim box and run the URL flow, so they exercise the same discovery and extraction path as a user-supplied URL.
+3. **Football question.** With no URL or batch, `isFootballQuestion(claim)` routes claims containing possession/pass-share terms plus football/win terms to the curated pack. The header always says `Curated open data · StatsBomb Open Data · Premier League 2015/16 · 380 matches`; it is never labelled live.
+4. **Free-text question.** Search via `POST /api/backend/evidence/search` (Monid free TinyFish endpoints), rank readable HTML sources, fetch the top three with `POST /api/backend/evidence/fetch`, and inspect returned tables in the browser. If no source has compatible data, the first rows of the first table-bearing document are shown for inspection only. Searches and source-row **Inspect/Retry** clicks show **Review the evidence** cards (even when only one candidate remains); the question and a preset or URL-form source compose directly when exactly one candidate is found.
+5. **Dedicated URL.** The `Use a specific source` disclosure adds a URL form paired with the current claim; the URL is fetched and inspected directly, so a single compatible candidate composes without an extra click.
+
+Until a new report is composed, the previous report stays on screen under the warning *“Previous report · Results below are not an answer to the new investigation.”*
 
 ---
 
-## 3. How OpenUI composes (not a fixed dashboard)
+## 2. Visual system
 
-**The core rule: the LLM chooses *which* instruments and *how they are arranged*. It never supplies numbers.**
+- **Canvas:** warm light page (`#f7f7f5`) with white cards, 1 px `#e3e5e9` borders and 15 px radii. The page is a full-height scroll container (`.page`); the top bar is sticky.
+- **Accent:** indigo `#4f5bd5` for actions, links, slider thumbs and the breakpoint header. The verdict card is dark navy `#20283b` with white numerals. Green is reserved for provenance/`sourceState` checks, amber for review/previous-report warnings.
+- **Type:** Geist Sans for everything, Geist Mono for the numeric badges, `code` and tabular figures (`font-variant-numeric: tabular-nums`). Hero 30–47 px; card titles 20 px; body 13–15 px; eyebrow labels 10 px uppercase.
+- **Layout:** 218 px sidebar + fluid workspace capped at 1600 px with a 1130 px report column. Report rows are `.split` (two columns, later children full width) or stacked. Under 1000 px the sidebar becomes a horizontal preset strip inside the shell; under 690 px cards use one column, the header breakpoint stacks above the title, the tier table wraps, and the wide cutoff chart scrolls sideways inside its card with a visible hint.
+- **Icons:** `lucide-react` only.
+- **Motion:** short CSS transitions for buttons and bars, a spinner for busy states, and a global `prefers-reduced-motion` rule that disables animation and transitions. No chart library on the homepage — instruments use inline SVG so they stay crisp and instantly reactive.
+- **Legacy lab:** `globals.css` still defines the dark Instrument Lab tokens used by `/lab`; `.page` overrides `color-scheme: light` and its own tokens for the homepage.
 
-1. We register our component library with OpenUI. Each component has a name, a description the LLM reads, and a zod prop schema.
-2. The backend returns a `Result` with `views: [{component, data_ref, emphasis}]`, which is the backend's suggestion of what can be shown.
-3. The LLM (through OpenUI) emits a layout tree: which components, in what order and width, with which `emphasis` and which TL;DR wording. Props passed by the LLM are limited to **references and presentation**: `result_id`, `data_ref`, `emphasis`, `span`, `title`, and TL;DR text.
-4. A **hydrator** wraps every component. It takes `result_id` + `data_ref`, looks up the actual `Result` from our store, and passes the real typed data into the component. If a reference does not resolve, the card renders an error state. It never renders invented values.
-5. **Deterministic fallback:** if OpenUI generation fails or is slow (more than 4s), render `result.views` in order with default spans. The demo keeps working without the LLM. Build this first.
-6. **Reruns from controls skip the LLM:** the cached layout tree is reused, and only `result_id` is swapped to the child run.
+---
 
-The difference between questions shows up in the layout itself. "Compare groups" yields TL;DR → `compare.groups` → params → integrity. "Explore a sigmoid" yields a single wide `math.function` with a slider bank and no integrity cards, because no test was run. Same library, different instrument.
+## 3. OpenUI integration
+
+### Catalogue and validation
+
+`investigation-spec.ts` defines the zero-prop instruments and exports `reportSpec` (the OpenUI component spec sent to the gateway). `validReport(text, kind)` parses a candidate program and accepts it only when all of these hold:
+
+- root is `Report`, with an array of inline component calls and an optional `"split"` / `"stack"` layout;
+- no parser errors, unresolved refs, incomplete output, query/mutation statements or state declarations;
+- every child is an allowed instrument for that report kind;
+- no duplicate instruments, and every required instrument is present.
+
+| Kind | Allowed instruments | Required |
+| --- | --- | --- |
+| `rates` | `Verdict`, `Weighting`, `Records`, `SeasonBars`, `Exposure` | `Verdict`, `Weighting` |
+| `plans` | `PlanVerdict`, `Duration`, `CostCurve`, `PlanPrices`, `Schedule` | `PlanVerdict`, `Duration`, `PlanPrices`, `Schedule` |
+| `football` | `FootballVerdict`, `CutoffCurve`, `AdjustmentControl`, `TierTable`, `OpponentMix` | `FootballVerdict`, `CutoffCurve`, `AdjustmentControl` |
+
+### Fallback programs
 
 ```ts
-// what OpenUI is allowed to emit (per card)
-type CardSpec = {
-  component: ComponentName;           // registered name, e.g. "compare.groups"
-  result_id: string;
-  data_ref?: string;                   // key into result.data / diagnostics
-  emphasis?: "primary" | "secondary" | "detail";   // from views[].emphasis
-  span?: 4 | 6 | 8 | 12;               // grid width
-  title?: string;                      // short label only, no numbers
-};
+defaultProgram  = 'root = Report([Verdict(), Weighting(), Records()], "split")'
+planProgram     = 'root = Report([PlanVerdict(), Duration(), CostCurve(), Schedule(), PlanPrices()], "split")'
+footballProgram = 'root = Report([FootballVerdict(), AdjustmentControl(), CutoffCurve(), TierTable(), OpponentMix()], "split")'
 ```
 
-`emphasis` drives the visuals: `primary` = full width with hero numbers; `secondary` = half width; `detail` = collapsed into the technical tab of the Insight card.
+`streamLayout()` posts to `/api/investigation`, reads the plain-text stream, and caps the response at 4000 characters. While streaming it tries to parse partial content; it commits a layout only when it is complete and valid. On success the status reads **“AI-generated OpenUI report”**. On any failure it keeps the kind's fallback and reports **“Default OpenUI layout · …”** without blocking the investigation.
+
+### What the gateway sees
+
+`src/app/api/investigation/route.ts` (server only) validates the body with zod and sends the OpenUI system prompt plus non-statistical metadata to an OpenAI-compatible chat-completions endpoint (`OPENUI_BASE_URL ?? https://api.thesys.dev/v1`, model `OPENUI_MODEL ?? google/gemini-3.6-flash-free`, key `THESYS_API_KEY`). The payload contains only the claim, kind, and counts/flags such as `reversal`, `periods`, `segment` and `metric` — never extracted tables, calculations or evidence rows. The route streams model text back as `text/plain`; the browser validates it. If the gateway is not configured or unreachable, the route returns 502/503 and the client shows the fallback layout.
+
+### Rendering
+
+One `library` (created with `createLibrary`) and one `<Renderer>` render the program. Instruments are thin views over three contexts:
+
+- `FootballContext`: `{ data, threshold, weight, changeThreshold, changeWeight }`
+- `PlanContext`: `{ data, months, change }`
+- `Context` (rates): `{ c: comparison, t, change }`
+
+No instrument fetches data or holds numeric state of its own; slider moves only update the relevant state in `Investigation.tsx`. That keeps the OpenUI-composed layout visually generative while every displayed number remains deterministic.
 
 ---
 
-## 4. Component catalogue
+## 4. Instruments
 
-Notation: `R` = the `Result`. "From R" means the hydrator fills the prop; the LLM never does.
+### Rates (`PlanInstruments.tsx` is plans; rates views live in `Investigation.tsx`)
 
-### A. System components (always present, not generated)
+| Instrument | Content |
+| --- | --- |
+| `Verdict` | Dark card: current leader, both pooled → equal-weight blended rates, difference. |
+| `Weighting` | SVG slope chart from pooled to equal weighting with a `t` slider and presets (`All attempts`, `Tie at x%` when a crossing exists, `Equal …`). |
+| `Records` | Source counts per segment and total, with rates. |
+| `SeasonBars` | Per-segment bar comparison. |
+| `Exposure` | Per-group composition of attempts across segments, blended toward equal shares as `t` moves. |
 
-| Component | Purpose | Props (from R) |
-|---|---|---|
-| `CommandBar` | NL input and CSV attach | `onSubmit(text, file?)`, `pending` |
-| `SessionRail` | run lineage, select/compare | `runs: {id, parent_id, method, status, label}[]` |
-| `IntegrityRail` | session tests, family, adjusted p, live assumptions | see F below |
-| `ProvenanceDrawer` | reproducibility | `R.provenance`, `R.data_issues` |
+For rates, blending is `pooled[i] + t * (equal[i] - pooled[i])` with a `1e-12` tie threshold. The tie weight comes from the backend (`comparison.crossing`).
 
-### B. Flow components (generated at specific moments)
+### Plans (`PlanInstruments.tsx`, `plan-math.ts`)
 
-**`data.preview`**: column table with types, missing %, and the first 8 rows.
-Props: `R.data[data_ref]` (kind `table`), `R.data_issues.missing_by_column`, `n_input`.
+| Instrument | Content |
+| --- | --- |
+| `PlanVerdict` | Cheapest total, purchase combination, access covered, savings vs monthly-only, unused prepaid time. |
+| `Duration` | 1–24 month slider (step 1) and presets 1/3/6/12/24. |
+| `CostCurve` | Clickable month-by-month cost bars comparing the optimal schedule with monthly-only purchases. |
+| `PlanPrices` | Source price per individual term, effective monthly cost, and cost of covering the horizon with that term alone. |
+| `Schedule` | Exact purchase counts, payment total, unused-time sentence and assumptions. |
 
-**`design.confirm`**: the pre-inference gate.
-Props: `R.design` (`sampling`, `unit`, `groups[{label,n}]`, `variables[{name,role}]`), `R.method`, `R.alternatives` (only `compatible_with_design: true` shown as options), `onConfirm(sampling)`.
-Visual: lime dashed border while `design.confirmed === false`. It turns solid and collapses into a one-line chip once confirmed.
+`optimize(plans, months)` uses integer cents and counts purchases. It allows coverage up to `months + longestTerm - 1` (never optimal to buy more), breaking cost ties by fewer payments. `firstLongTermSwitch(plans)` returns the first horizon (1–24) where the optimal schedule using all terms is strictly cheaper than the optimal schedule using shorter terms only; the header offers a jump button to that month. Prices come from the source table; nothing is fetched on interaction.
 
-**`insight.card`**: the three-level wrapper. **Every investigation gets one.**
-Tabs: **TL;DR** (one headline + one sentence, written by the LLM; numbers inside it are template slots filled from `R.stats`/`R.effect`, never typed by the LLM) · **Visual** (hosts the family component) · **Technical** (method, `R.test` block, assumptions table, formula, `R.params`, diagnostics).
-Props: `result_id`, `headline_template`, `children`, `status` (`R.status`: success/warning/blocked/error tints the left edge).
+### Football (`FootballInstruments.tsx`, `football-math.ts`)
 
-**`params.panel`**: generated controls for reruns.
-Props: `R.params` → one control per key where `editable: true`: number → slider (`min/max/step/unit`), `choices` → segmented control or select, boolean → toggle. Non-editable params are shown read-only and greyed.
-Behaviour: debounce 250ms, then `POST /runs/{id}/rerun` with the changed params, which returns a child `Result`. A **Pin & compare** button sits on the panel.
+| Instrument | Content |
+| --- | --- |
+| `FootballVerdict` | Dark card: headline (`More possession, more wins` / `Less possession, more wins` / `Win rates are tied`), mode chip, sample sizes, blended rates, gap. |
+| `CutoffCurve` | 40–64% SVG chart of raw and tier-adjusted win-rate gaps across all 49 grid cutoffs, current setting marker, 0.5 pp range slider, presets 40% / 50% majority / 60%. |
+| `AdjustmentControl` | Slope chart from as-played to equal-tier weighting at the current cutoff, 0–1 weight slider (step 0.001), presets `As played`, `Tie at x%` (when raw and equal gaps have opposite signs), `Equal tiers`. |
+| `TierTable` | Per-opponent-tier win rates above/below the cutoff with W/N counts and gaps, equal-tier summary row and raw row. |
+| `OpponentMix` | Stacked bars and legends showing each possession group's opponent-tier mix. |
 
-### C. Visual families (the instruments)
+All values are looked up from the backend grid; the browser never recomputes a group statistic:
 
-Shared building block, used inside A–F: **`CIRuler`**. A horizontal line with a zero/null reference tick, the point estimate as a dot, and the CI as a thick bar, labelled `est [lo, hi] 95% (method)`. Ghost mode draws the parent run's ruler underneath. Props: `{value, ci: {lower, upper, level, method}, null_value?, unit?, ghost?}` taken from `R.effect` or a `R.stats` entry. If `ci` is absent, draw the dot only, with a "no CI for this method" note. Never fake an interval.
+- `gridPoint(grid, threshold)` requires `threshold` to lie on the grid (`round((threshold - min) / step)`, verified within `1e-9`).
+- `blend(point, weight)` clamps the weight to `[0, 1]` and linearly interpolates each side's rate between the raw rate (`weight = 0`) and the equal-tier rate (`weight = 1`). Leader is decided with `1e-12` tolerance.
+- At the `weight = 1` endpoint, the equal-tier value is the unweighted mean of the three tier win rates, computed with `Fraction` in Python.
+- `tierMix(point, side)` returns tier counts and shares; `OpponentMix` derives the Bottom 6 share sentence from those counts.
+- Formatting helpers: `formatPct` (1 decimal), `formatPp` (signed, 1 decimal, true minus), `formatCutoff` (1 decimal), `weightLabel` (integer when within 0.05 of an integer, otherwise 1 decimal).
 
-#### 1. `compare.groups`: group comparison
-- **Purpose:** does an outcome differ between groups?
-- **Methods:** Welch/Student t, paired t, Z-test, Mann–Whitney, Wilcoxon signed-rank, one-way ANOVA, Kruskal–Wallis.
-- **Visual:** jittered strip plot + box per group (teal/violet; then a sequential palette if there are 3 or more groups). Paired data draws connecting lines between each unit's two points. Below the plot: a `CIRuler` for the difference (or eta² for ANOVA). Hero numbers: difference, p, n per group.
-- **Props:** `data: R.data[data_ref]` (kind `groups`: `{label, values[]}[]` or a paired `{unit_id, a, b}[]`), `design.sampling`, `design.groups`, `effect: R.effect`, `test: R.test` (`statistic, df, p, p_adjusted?, alternative`), `stats`, `ghost?: parent R`.
-
-#### 2. `relate.model`: relationship / model
-- **Purpose:** how does Y move with X?
-- **Methods:** Pearson, Spearman, Kendall, OLS, multiple regression, logistic regression.
-- **Sub-views (selected by `data_ref` kind):** `scatter_fit` (points + fitted line + CI band from pointwise bands), `coef_forest` (one `CIRuler` per coefficient, as a forest plot), `corr_matrix` (heatmap with a diverging palette centred at 0), `residuals` (residual vs fitted, plus QQ from `R.diagnostics`).
-- **Props:** `data[data_ref]` (kinds `xy`, `fit_band`, `coefficients[{term, est, ci, p}]`, `matrix{labels, values}`), `stats` (R², r, AIC…), `diagnostics[{kind, data_ref}]`, `params` (e.g. predictors, transform).
-
-#### 3. `dist.shape`: distribution
-- **Purpose:** what does this variable look like? Also hosts probability and simulation.
-- **Methods:** descriptives (mean, median, mode, weighted/geometric/harmonic means, percentiles, var, sd), normality checks, probability distributions, Monte Carlo, bootstrap distributions.
-- **Visual:** histogram + KDE line, with vertical markers for mean/median and percentile bands, plus an optional QQ inset. Descriptives appear as a tight mono stat grid beside the plot.
-- **Props:** `data[data_ref]` (kind `histogram{bins, counts}` | `samples` | `pdf{x, y}`), `stats` (rendered as a stat grid; `value: null` shows "—" with its `note` as a tooltip), `params` (bins, distribution parameters, n_sims, seed).
-
-#### 4. `cat.table`: categorical
-- **Purpose:** are two categorical variables associated? What is P(A|B)?
-- **Methods:** chi-square independence/goodness-of-fit, Fisher exact (if added), conditional probability.
-- **Visual:** a contingency heatmap where each cell shows the observed count with the expected count in small text, coloured by standardized residual (diverging). The marginals are shown as bars on the edges.
-- **Props:** `data[data_ref]` (kind `contingency{rows, cols, observed[][], expected?[][], residuals?[][]}`), `test`, `effect` (Cramér's V), `assumptions` (expected-count rule).
-
-#### 5. `ts.series`: time series
-- **Purpose:** how does a quantity evolve over time?
-- **Methods:** rolling averages, trend, lag analysis, autocorrelation.
-- **Visual:** a line chart with the raw series faint and the rolling/trend line bold, plus a range-selector brush that maps to the `window` params. The ACF is drawn as a separate stem plot with confidence bounds.
-- **Props:** `data[data_ref]` (kind `series{t[], y[], y_smooth?[], band?}` | `acf{lag[], r[], bound}`), `params` (window, lag, time range: editable → slider/brush), `stats` (slope + CI).
-
-#### 6. `struct.map`: structure / clustering
-- **Purpose:** are there natural groups? Which dimensions matter?
-- **Methods:** k-means, PCA (bootstrap fits better under `dist.shape`).
-- **Visual:** a 2D scatter (PC1/PC2 or the raw features) coloured by cluster, with centroids drawn as large rings. Also a loadings biplot (PCA) and an elbow/silhouette mini-chart.
-- **Props:** `data[data_ref]` (kinds `points{x, y, row_key, cluster}`, `centroids[]`, `sizes[]`, `loadings`), `stats` (inertia, silhouette), `params` (k, scaling, seed). **No test block, so the integrity rail shows "descriptive: not counted".** In a run comparison, cluster colours carry a "labels not comparable" badge unless the backend sends an alignment.
-
-#### 7. `math.function`: function explorer (separate from data runs)
-- **Purpose:** make applied maths explorable: sigmoid, log, exp, polynomial.
-- **Visual:** one large plot of the curve, plus a slider per coefficient on the right with live mono readouts. Overlays mark key points (inflection, intercepts, asymptotes) when the backend supplies them. The previous curve stays as a ghost while dragging.
-- **Props:** `R.params` (coefficients with `min/max/step`), `data[data_ref]` (kind `curve{x[], y[]}`, `markers?[{label, x, y}]`), `stats` (e.g. f(x₀), inflection x).
-- **Behaviour:** values come from the backend (PRD rule). Call `POST /math/eval` throttled to about 80ms during the drag; this is fast on localhost. Commit a run to history **only on slider release**, so dragging does not flood the session rail. `design.sampling = not_applicable` and no integrity counters apply.
-
-### D. Run comparison: `run.compare`
-- **Purpose:** baseline vs revised, pinned side by side.
-- **Layout:** two mini versions of the same family component (A teal, B violet) on top. Below them is a **diff table** with rows for changed params/filters, `n_used`, method, estimate, CI, p (raw/adj) and warnings, and columns A · B · Δ.
-- **Rules:** Δ is shown only for metrics flagged as comparable (same method and same scale); otherwise the cell reads `non-comparable` in `text-lo`. Changed inputs are highlighted with a lime left tick. The table header shows both run ids and the lineage (`r_7f3a → r_91c0`).
-- **Props:** `a: Result`, `b: Result`, `comparable: Record<metric, boolean>` (from backend if available, else computed by rule: same `method` and same `stats.name` + unit).
-
-### E. Status and errors (shared across all cards)
-- `status: warning` → amber left edge plus a warning list at the top of the card.
-- `status: blocked` → the card body is replaced by the reason, plus the design-compatible `alternatives` as buttons. Nothing runs automatically.
-- `error` → a red edge and the backend error message, verbatim and in mono.
-
-### F. Integrity rail: `integrity.*` (the honesty layer, as a visible feature)
-- **Test counter:** a big mono odometer showing `R.test.session_test_count`, labelled "inferential tests this session". Underneath: `family F1 · correction BH · rev 3`.
-- **Family table:** one row per hypothesis: `hypothesis_id`, short label, raw p, adjusted p (Bonferroni and BH toggle), and a dot coloured by run. When `correction_revision` bumps, rows that changed flash once.
-- **Assumptions:** chips with three states: `✓ ok` (passed true), `! warn` (passed false: hover shows `detail` + `consequence`), `? unknown` (passed null, dashed, hover shows why). A fixed caption under the chips reads: "A failed check never switches the method automatically." Compatible alternatives are offered as ghost buttons.
-- **Data issues:** `n_input → n_used (n_dropped dropped, policy)` and a missing-by-column sparkbar.
-- **Provenance ›:** opens `ProvenanceDrawer`.
-- **Props:** the session store (all runs), the current `R.test`, `R.assumptions`, `R.alternatives` and `R.data_issues`.
+The displayed metric is always **“completed-pass share as a possession proxy”**. It is not described as exact time of possession. See the root `README.md` for the definitions, verified values and limits.
 
 ---
 
-## 5. MVP cut (60-second demo, PRD §9)
+## 5. Evidence, provenance and honesty UI
 
-**Must exist (in demo order):**
-
-| Demo beat | Components |
-|---|---|
-| 0–10s upload + ask + proposed test | `CommandBar`, `data.preview`, `design.confirm` (proposal state) |
-| 10–22s confirm, generate comparison | `design.confirm` (confirmed), `insight.card` (TL;DR + Visual + Technical), `compare.groups` + `CIRuler` |
-| 22–37s cohort filter, recompute, pin | `params.panel` (select control), ghost overlay, number roll, `run.compare` (diff table) |
-| 37–47s counter, adjusted p, warnings, provenance | `IntegrityRail` (counter, family table, assumption chips incl. `?`), `ProvenanceDrawer` |
-| 47–60s sigmoid explorer | `math.function` with 2–3 sliders |
-| throughout | `SessionRail` (flat list with indentation is enough), deterministic layout fallback, Plotly theme |
-
-That is 11 pieces, and 4 of them (rails, drawer, command bar) are mostly layout. Realistic for one dev in 3 days with AI tools.
-
-**Stretch (in priority order):** `relate.model` (scatter_fit first) → `dist.shape` → `cat.table` → `ts.series` → `struct.map` → animated lineage tree graph → export (markdown/PDF of findings + methodology) → light theme.
-
-**Suggested 3-day frontend order:**
-- **Day 1:** tokens, fonts, Plotly theme, three-column shell, command bar. Build `compare.groups` + `CIRuler` + `insight.card` against a **fixture JSON** (the PRD 6.1.1 Welch case: diff 3.0, t 1.5667, df 6.9808, p 0.1613, CI [−1.5304, 7.5304]). The frontend is not blocked on the backend.
-- **Day 2:** wire the real API; `data.preview`, `design.confirm`, `params.panel` → rerun → child result; ghost overlay; `run.compare`; integrity rail. Then the OpenUI layout on top, with the fallback already working.
-- **Day 3:** `math.function`, provenance drawer, the four motions, polish, recording the demo. Do not start stretch work before the demo has been recorded once.
+- **Header state.** Football: `Curated open data · StatsBomb Open Data · Premier League 2015/16 · 380 matches`. Plans: `Live evidence · N subscription terms`. Rates: `Live evidence` or `Saved evidence` plus the number of segments. A visible breakpoint badge appears only when a crossing exists (or `No tier-adjustment tie here` for football cutoffs without one).
+- **Insight strip.** A one-sentence summary derived in code from the current state: rates use initial vs equal-weight leaders; football compares raw and adjusted leaders (reversal, both-agree or tie). It is deliberately plain React, not model output.
+- **Football provenance disclosure.** `Dataset, method and limits` lists evidence attribution with links to the StatsBomb repository and media pack, coverage, pinned commit with source files and SHA-256 digests, metric definition, outcome definition, opponent-tier definition, limits and build command/timestamp. Data comes from the backend pack metadata, not hard-coded prose.
+- **Live evidence disclosure.** `Evidence and Monid costs` lists the source URL and receipts (provider/endpoint, reported cost, completion time, run ID, and the discover → inspect → run selections when present).
+- **Review and previews.** Candidate cards show group/tier names, segment count, a match hint, the source link, and an optional preview of the first five rows. Unmatched tables are shown only as first rows for inspection and never converted into numbers.
+- **Football empty-state guard.** If the pack fails on boot, the app falls back to the saved baseball report with an explicit status message. In-report failures (for example fetching a user URL) keep the previous report, with the status text appended with `. Previous report retained.`
 
 ---
 
-## 6. Guardrails for the builder
+## 6. Source discovery (`source-discovery.ts`)
 
-- No number is ever rendered from LLM output. If it isn't in `R`, it doesn't render.
-- `null` renders as `—` with a reason tooltip, never as `0` or "passed".
-- Show only statistics the method produces. If k-means has no p-value, the card has no p-value slot; do not show an empty one.
-- Prefer one component with sub-views over a new component per test (PRD §5).
-- Every card shows its mono component tag and run id, which serves as both debugging aid and visual identity.
-- The visual mockup of the main screen (comparison state at about 25s into the demo) is linked in the hand-over note; it uses the PRD fixture numbers for run A and clearly labelled mock numbers for run B.
+Pure TypeScript, unit-tested without a browser or network:
+
+- `discoveryQuery(claim)` strips common question/plan boilerplate for plan questions and appends `official support membership pricing table monthly annual` to steer discovery.
+- `rankSources(claim, sources)` drops non-HTTP links, YouTube/TikTok, file downloads and duplicate canonical URLs, then scores by term coverage in title/snippet/URL, table/price clues, support/docs domains, and original rank. The top three are fetched automatically; the rest stay available via **Inspect next**.
+- `inspectCandidates(claim, sources, docs, errors)` maps backend documents to sources. Each extracted table can yield either a `comparison` (rates/Simpson's-paradox shape) or one or more `plan` price sets. Candidates are deduplicated **within each source and globally** by their data fingerprint (plan: region, tier, currency, terms and cents; rates: metric, segment label, groups and every period count). The highest-scoring copy is kept; the rest are dropped before the review screen. Sources with no compatible table get a `matched` / `no-match` / `unreadable` check with detail text.
+- `previewTable(docs)` returns the first five rows of the first document that has a table, so table-less leading documents do not hide usable evidence.
+
+Candidate scoring rewards group names appearing in the claim, plan candidates for plan-like questions, region mentions (US/USA maps to United States), and text coverage. Scores affect ordering and dedupe only, never a calculation.
+
+---
+
+## 7. File map
+
+| File | Responsibility |
+| --- | --- |
+| `src/app/page.tsx`, `layout.tsx` | Homepage entry; metadata (`Breakpoint — Under what conditions does a claim stop being true?`); Geist fonts. |
+| `src/app/Investigation.tsx` | All homepage state, presets, boot, Monid flow, URL flow, review UI, headers, provenance details, OpenUI library + renderer, fallback logic. |
+| `src/app/FootballInstruments.tsx` | Five football OpenUI instruments and `FootballContext`. |
+| `src/app/football-math.ts` | Football types, grid lookup, blend/tie math, tier mix, intent detection and formatters. |
+| `src/app/PlanInstruments.tsx`, `plan-math.ts` | Subscription instruments, integer-cent DP and switch horizon. |
+| `src/app/investigation-spec.ts` | Descriptions, zero-prop catalogue, spec library, fallback programs, per-kind `validReport`. |
+| `src/app/source-discovery.ts` | Discovery query construction, source ranking, candidate extraction/dedupe, preview fallback. |
+| `src/app/api/investigation/route.ts` | Server-only OpenUI gateway with zod input validation, streaming output, model/prompt selection per kind. |
+| `src/app/investigation.module.css` | All homepage styles, including responsive and reduced-motion rules. |
+| `src/app/sample.json` | Saved baseball evidence and receipts for the offline example. |
+| `src/app/lab/page.tsx`, `src/components/` | Existing dark analysis lab at `/lab`; unchanged by the homepage. |
+| `public/breakpoint.html`, `public/preview.html` | Standalone static offline preview from the earlier replay step. |
+
+---
+
+## 8. Verification
+
+Run from `frontend/`:
+
+```sh
+npx tsc --noEmit
+npx eslint src/app/Investigation.tsx src/app/FootballInstruments.tsx \
+  src/app/investigation-spec.ts src/app/football-math.ts src/app/source-discovery.ts \
+  src/app/api/investigation/route.ts src/app/layout.tsx src/app/page.tsx
+node scripts/test-football-math.mjs
+node scripts/test-investigation.mjs
+node scripts/test-source-discovery.mjs
+node scripts/test-plan-math.mjs
+node scripts/test-compose.mjs
+node scripts/test-sim.mjs
+```
+
+Browser checks were run against the running app with Playwright (Chromium):
+
+- Homepage boots the football report through `GET /api/backend/evidence/football` plus a single `POST /api/investigation`; status becomes **AI-generated OpenUI report**.
+- Slider and preset interactions (cutoff 40 / 42.5 / 50 / 55 / 60 / 64, adjustment 0 / tie / 1, tier presets) update all five instruments with **zero network requests** after the initial load.
+- Desktop (1440 px) and mobile (390 px) renders have no console or page errors and no horizontal document overflow; the wide cutoff chart scrolls inside its own card.
+- Live regressions: subscription preset (DP and switch month), airline preset, saved baseball reset, a Monid free-text Nintendo query that dedupes to one candidate and composes a plan report, and an unsupported generic HTML table URL that returns no candidates, shows the first-rows preview and retains the previous football report.
+- Production build: `next build` succeeds in a clean copy (no env files) and `next start` serves the page with the validated fallback layout when no gateway key is configured; no gateway key names or values appear in the static bundle.
+
+The football numbers, pack validation and endpoint behavior are covered by the backend suite (`backend/tests/test_football.py` and related tests; see root `README.md`).

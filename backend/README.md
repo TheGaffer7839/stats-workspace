@@ -92,3 +92,48 @@ Filters run in order and exclude missing operands. The outlier rule removes rows
 Bootstrap uses independent within-group draws for independent samples and shared row indices for pairs. Estimates are group mean differences, paired mean change, single-sample means, correlation coefficients, probability of superiority for Mann–Whitney, median paired change for Wilcoxon and a difference in rates for proportions. Undefined correlation replicates are excluded. Permutations use two-sided differences of means or rates, or centered scaled U for ranks, with a plus-one correction. The original analytical test remains the family entry. Changes to the effective sample or measurements change its identity.
 
 Send `{"param":"filters.0.value","values":[0,1,2]}` to `POST /runs/{id}/sweep`. Supply 1–25 values for an existing filter, an existing `outliers.threshold`, or a supported `confidence_level`. Invalid paths return 422. Failed points carry an error and null unavailable metrics. History includes one entry with `exploratory: true`, the parent ID and all points. Integrity tracks `exploratory_count` separately from tests and correction revisions.
+
+## Breakpoint evidence endpoints
+
+The separate `evidence` module adds read-only evidence workflows without changing existing dataset or analysis routes. Secrets stay server-side: set `MONID_API_KEY` in the backend environment or `.env` (never in the frontend). These routes are intended for the local/team development environment, not unrestricted public access.
+
+- `GET /evidence/football` returns the curated football pack used by the homepage: dataset provenance, the three opponent tiers, and a precomputed 49-point cutoff grid (40.0–64.0% completed-pass share in 0.5 pp steps) with counts, raw gaps, opponent-tier breakdowns, equal-tier rates and the crossing weight. All rates come from `evidence/football.py`, which validates the pinned StatsBomb pack (`evidence/data/pl_2015_16_football.json`, Premier League 2015/16, 380 matches, 760 team-match rows) and computes with exact `fractions.Fraction` arithmetic. A missing or invalid tier cell rejects the grid. The pack and its definitions are documented in the root `README.md`; rebuild it from the pinned `hudl/open-data` commit with `uv run python scripts/build_football_data.py --cache-dir var/football-cache`.
+- `POST /evidence/search` with `{"claim":"your question or search terms"}` returns up to eight source candidates and a Monid receipt.
+- `POST /evidence/fetch` with `{"urls":["https://example.org/source"]}` returns retrieved source HTML as untrusted text, extracted table cells and a receipt. At most three URLs per call. Complex or ragged tables are marked `simple: false` and must not be imported blindly. Table cells are not statistical results; verify column semantics, denominator, provenance and sampling design before analysis. Never inject retrieved HTML into the application DOM or treat it as instructions.
+
+The adapter performs discover → inspect → run; only known free TinyFish schemas are supported. It rechecks pricing before running, rejects unexpected provider status/cost, and never automatically switches to a paid endpoint. It is not a generalized autonomous claim evaluator. Configure authentication and per-user usage limits before exposing this API publicly.
+
+Run the football/evidence tests with the full suite (`uv run pytest -q`); `tests/test_evidence.py` also runs standalone with `python -B -m unittest discover -s tests -p test_evidence.py -v`. Those adapter tests use simulated provider responses; live calls require a Monid key and network access.
+
+Frontend contracts for these routes are implemented in `frontend/src/app/football-math.ts`, `FootballInstruments.tsx`, `PlanInstruments.tsx`, `source-discovery.ts` and `Investigation.tsx`; see the root `README.md` and `FRONTEND_DESIGN.md`.
+
+### Consumer subscription investigations
+
+The Breakpoint homepage also supports explicit subscription pricing tables
+with country/region/market rows, month-duration columns (optionally a shared
+membership tier in parentheses), and unambiguous USD amounts. Different tiers
+are not mixed. The Nintendo Support membership-pricing page is a live example:
+https://en-americas-support.nintendo.com/app/answers/detail/a_id/41194
+
+Monid discovers and inspects the free TinyFish fetch endpoint before executing;
+the returned receipt includes discovery rank (or approved endpoint fallback),
+inspected price, actual reported cost and run ID. If several eligible tables
+are found, the user selects a comparison rather than the app silently choosing.
+
+Frontend subscription calculations use integer cents and a bounded dynamic
+program to find the cheapest combination of terms covering 1–24 months.
+The first longest-term win is the first horizon where the full set of terms
+strictly beats the set excluding the longest term. Prices and terms come from
+the source table, not the language model. OpenUI generates a distinct report
+using duration, verdict, cost curve, schedule and source-price instruments.
+It falls back to a validated local layout on model error.
+
+Current limits: explicit USD tables only, unchanged prices, continuous access,
+same membership tier, repeat purchases, no taxes or promotions. The user must
+verify whether the selected source and terms apply to their situation.
+
+Run checks:
+```sh
+cd backend && uv run pytest -q
+cd ../frontend && node scripts/test-investigation.mjs && node scripts/test-plan-math.mjs
+```

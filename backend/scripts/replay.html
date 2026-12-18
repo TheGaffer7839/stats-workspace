@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breakpoint · Batting averages</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f3;color:#1b2029;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header{background:white;border-bottom:1px solid #dddeda}
+nav,main{max-width:1150px;margin:auto;padding:0 5%}
+nav,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{height:68px;font-weight:700;font-size:21px;letter-spacing:-1px}
+i{display:inline-block;background:#315aff;width:10px;height:21px;transform:skew(-23deg);box-shadow:13px 0 #315aff;margin:0 24px -3px 4px}
+a,button{font:600 13px system-ui;color:#254bd7;letter-spacing:0;cursor:pointer}
+button{padding:8px 13px;background:white;border:1px solid #d5d9e1;border-radius:9px}
+button:hover{background:#eff3ff}button:disabled{opacity:.6}
+main{padding-block:40px}
+small{font:600 11px ui-monospace,monospace;letter-spacing:1.3px;color:#536075}
+h1{font-size:clamp(32px,4.4vw,57px);letter-spacing:-.055em;line-height:1.06;margin:13px 0}
+p,footer{color:#59616f;margin:8px 0 20px}
+.grid{display:grid;grid-template-columns:1.8fr 1fr;gap:16px;margin:28px 0 16px}
+article,aside{border-radius:20px;padding:clamp(18px,2.4vw,32px);background:white;border:1px solid #e1e2de}
+aside{background:#172136;color:white;display:flex;flex-direction:column;justify-content:space-between}
+aside small,aside p{color:#c5cede}
+h2{margin:0;font-size:20px;letter-spacing:-.65px}
+h3{font-size:32px;line-height:1.1;letter-spacing:-1.3px;margin:12px 0}
+svg{display:block;width:100%;margin:15px 0 2px}
+input{width:calc(84.31% + 16px);margin:5px 0 5px calc(11.76% - 8px);accent-color:#315aff;cursor:pointer}
+.score{border-top:1px solid #ffffff30;padding:14px 0}
+b{font-size:26px;letter-spacing:-.9px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
+table{border-collapse:collapse;width:100%;margin-top:16px;text-align:right;font-size:14px}
+th,td{padding:11px 0;border-top:1px solid #eee}
+th:first-child{text-align:left}
+td span{color:#687284;margin-right:14px;font-size:13px}
+td strong{color:#244ace}
+footer{font-size:13px;padding:14px 0}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding-block:24px}td span{display:block;margin:0}svg{font-size:18px}button{font-size:12px;padding:7px 9px}}
+</style>
+<header><nav><span><i></i>Breakpoint</span><a id="lab" hidden href="/lab" target="_top">Open analysis lab ↗</a></nav></header>
+<main>
+<small>BASEBALL &nbsp; / &nbsp; 1995 – 1997</small>
+<h1>Who hit for a higher average?</h1>
+<p>David Justice led every season. Derek Jeter led across all three combined.</p>
+<div class="grid">
+<article>
+<div class="row"><h2>Change the weighting</h2><output id="percent" for="mix"></output></div>
+<svg viewBox="0 0 510 210" role="img" aria-label="Jeter’s average falls and Justice’s rises as seasons get equal weight."></svg>
+<input id="mix" type="range" aria-label="Progress toward equal season weights" min="0" max="1000" value="0">
+<div class="row"><button id="start">All at-bats</button><button id="flip"></button><button id="end">Equal seasons</button></div>
+</article>
+<aside>
+<div aria-live="polite"><small id="mode"></small><h3 id="winner"></h3></div>
+<div id="scores"></div>
+<p id="why"></p>
+</aside>
+</div>
+<article>
+<div class="row"><h2>Inside the numbers</h2><small>HITS / AT-BATS &nbsp; · &nbsp; AVG</small></div>
+<table aria-label="Season batting records"><thead><tr><th>Season</th><th>Derek Jeter</th><th>David Justice</th></tr></thead><tbody></tbody></table>
+<p style="margin:14px 0 0">Jeter had just 48 at-bats in his weakest season. Giving 1995 the same weight as 1996 and 1997 pulls his average down.</p>
+</article>
+<footer><a id="source" target="_blank" rel="noopener">LibreTexts ↗</a><span id="status" role="status"></span><button id="refresh" hidden>Refresh via Monid</button></footer>
+</main>
+<script>
+const data=__DATA__;
+const get=id=>document.getElementById(id), range=get('mix'), colors=['#315aff','#dd5a23'];
+const fmt=x=>x.toFixed(4).slice(1);
+get('source').href=data.url;
+get('status').textContent='Saved Monid result · '+data.date;
+const rows=[...data.periods,{label:'Combined',counts:data.totals}];
+document.querySelector('tbody').innerHTML=rows.map(({label,counts})=>{
+ const rates=counts.map(([n,d])=>n/d);
+ return '<tr><th>'+label+'</th>'+counts.map(([n,d],i)=>'<td><span>'+n+' / '+d+'</span>'+(rates[i]>rates[1-i]?'<strong>'+fmt(rates[i])+'</strong>':fmt(rates[i]))+'</td>').join('')+'</tr>';
+}).join('');
+const x=t=>60+430*t,y=v=>15+175*(.305-v)/.025;
+const chart=document.querySelector('svg');
+function draw(t){
+ const values=data.pooled.map((v,i)=>v+t*(data.equal[i]-v));
+ const tied=Math.abs(values[0]-values[1])<1e-12;
+ get('percent').textContent=(t*100).toFixed(2)+'%';
+ get('mode').textContent=t===0?'ALL AT-BATS':t===1?'EQUAL SEASONS':'ADJUSTED AVERAGES';
+ get('winner').textContent=tied?'A dead heat':data.groups[+(values[1]>values[0])]+' leads';
+ get('scores').innerHTML=values.map((v,i)=>'<div class="row score"><span><span class="dot" style="background:'+['#809eff','#ff955f'][i]+'"></span>'+data.groups[i]+'</span><b>'+fmt(v)+'</b></div>').join('');
+ get('why').textContent=t===0?'Each at-bat counts equally. Move the slider to give each season more equal weight.':t===1?'Each season now contributes one third of each player’s average.':tied?'Move a little further and Justice takes the lead.':'Each season’s weight moves from its share of at-bats toward one third.';
+ chart.innerHTML=[305,300,295,290,285,280].map(n=>'<text x="0" y="'+(y(n/1000)+5)+'" fill="#697382">.'+n+'</text><path stroke="#e6e8ed" d="M60 '+y(n/1000)+'h430"/>').join('')+
+ '<path stroke="#9da5b4" stroke-dasharray="4 4" d="M'+x(data.crossing)+' 10v185"/>'+
+ '<path stroke="#172136" d="M'+x(t)+' 10v185"/>'+
+ values.map((v,i)=>'<path stroke="'+colors[i]+'" stroke-width="4" stroke-linecap="round" d="M60 '+y(data.pooled[i])+'L490 '+y(data.equal[i])+'"/><circle cx="'+x(t)+'" cy="'+y(v)+'" r="7" stroke="white" stroke-width="2" fill="'+colors[i]+'"/>').join('');
+}
+function jump(t){range.value=Math.round(t*1000);draw(t)}
+range.oninput=()=>draw(range.value/1000);
+get('start').onclick=()=>jump(0);
+get('end').onclick=()=>jump(1);
+get('flip').textContent='Tie at '+(100*data.crossing).toFixed(2)+'%';
+get('flip').onclick=()=>jump(data.crossing);
+draw(0);
+if(location.protocol.startsWith('http') && window.parent!==window){
+ const refresh=get('refresh');
+ get('lab').hidden=refresh.hidden=false;
+ refresh.onclick=async()=>{
+  refresh.disabled=true;
+  get('status').textContent='Checking source via Monid…';
+  try{
+   const response=await fetch('/api/backend/evidence/fetch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls:[data.url]}),signal:AbortSignal.timeout(45000)});
+   if(!response.ok)throw Error();
+   const result=await response.json();
+   const match=result.documents.some(doc=>doc.tables.some(({comparison:c})=>c && JSON.stringify([c.groups,c.periods.map(p=>[p.label,p.counts])])===JSON.stringify([data.groups,data.periods.map(p=>[p.label,p.counts])])));
+   get('status').textContent=match?'Monid verified all six records · '+new Date().toLocaleTimeString():'No matching table · showing saved result';
+  }catch{get('status').textContent='Refresh unavailable · showing saved result'}
+  finally{refresh.disabled=false}
+ };
+}
+</script></html>

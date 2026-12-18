@@ -4,9 +4,9 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Instrument Lab — AI Statistical Research Workspace",
+  title: "Breakpoint — Under what conditions does a claim stop being true?",
   description:
-    "Dark instrument-grade statistical research workspace with provenance and multiplicity integrity.",
+    "An adversarial statistical workbench: retrieve evidence, calculate independently and compose an interactive OpenUI workspace where assumptions are sliders.",
 };
 
 export default function RootLayout({

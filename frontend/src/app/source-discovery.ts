@@ -1,0 +1,94 @@
+import type { PlanSet } from "./plan-math";
+import type sample from "./sample.json";
+
+export type Comparison = Omit<typeof sample.comparison,"crossing"> & {crossing:number|null;segment_label?:string;metric?:string};
+export type Source = {title?:string;url:string;snippet?:string;site_name?:string;date?:string};
+export type Candidate = {comparison?:Comparison;plan?:PlanSet;url:string;title?:string;table:number;score:number;match:string;rows:string[][]};
+export type DocumentResult = Source & {truncated:boolean;tables:{rows:string[][];comparison?:Comparison;plans?:PlanSet[]}[]};
+export type SourceCheck = {url:string;status:"matched"|"no-match"|"unreadable";detail:string};
+export type FetchError = {url:string;error?:string};
+
+const common=new Set("a an the is are was were what which who how much many when should would can could do does did i me my it at for from to on of in by with vs versus and or than more most better compare comparison cheaper cheapest between cost costs price prices plan plans subscription membership monthly annual yearly quarterly year years month months us usa data table statistics source rate rates".split(" "));
+const tokenize=(s:string)=>s.toLowerCase().normalize("NFKD").match(/[a-z0-9]+/g)??[];
+const terms=(s:string)=>[...new Set(tokenize(s).filter(t=>t.length>=2&&!common.has(t)))];
+const planQuestion=(s:string)=>/\b(subscription|membership|monthly|annual|quarterly|yearly|pricing)\b/i.test(s);
+function host(url:string){try{return new URL(url).hostname}catch{return ""}}
+function canonical(url:string){try{const u=new URL(url);u.hash="";for(const k of [...u.searchParams.keys()])if(k.startsWith("utm_"))u.searchParams.delete(k);return u.href.replace(/\/$/,"")}catch{return url}}
+function coverage(q:string,content:string){const keys=terms(q), words=new Set(tokenize(content));return keys.filter(k=>words.has(k)).length/Math.max(keys.length,1)}
+function candidateKey(candidate:Candidate):string{
+  if(candidate.plan)return ["plan",candidate.plan.region,candidate.plan.tier,candidate.plan.currency,...candidate.plan.plans.map(p=>`${p.months}:${p.cents}`)].join("|");
+  if(!candidate.comparison)return "";
+  const c=candidate.comparison;
+  return ["rates",c.metric??"",c.segment_label??"",c.groups.join("~"),c.periods.map(p=>p.label+":"+p.counts.map(pair=>pair.join("/")).join("~")).join("|")].join("|");
+}
+
+export function discoveryQuery(claim:string):string{
+  if(planQuestion(claim)){
+    const query=claim.replace(/\b(when|what|which|how|is|are|a|an|the|should|i|buy|pay|cheaper|cheapest|better|than|versus|vs|or|and|in|for|monthly|annual|annually|quarterly|yearly|month|months|membership|subscription|plan|plans|price|pricing|cost|costs)\b/gi," ").replace(/[^\p{L}\p{N} ]/gu," ").replace(/\s+/g," ").trim();
+    return query? (query.slice(0,290)+" official support membership pricing table monthly annual"):claim;
+  }
+  return claim;
+}
+export function rankSources(claim:string,sources:Source[]):Source[]{
+  const seen=new Set<string>();
+  return sources.filter(s=>{
+    const key=canonical(s.url);
+    if(!host(s.url)||!/^https?:\/\//i.test(s.url)||/^(www\.)?(youtube\.com|youtu\.be|tiktok\.com)$/.test(host(s.url))||seen.has(key)||/\.(pdf|zip|xlsx?|docx?|csv)(\?|$)/i.test(s.url))return false;
+    seen.add(key);return true;
+  }).map((s,i)=>{
+    const h=host(s.url), title=s.title??"", body=[title,s.snippet??"",s.url].join(" ");
+    const tableClues=planQuestion(claim)?/\b(price|pricing|cost|membership|subscription|plans?)\b/i:/\b(table|data|statistics|counts|results|average|dataset)\b/i;
+    const score=coverage(claim,body)*10+coverage(claim,title)*5+(tableClues.test(body)?2:0)+(/\.(gov|edu)$/.test(h)||/\b(support|help|docs)\./.test(h)||/-support\./.test(h)?4:0)-i*.15;
+    return {s,score};
+  }).sort((a,b)=>b.score-a.score).map(x=>x.s);
+}
+
+// First rows from the first document that actually has a table, so an empty
+// or table-less leading document does not hide usable evidence previews.
+export function previewTable(docs:DocumentResult[]):string[][]{
+  return docs.find(doc=>doc.tables.length>0)?.tables[0]?.rows.slice(0,5)??[];
+}
+
+export function inspectCandidates(claim:string,sources:Source[],docs:DocumentResult[],errors:FetchError[]=[]){
+  const checks:SourceCheck[]=[], collected:Candidate[]=[];
+  const errorFor=(url:string)=>errors.find(error=>canonical(error.url)===canonical(url));
+  for(const src of sources){
+    const doc=docs.find(d=>canonical(d.url)===canonical(src.url));
+    if(!doc||doc.truncated){
+      const error=doc?null:errorFor(src.url);
+      const detail=doc?.truncated?"Source exceeds extraction limit":
+        error?.error==="selector_not_matched"?"No table found on page":
+        error?.error?`Source could not be fetched (${error.error})`:"No readable page returned";
+      checks.push({url:src.url,status:"unreadable",detail});continue;
+    }
+    const title=doc.title||src.title||host(src.url);
+    const context=[title,src.snippet??"",doc.url].join(" ");
+    const local:Candidate[]=[];
+    doc.tables.forEach((table,i)=>{
+      const comparison=table.comparison;
+      if(comparison){
+        const qwords=new Set(tokenize(claim));
+        const groupsMatch=comparison.groups.every(g=>tokenize(g).filter(Boolean).every(w=>qwords.has(w)));
+        const score=(groupsMatch?20:0)+coverage(claim,context)*6+(planQuestion(claim)?-8:0);
+        local.push({comparison,url:src.url,title,table:i+1,score,match:groupsMatch?"Both group names match the question":"Check the group names and metric",rows:table.rows});
+      }
+      for(const plan of table.plans??[]){
+        const region=plan.region.toLowerCase();
+        const regionMatch=claim.toLowerCase().includes(region)||(region==="united states"&&/\b(us|usa)\b/i.test(claim));
+        const cov=coverage(claim,context);
+        const score=(planQuestion(claim)?10:0)+cov*10+(regionMatch?4:0);
+        local.push({plan,url:src.url,title,table:i+1,score,match:regionMatch?"Requested market matches":"Verify market and membership tier",rows:table.rows});
+      }
+    });
+    const unique=new Map<string,Candidate>();
+    for(const candidate of local){const key=candidateKey(candidate);const prior=unique.get(key);if(!prior||candidate.score>prior.score)unique.set(key,candidate);}
+    const count=unique.size;
+    collected.push(...unique.values());
+    checks.push({url:src.url,status:count?"matched":"no-match",detail:count?`${count} compatible comparison${count===1?"":"s"}`:doc.tables.length?`${doc.tables.length} table(s), no supported comparison`:"No HTML tables"});
+  }
+  // The same table can appear on several pages or twice on one page; keep the
+  // best-scoring copy of each distinct comparison or price list.
+  const distinct=new Map<string,Candidate>();
+  for(const candidate of collected){const key=candidateKey(candidate);const prior=distinct.get(key);if(!prior||candidate.score>prior.score)distinct.set(key,candidate);}
+  return {checks,candidates:[...distinct.values()].sort((a,b)=>b.score-a.score)};
+}

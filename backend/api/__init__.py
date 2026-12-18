@@ -9,6 +9,7 @@ from pydantic import Field, JsonValue
 from api.sweeps import sweep
 from contract import Design, Model, Result
 from contract.experiments import Sweep, SweepHistory, SweepRequest
+from evidence import MonidClient, MonidError, football_evidence
 from llm.client import Client, ProviderError
 from llm.interpret import Interpretation, interpret
 from llm.planning import (
@@ -22,6 +23,14 @@ from llm.planning import (
 from registry import METHODS
 from registry.catalogue import catalogue
 from store import Store
+
+
+class EvidenceSearch(Model):
+    claim: str = Field(min_length=3, max_length=400)
+
+
+class EvidenceFetch(Model):
+    urls: list[str] = Field(min_length=1, max_length=3)
 
 
 class Changes(Model):
@@ -85,11 +94,32 @@ def compare(a, b):
     return {"a": a, "b": b, "metrics": rows}
 
 
-def create_app(path=None, llm_client=None):
+def create_app(path=None, llm_client=None, monid_client=None):
     app = FastAPI(title="Statistics workspace")
     store = Store(path or os.environ.get("STATS_DB", "var/workspace.sqlite3"))
     app.state.store = store
     app.state.llm = llm_client if llm_client is not None else Client()
+    app.state.monid = monid_client if monid_client is not None else MonidClient()
+
+    @app.exception_handler(MonidError)
+    def evidence_unavailable(request, exc):
+        return JSONResponse({"detail": str(exc)}, 502)
+
+    @app.post("/evidence/search")
+    def search_evidence(body: EvidenceSearch):
+        return app.state.monid.search(body.claim)
+
+    @app.post("/evidence/fetch")
+    def fetch_evidence(body: EvidenceFetch):
+        return app.state.monid.fetch(body.urls)
+
+    @app.get("/evidence/football")
+    def football_pack():
+        """Curated StatsBomb Premier League 2015/16 cutoff grid with provenance."""
+        try:
+            return football_evidence()
+        except (OSError, ValueError) as exc:
+            raise HTTPException(503, f"Football evidence pack unavailable: {exc}") from exc
 
     @app.exception_handler(LookupError)
     def missing(request, exc):

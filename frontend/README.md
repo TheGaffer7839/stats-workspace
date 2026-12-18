@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Breakpoint frontend
 
-## Getting Started
+Next.js 16 (App Router) + React 19 + TypeScript + OpenUI (`@openuidev/lang-core`, `@openuidev/react-lang`).
 
-First, run the development server:
+The main product is the homepage `/` (`src/app/Investigation.tsx`): an evidence-first investigation page where OpenUI composes zero-prop instruments (`src/app/investigation-spec.ts`) and sliders recompute deterministically in the browser. The earlier dark analysis lab remains at `/lab` (`src/app/lab/page.tsx`, `src/components/`).
+
+See the repository root for the full story:
+
+- `../README.md` — product overview, evidence rules, architecture, tests, run instructions.
+- `../FRONTEND_DESIGN.md` — frontend flow, state, OpenUI validation, instruments and math.
+- `../SUBMISSION.md` — judge-facing pitch, demo script and checklist.
+
+## Run locally
+
+From the repository root, `./start-breakpoint.sh` provisions and starts both apps. To run only this frontend, the FastAPI backend must already be listening (default `http://127.0.0.1:8000`):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+npm run dev -- --hostname 127.0.0.1   # http://127.0.0.1:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Environment (`frontend/.env`, ignored by git; see `.env.example`):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Side | Purpose |
+| --- | --- | --- |
+| `THESYS_API_KEY` | server only | OpenUI gateway key read by `src/app/api/investigation/route.ts`. Optional: without it the app shows its validated local OpenUI layout. |
+| `OPENUI_MODEL`, `OPENUI_BASE_URL` | server only | Optional gateway model / base URL overrides. |
+| `BACKEND_URL` | server only | Target for the `/api/backend/:path*` rewrite in `next.config.ts` (default `http://127.0.0.1:8000`). |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The frontend never reads or needs `MONID_API_KEY`; live evidence routes are proxied to the backend.
 
-## Learn More
+## Key files
 
-To learn more about Next.js, take a look at the following resources:
+| Path | Responsibility |
+| --- | --- |
+| `src/app/Investigation.tsx` | Homepage state, presets, evidence routing, review UI, provenance, OpenUI library/renderer, fallback logic. |
+| `src/app/FootballInstruments.tsx`, `football-math.ts` | Football instruments, grid lookup, blend/tie math, formatting, intent detection. |
+| `src/app/PlanInstruments.tsx`, `plan-math.ts` | Subscription instruments and integer-cent dynamic program. |
+| `src/app/investigation-spec.ts` | Instrument descriptions, spec library, fallback programs, per-kind report validation. |
+| `src/app/source-discovery.ts` | Query cleanup, source ranking, candidate inspection/dedupe, unmatched-table preview. |
+| `src/app/api/investigation/route.ts` | Server-only OpenUI gateway streaming layout programs. |
+| `src/app/investigation.module.css` | Homepage styles (light theme, responsive, reduced motion). |
+| `src/app/sample.json` | Saved baseball evidence and receipts. |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Checks
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npx tsc --noEmit
+npx eslint src/app/Investigation.tsx src/app/FootballInstruments.tsx \
+  src/app/investigation-spec.ts src/app/football-math.ts src/app/source-discovery.ts \
+  src/app/api/investigation/route.ts src/app/layout.tsx src/app/page.tsx
+for t in scripts/test-football-math.mjs scripts/test-investigation.mjs \
+         scripts/test-source-discovery.mjs scripts/test-plan-math.mjs \
+         scripts/test-compose.mjs scripts/test-sim.mjs; do node "$t" || exit 1; done
+npm run build   # production build (stop the dev server first if sharing .next)
+```
