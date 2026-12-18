@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import {lookupComparison,lookupReady,parseComparisonQuestion,vagueComparison,firstStep,measuredComparison} from "../src/app/discover/comparison-lookup.ts";
+assert.deepEqual(parseComparisonQuestion("Hotstar vs Prime"),{subjects:["Hotstar","Prime"],goal:"",market:""});
+assert.deepEqual(parseComparisonQuestion("Compare monthly cost of Spotify and Apple Music in Canada"),{subjects:["Spotify","Apple Music"],goal:"price",market:"Canada"});
+assert.deepEqual(parseComparisonQuestion("Compare the features of Notion and Obsidian"),{subjects:["Notion","Obsidian"],goal:"features",market:""});
+assert.equal(parseComparisonQuestion("Who wrote Hamlet?"),null);
+assert(vagueComparison("Which one is better?"));
+assert(!lookupReady({subjects:["A","B"],goal:"price",market:""}));
+assert(lookupReady({subjects:["A","B"],goal:"features",market:""}));
+const v=parseComparisonQuestion("Compare monthly cost of Spotify and Apple Music in Canada");
+const seen=[];
+const search=async q=>{seen.push(q);const spotify=q.startsWith("Spotify");return {search_id:spotify?"a":"b",sources:[{url:"http://example.org/ignored",title:q},{url:spotify?"https://spotify.example/prices":"https://apple.example/prices",title:q}]};};
+const read=async(id,index)=>{assert.equal(index,1);return id==="a"?{url:"https://spotify.example/prices",passages:[{quote:"Spotify premium is CAD 12 per month."}]}:{url:"https://apple.example/prices",passages:[{quote:"Apple Music is available in 150 countries."}]};};
+const result=await lookupComparison(v,{search,read});
+assert.deepEqual(result.map(r=>r.state),["found","missing"]);
+assert(seen[0].startsWith("Spotify plan pricing and billing terms Canada"));
+assert(seen[1].startsWith("Apple Music plan pricing and billing terms Canada"));
+assert.deepEqual((await lookupComparison(v,{search,read:async()=>({url:"https://wrong.example",passages:[]})})).map(r=>r.state),["missing","missing"]);
+assert.deepEqual((await lookupComparison(v,{search:async()=>{throw Error("offline");},read})).map(r=>r.state),["unavailable","unavailable"]);
+console.log("Comparison tests passed: provider-neutral routing, market gate, unrelated/vague prompts, per-side lookup, missing data, redirects, offline");
+
+assert.equal(firstStep(parseComparisonQuestion("Hotstar vs Prime")),"goal");
+assert.equal(firstStep(parseComparisonQuestion("Hotstar vs Prime price")),"market");
+assert.equal(firstStep(v),"ready");
+assert.equal(firstStep(parseComparisonQuestion("Compare features of Notion and Obsidian")),"ready");
+assert(measuredComparison("Derek Jeter vs David Justice batting average"));
+assert(!measuredComparison("Spotify vs Apple Music prices"));
+console.log("Answer-first checks passed: complete prompt, one clarification, and existing measured routes");
