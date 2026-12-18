@@ -1,26 +1,45 @@
-"""Small fresh-question smoke test against the isolated preview (port 8010).
+"""Release smoke against a local preview or a public Breakpoint origin.
 
-Exercises four questions and a deterministic dataset adjustment.
-No paid Monid calls are initiated by the script; use the free-only preview.
-Reports coverage and latency, not an accuracy benchmark: inspect the evidence.
+Default: deterministic synthetic data only; no external provider calls.
+--live: exercise four fresh questions on a free-only deployment, which may
+consume configured LLM quota. Coverage is not factual accuracy: inspect the
+source and observations separately. Exit nonzero for any failed expectation.
 """
 import argparse
 import json
+from functools import partial
 from time import perf_counter
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 BASE = "http://127.0.0.1:8010"
+FRONTEND = "http://127.0.0.1:3100"
 QUESTIONS = (
-    "What was the total rainfall in London in November 2026?",
-    "Which country had the larger population in 2024, Portugal or Greece?",
-    "Which has more episodes, Breaking Bad or Better Call Saul?",
-    "What was the population of the planet Atlantis in 2024?",
+    ("rainfall", "What was the total rainfall in London in November 2026?", {"answered"}),
+    ("population", "Which country had the larger population in 2024, Portugal or Greece?", {"answered"}),
+    ("television", "Which has more episodes, Breaking Bad or Better Call Saul?", {"answered"}),
+    ("unanswerable", "What was the population of the planet Atlantis in 2024?", {"stopped", "missing"}),
 )
 
 
-def request(path, payload=None):
-    req = Request(BASE + path, data=json.dumps(payload).encode() if payload is not None else None,
+def origin(value):
+    """Accept an HTTPS origin or a local HTTP preview, not credentials or paths."""
+    u = urlsplit(value)
+    if (not u.hostname or u.username is not None or u.password is not None
+            or u.path not in ("", "/") or u.query or u.fragment
+            or not (u.scheme == "https" or
+                    (u.scheme == "http" and u.hostname in {"127.0.0.1", "localhost", "::1"}))):
+        raise argparse.ArgumentTypeError("Use a bare HTTPS origin or loopback HTTP origin.")
+    try:
+        _ = u.port
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Invalid port.") from exc
+    return value.rstrip("/")
+
+
+def request(path, payload=None, *, base=BASE):
+    req = Request(base + path, data=json.dumps(payload).encode() if payload is not None else None,
                   headers={"Content-Type": "application/json"})
     start = perf_counter()
     with urlopen(req, timeout=150) as response:
@@ -28,65 +47,125 @@ def request(path, payload=None):
     return data, perf_counter() - start
 
 
-def run_question(question):
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def run_question(question, ask=request):
     print("\n" + question, flush=True)
-    read, t = request("/brain/interpret", {"question": question})
+    read, t = ask("/brain/interpret", {"question": question})
     reading = read["reading"]
     print(f"  Interpret {t:.2f}s | {reading.get('restatement')}", flush=True)
     if reading.get("blocking"):
         print("  STOP:", [issue.get("message") for issue in reading.get("issues", [])])
         return "stopped", t
-    source, s = request("/brain/source", {"question": question, "reading": reading})
+    source, s = ask("/brain/source", {"question": question, "reading": reading})
     print(f"  Source {s:.2f}s | {source.get('route')}", flush=True)
-    result, a = request("/brain/answer", {"source_id": source["source_id"]})
+    result, a = ask("/brain/answer", {"source_id": source["source_id"]})
     print(f"  Answer {a:.2f}s | {result.get('status')} | {result.get('line') or result.get('next')}", flush=True)
-    print("  Provenance:", result.get("source") or source.get("catalogue", {}).get("provenance"))
+    print("  Provenance:", result.get("source") or (source.get("catalogue") or {}).get("provenance"))
     print(f"  Total {t+s+a:.2f}s")
+    if result.get("status") == "answered":
+        require(bool(result.get("line")), "Answered without an answer line.")
+        require(bool((result.get("source") or {}).get("url")), "Answered without a source URL.")
     return result.get("status"), t+s+a
 
 
-def adjust():
-    print("\nOffline demo: direct adjustment", flush=True)
-    demo, _ = request("/demo/students", {})
+def adjust(ask=request):
+    print("\nOffline demo: direct adjustments", flush=True)
+    demo, _ = ask("/demo/students", {})
     ds = demo["dataset_id"]
-    options, _ = request(f"/datasets/{ds}/adjust")
-    col = next(c for c in options["columns"] if 2 <= len(c.get("values", [])) <= 16)
-    value = col["values"][0]
-    result, elapsed = request(f"/datasets/{ds}/followup", {
-        "question": demo["question"], "followup": f"Keep {col['name']}: {value}",
-        "change": {"kind": "filter", "column": col["name"], "keep": [value]},
-    })
-    receipt = result.get("followup") or {}
-    assert receipt.get("source") == "control" and receipt.get("dataset_id") != ds, receipt
-    print(f"  PASS exact filter | {receipt.get('label')} | {elapsed:.2f}s")
-    invalid, _ = request(f"/datasets/{ds}/followup", {
-        "question": demo["question"], "followup": "Invalid test column",
-        "change": {"kind": "filter", "column": "__not_a_real_column__", "keep": ["none"]},
-    })
-    assert invalid.get("status") == "missing", invalid
-    print("  PASS missing column rejected without model")
+    options, _ = ask(f"/datasets/{ds}/adjust")
+    require({"score", "study_hours", "cohort"} <= {c["name"] for c in options["columns"]},
+            "Synthetic dataset is missing expected adjustment columns.")
+    baseline, _ = ask(f"/datasets/{ds}/answer", {"question": demo["question"]})
+    require(baseline.get("status") == "answered"
+            and baseline["result"]["data_issues"]["n_used"] == 120, "Baseline must answer on 120 rows.")
+    state = {"dataset_id": ds, "question": demo["question"]}
+
+    def step(change):
+        result, elapsed = ask(f"/datasets/{state['dataset_id']}/followup", {
+            "question": state["question"], "followup": "Release smoke direct control",
+            "change": change, "selection": state.get("selection"),
+        })
+        print(f"  {change['kind']} | {result.get('status')} | {elapsed:.2f}s")
+        return result
+
+    measured = step({"kind": "measure", "column": "study_hours"})
+    receipt = measured["followup"]
+    require(measured["status"] == "answered" and receipt["source"] == "control"
+            and receipt["dataset_id"] == ds and receipt["selection"]["value_column"] == "study_hours",
+            "Changing the measure must keep the original rows and select study_hours.")
+    state.update(receipt)
+    filtered = step({"kind": "filter", "column": "cohort", "keep": ["2024"]})
+    receipt = filtered["followup"]
+    require(filtered["status"] == "answered" and receipt["source"] == "control"
+            and receipt["dataset_id"] != ds
+            and filtered["result"]["data_issues"]["n_used"] == 62
+            and filtered["suggestion"]["column_roles"]["value"] == "study_hours"
+            and receipt["selection"]["value_column"] == "study_hours",
+            "Chained filter must retain study_hours and use 62 rows.")
+    state.update(receipt)
+    invalid = step({"kind": "filter", "column": "__not_a_real_column__", "keep": ["none"]})
+    require(invalid.get("status") == "missing"
+            and invalid["followup"]["dataset_id"] == state["dataset_id"],
+            "Invalid control must return missing without changing the dataset.")
+    original, _ = ask(f"/datasets/{ds}/answer", {"question": demo["question"]})
+    require(original["result"]["data_issues"]["n_used"] == 120
+            and original["suggestion"]["column_roles"]["value"] == "score",
+            "Original dataset must remain unchanged.")
+    print("  PASS baseline, measure, chained filter, rejection and original source")
 
 
-def main():
-    global BASE
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--offline-only", action="store_true")
-    parser.add_argument("--via-frontend", action="store_true",
-                        help="Use the isolated Next.js rewrite proxy on port 3100, not the direct backend.")
-    args = parser.parse_args()
-    if args.via_frontend:
-        BASE = "http://127.0.0.1:3100/api/backend"
-    print(f"Testing {BASE}", flush=True)
-    try:
-        adjust()
-        if not args.offline_only:
-            for q in QUESTIONS:
-                run_question(q)
-        print("\nSmoke complete. Manually verify factual accuracy and source fit.")
-        return 0
-    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, AssertionError, StopIteration) as exc:
-        print(f"FAIL: {type(exc).__name__}: {exc}")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--offline-only", action="store_true", help="Default; no provider calls.")
+    mode.add_argument("--live", action="store_true", help="Also run provider-backed questions.")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--via-frontend", action="store_true", help="Use port 3100 through Next.js.")
+    target.add_argument("--base-url", type=origin, help="A deployed frontend origin, e.g. https://example.com.")
+    parser.add_argument("--case", choices=[q[0] for q in QUESTIONS],
+                        help="With --live, run just this question after the offline smoke.")
+    args = parser.parse_args(argv)
+    if args.case and not args.live:
+        parser.error("--case requires --live")
+    base = (args.base_url or FRONTEND) + "/api/backend" if args.base_url or args.via_frontend else BASE
+    ask = partial(request, base=base)
+    print(f"Testing {base} ({'live + offline' if args.live else 'offline only'})", flush=True)
+    failures = 0
+
+    def check(label, action):
+        nonlocal failures
+        try:
+            action()
+            print(f"PASS: {label}", flush=True)
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError, TypeError, KeyError, AssertionError) as exc:
+            failures += 1
+            print(f"FAIL: {label}: {type(exc).__name__}: {exc}", flush=True)
+
+    def health():
+        result, _ = ask("/healthz")
+        require(result.get("ok") is True, "Health endpoint not OK.")
+
+    check("health", health)
+    if failures:
         return 1
+    check("offline adjustment chain", lambda: adjust(ask))
+    if args.live:
+        for name, question, expected in QUESTIONS:
+            if args.case and args.case != name:
+                continue
+
+            def live_check():
+                status, _ = run_question(question, ask)
+                require(status in expected, f"Expected {sorted(expected)}, got {status!r}.")
+
+            check(name, live_check)
+    print(f"\nRelease smoke: {'FAIL' if failures else 'PASS'} ({failures} failed checks)."
+          " Live facts still require manual source verification.")
+    return int(bool(failures))
 
 
 if __name__ == "__main__":

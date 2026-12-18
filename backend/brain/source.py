@@ -24,7 +24,7 @@ from evidence.discovery import tables_for, validated_rows
 from evidence.monid import public_url
 from evidence.tables import parse_tables
 from llm.client import ProviderError, structured
-from sources import SourceFetchError, get_entry, list_entries
+from sources import SourceFetchError, get_entry, list_entries, _today
 
 from .interpret import DIRECTION_WORDS, _singular, _words, row_head, Interpretation, blocking
 
@@ -176,7 +176,7 @@ def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: da
                      tried: dict | None = None) -> dict | None:
     """Pick the catalogue entry (and params) that answers the need. `tried` maps entries that
     already failed to why, so a second pick can learn from the first."""
-    today = today or date.today()
+    today = today or _today()
     tried = tried or {}
     payload = {
         "reading": {"restatement": item.restatement, "measure": item.measure, "unit": item.unit,

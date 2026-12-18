@@ -2,13 +2,13 @@
 
 import operator
 import re
-from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, DecimalException
 from typing import Literal
 
 from pydantic import Field
 
 from contract import Model
+from sources import _today
 from llm.client import structured
 
 
@@ -344,7 +344,7 @@ def decide(client, body):
         "supplied_numbers": NUMBER.findall(numeric_text(body.question)),
         "previous": str(prior)[:400],
         "correction": body.correction,
-        "today": date.today().isoformat(),
+        "today": _today().isoformat(),
     }
     context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
     for _ in range(2):

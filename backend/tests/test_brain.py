@@ -618,3 +618,23 @@ def test_evaluator_uses_decision_for_both_paths(tmp_path):
     q.update(question="Track GBP versus JPY", depth="analysis")
     result = run_one(app(tmp_path, Scripted(fx_reading("analysis"), FX_CHOICE), fx_http), q, None)
     assert result["route"] == "catalogue" and result["answer"]["status"] == "answered"
+
+
+def test_catalogue_clock_matches_validator_across_local_midnight(tmp_path, monkeypatch):
+    """00:15 IST Dec 19 is still Dec 18 UTC; a default window must validate."""
+    from datetime import datetime, timezone
+    import sources
+
+    class FixedUTC(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 18, 18, 45, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(sources, "datetime", FixedUTC)
+    client = app(tmp_path, Scripted(fx_reading("quick fact"), FX_CHOICE), fx_http)
+    r = client.post("/brain/interpret", json={"question": "yen per pound today?"}).json()
+    s = client.post("/brain/source", json={"question": "yen per pound today?", "reading": r["reading"]}).json()
+    assert s["route"] == "catalogue"
+    assert s["catalogue"]["params"]["end"] == "2026-12-18"
+    from sources.select import _dates
+    assert _dates("exchange rates")[1] == TODAY
