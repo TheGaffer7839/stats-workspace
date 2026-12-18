@@ -431,7 +431,7 @@ def register(app, *, store, discovery, parse):
                             return candidate
                 except (ProviderError, SourceFetchError, ValueError, LookupError):
                     pass
-            answer["options"]=plan.deeper[:3]
+            answer["options"] = [o["question"] for o in decision.offers(plan)]
             answer["line"]=f"I couldn’t verify {item.measure or item.restatement}. A reliable answer needs {result['need']['summary']}."
         return answer
 

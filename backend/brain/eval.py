@@ -1,7 +1,7 @@
 """End-to-end self-test on the fresh question set (eval_questions.json).
 
 Runs every question through the real HTTP steps with the live model and live
-sources: /brain/interpret -> /brain/source -> /brain/answer, and for analysis
+sources: /brain/interpret returns a direct answer or leads to /brain/source and /brain/answer. For analysis
 answers the existing /catalogue/fetch or /evidence/import -> /datasets/{id}/answer.
 
 Usage (from backend/):  .venv/bin/python -m brain.eval [ids...]
@@ -38,16 +38,23 @@ def judge_reading(q: dict, reading: dict) -> dict:
 def run_one(client, q: dict, previous: dict | None) -> dict:
     out = {"id": q["id"], "question": q["question"], "expected": {k: q[k] for k in ("area", "depth", "flag")}}
     t0 = time.time()
-    r = client.post("/brain/interpret", json={"answer_first": False, "question": q["question"], **({"previous": previous} if previous else {})})
+    r = client.post("/brain/interpret", json={"question": q["question"], **({"previous": previous} if previous else {})})
     if r.status_code != 200:
         out.update(error=f"interpret {r.status_code}: {r.text[:200]}", seconds=round(time.time() - t0, 1))
         return out
-    reading = r.json()["reading"]
+    first = r.json()
+    if "answer" in first:
+        a = first["answer"]
+        out.update(route=a["kind"], answer=a, answered=a["kind"] != "clarify",
+                   sourced=bool(a.get("source")), reading_json={"question":q["question"]},
+                   seconds=round(time.time() - t0, 1))
+        return out
+    reading = first["reading"]
     out["reading"] = {k: reading[k] for k in ("restatement", "category", "depth", "comparison", "shape", "measure")}
     out["reading"]["time"] = reading["time"]["chosen"]
     out["reading"]["issues"] = [f"{i['kind']}: {i['message']}" for i in reading["issues"]]
     out["judged"] = judge_reading(q, reading)
-    s = client.post("/brain/source", json={"question": q["question"], "reading": reading}).json()
+    s = client.post("/brain/source", json={"question": q["question"], "reading": reading, "decision_id": first["decision_id"]}).json()
     out["route"] = s.get("route")
     out["tried"] = s.get("tried")
     if s.get("catalogue"):
@@ -56,7 +63,7 @@ def run_one(client, q: dict, previous: dict | None) -> dict:
         out["web"] = [{"title": c["title"], "url": c["url"], "score": c["score"], "columns": c["columns"][:6]}
                       for c in s["web"]["candidates"][:2]]
     blocked = reading["blocking"]
-    out["sourced"] = (s.get("route") == "missing") if blocked else s.get("route") in ("catalogue", "web")
+    out["sourced"] = (s.get("route") == "missing") if blocked else s.get("route") in ("catalogue", "web", "estimate")
     a = client.post("/brain/answer", json={"source_id": s["source_id"]}).json()
     out["answer"] = {k: a.get(k) for k in ("status", "line", "evidence", "caveats")}
     out["answer"]["source"] = (a.get("source") or {}).get("name")
@@ -124,6 +131,8 @@ def main(ids: list[str]) -> None:
     n = len(rows)
     summary = {
         "questions": n,
+        "direct": sum(r.get("route") in ("fact", "compute", "clarify") for r in rows),
+        "readings_judged": sum("judged" in r for r in rows),
         "interpretation": sum(1 for r in rows if r.get("judged", {}).get("all")),
         "area": sum(1 for r in rows if r.get("judged", {}).get("area")),
         "depth": sum(1 for r in rows if r.get("judged", {}).get("depth")),

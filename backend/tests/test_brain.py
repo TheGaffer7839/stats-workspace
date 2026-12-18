@@ -588,3 +588,33 @@ def test_row_head_is_the_head_noun():
     assert row_head("river (A, B)") == "river"
     assert row_head("Northern League clubs, by goals") == "club"
     assert row_head("country") == "country"
+
+
+def test_answer_first_handoff_retains_deeper_table(tmp_path):
+    client = app(tmp_path, Scripted(fx_reading("analysis"), FX_CHOICE), fx_http)
+    question = "Track GBP versus JPY"
+    read = client.post("/brain/interpret", json={"question":question}).json()
+    payload = {"question":question, "decision_id":read["decision_id"], "reading": read["reading"]}
+    assert client.post("/brain/source", json={**payload, "question":"unrelated"}).status_code == 422
+    found = client.post("/brain/source", json=payload).json()
+    result = client.post("/brain/answer", json={"source_id":found["source_id"]}).json()
+    assert result["status"] == "answered"
+    assert result["line"] and result["offers"]
+    assert result["next"]["kind"] == "catalogue"
+
+
+def test_evaluator_uses_decision_for_both_paths(tmp_path):
+    from brain.eval import run_one
+
+    class Direct:
+        def complete(self, messages, max_tokens=None):
+            assert messages[0]["content"].startswith("Decide what")
+            return json.dumps({"path":"compute", "steps":[{"op":"add","a":"4","b":"6","label":"sum"}],
+                               "answer":"{s1}"})
+
+    q = {"id":"direct", "question":"4 plus 6", "area":"_generic", "depth":"quick fact", "flag":"none"}
+    result = run_one(app(tmp_path, Direct()), q, None)
+    assert result["route"] == "compute" and result["answer"]["line"] == "10"
+    q.update(question="Track GBP versus JPY", depth="analysis")
+    result = run_one(app(tmp_path, Scripted(fx_reading("analysis"), FX_CHOICE), fx_http), q, None)
+    assert result["route"] == "catalogue" and result["answer"]["status"] == "answered"

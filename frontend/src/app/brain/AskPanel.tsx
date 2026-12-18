@@ -147,8 +147,8 @@ export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick,
   }
   if (answer.status === "missing") {
     return <section className={styles.missing} aria-label="What is missing" data-testid="missing">
-      <div className={styles.eyebrow}><CircleAlert size={13}/> What I could verify</div>
       <p className={styles.line}>{answer.line}</p>
+      <div className={styles.eyebrow}>Go deeper</div>
       {answer.options.length > 0 && <div className={styles.options}>{answer.options.map(o =>
         <button key={o} type="button" disabled={busy} onClick={() => onOffer(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
       {answer.tried.length > 0 && <p className={styles.small}>Tried: {answer.tried.join(" · ")}. Needed: {answer.need}.</p>}

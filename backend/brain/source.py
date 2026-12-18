@@ -398,7 +398,7 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
         found = discovery.search(" ".join(filter(None, [item.topic, item.restatement, query])), research=False)
         if found.get("status") != "sources":
             return []
-        receipts.append(found["receipt"])
+        receipts.extend(found.get("receipts") or [found["receipt"]])
         urls = [s["url"] for s in found["sources"] if public_url(s["url"])][:3]
         if not urls:
             return []
