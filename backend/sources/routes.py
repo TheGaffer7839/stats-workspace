@@ -2,10 +2,11 @@
 
 import re
 
-from .sports import EU, current
+from .intent import TRAVEL, sport_route
+from .public_data import INDICATORS
 
 
-def route(q):
+def route(q, http=None):
     def has(pattern):
         return re.search(pattern, q, re.IGNORECASE)
 
@@ -23,29 +24,22 @@ def route(q):
                 "scope": "instances" if has(r"instances") else "entity",
             }
         return
-    if has(r"\b(tourism|tourists?|tourist arrivals|most visited countr\w*)\b"):
-        if has("world bank"):
-            year = has(r"\b(19|20)\d\d\b")
-            return "world-bank", {
-                "indicator": "ST.INT.ARVL",
-                "year": int(year[0]) if year else 2020,
-            }
-        if has("countr|destination|most visited|tourist arrivals") and not has(
-            r"\b20\d\d\b"
+    year = has(r"\b(?:19|20)\d\d\b")
+    year = int(year[0]) if year else 0
+    topics = re.sub("gross domestic product", "gdp", q, flags=re.IGNORECASE)
+    if has(TRAVEL):
+        if has("world bank") or (year and year <= 2020):
+            return "world-bank", {"indicator": "ST.INT.ARVL", "year": year or 2020}
+        return "tourist-arrivals", {"year": year}
+    for code, (label, _) in sorted(
+        INDICATORS.items(), key=lambda entry: -len(entry[1][0])
+    ):
+        if has(re.escape(code)) or re.search(
+            r"\b" + re.escape(label) + r"\b", topics, re.IGNORECASE
         ):
-            return "tourist-arrivals", {}
-    if has(r"\b(population|gdp|gross domestic product)\b"):
-        year = has(r"\b(19|20)\d\d\b")
-        return "world-bank", {
-            "indicator": "SP.POP.TOTL"
-            if has("population")
-            else "NY.GDP.PCAP.CD"
-            if has("per capita")
-            else "NY.GDP.MKTP.CD",
-            "year": int(year[0]) if year else 0,
-        }
+            return "world-bank", {"indicator": code, "year": year}
     if has(
-        r"\b(crypto(?:currenc(?:y|ies))?|bitcoin|ethereum|btc|eth|coingecko)\b"
+        r"\b(crypto(?:currenc(?:y|ies))?|digital assets?|coins?|tokens?|coingecko)\b"
     ) and not has("histor|last year"):
         return "crypto-markets", {}
     if has(r"open food facts|barcodes?|nutrition|sugars?"):
@@ -55,60 +49,4 @@ def route(q):
     music = has(r"(?:albums? (?:by|from)|musicbrainz|discography of)\s+([\w .’'&-]+)")
     if music:
         return "musicbrainz", {"artist": music[1].strip(" .")}
-    league = next(
-        (v for v in ["NBA", "MLB", "NHL", "NFL", *EU] if has(r"\b" + v + r"\b")), None
-    )
-    if has("premier league"):
-        league = "EPL"
-    pair = re.search(
-        r"([A-Z][\w’'-]+ [A-Z][\w’'-]+) (?:been (?:worse|better) than|vs\.?|versus|and|or|compared to) ([A-Z][\w’'-]+ [A-Z][\w’'-]+)",
-        q,
-    )
-    if has("LeBron James|Victor Wembanyama"):
-        league = "NBA"
-    if not league:
-        return
-    single = has(r"\b20\d\d\b")
-    y = (
-        int(single[0])
-        if single
-        else current(league) - int(bool(has(r"\b(?:last|previous|past) season\b")))
-    )
-    if not current(league) - 3 <= y <= current(league):
-        return
-    if league == "NBA" and (pair or has("LeBron James|Victor Wembanyama")):
-        names = (
-            list(pair.groups())
-            if pair
-            else [n for n in ("LeBron James", "Victor Wembanyama") if has(n)]
-        )
-        window = has(r"(?:last|past|previous)\s+(\d+|three)\s+seasons?")
-        count = int(window[1].lower().replace("three", "3")) if window else 1
-        if count > 3:
-            return
-        return "nba-players", {
-            "players": ",".join(names),
-            "seasons": count,
-            "season": y
-            - int(bool(window and not single and not has("including this"))),
-        }
-    if has(
-        r"\b(player\w*|sacks|tackles|interceptions|scorers?|batting|home runs?|passing yards|rushing yards|skaters?|rebounds|assists)\b"
-    ):
-        if league in EU:
-            return "football-players", {"league": league, "season": y}
-        if league == "NFL" and has("defens|sacks|tackles|interceptions"):
-            return "nfl-players", {"season": y, "unit": "defense"}
-        return league.lower() + "-players", {"season": y}
-    if has(
-        r"\b(standings|records?|home|away|concedes?|conceded|table|wins?|losses|teams?|rankings?)\b"
-    ) and not has(r"\b(results?|scores?)\b"):
-        return "league-standings", {"league": league, "season": y}
-    if has(r"\b(results?|scores?|games?|matches)\b"):
-        team = has(
-            r"\b(?:results?|scores?|games?|matches) for (?:the )?([\w. -]+?)(?: this | last | in | during |[?.,]|$)"
-        )
-        params = {"league": league, "season": y}
-        if team:
-            params["team"] = team[1].strip()
-        return "team-results", params
+    return sport_route(q, http)

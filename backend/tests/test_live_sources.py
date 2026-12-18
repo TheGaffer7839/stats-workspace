@@ -24,7 +24,7 @@ CASES = [
     ("tourist-arrivals", {}, ["arrivals.html"], "France"),
     ("crypto-markets", {}, ["markets.json"], "Bitcoin"),
     ("food-facts", {"barcodes": "3017620422003"}, ["food.json"], "Nutella"),
-    ("musicbrainz", {}, ["artist.json", "albums.json"], "Coldplay"),
+    ("musicbrainz", {"artist": "Coldplay"}, ["artist.json", "albums.json"], "Coldplay"),
     ("wikidata", {"properties": "P1082,P2046"}, ["facts.json"], "United States"),
 ]
 
@@ -75,7 +75,12 @@ def test_recorded(entry, params, files, expected):
 )
 def test_splits(league, sample):
     table = fetch_entry(
-        "league-standings", {"league": league}, replay([sample + ".csv"])
+        "league-standings",
+        {"league": league},
+        replay(
+            [sample + ".csv"]
+            + ([] if league == "EPL" else [league.lower() + "-teams.csv"])
+        ),
     )
     records = [dict(zip(table.columns, r)) for r in table.rows]
     assert sum(r["home_played"] for r in records) == 3
@@ -96,7 +101,7 @@ def test_splits(league, sample):
         (
             "Which Premier League team concedes the fewest goals at home this season?",
             ["football.csv"],
-            "fewest",
+            "Lowest",
         ),
         ("Which country gets the most tourists?", ["arrivals.html"], "France"),
         (
@@ -126,13 +131,10 @@ def test_answer(tmp_path, question, files, word):
 
 
 def test_completed_seasons_and_injection():
-    p = fast_path(
-        "Over the past 3 seasons, has LeBron James been worse than Victor Wembanyama?"
-    )
+    p = fast_path("Compare NBA player rebounds over the past three seasons")
     assert p.params == {
         "season": 2025,
         "seasons": 3,
-        "players": "LeBron James,Victor Wembanyama",
     }
     with pytest.raises(ValidationError):
         fetch_entry(
@@ -157,8 +159,104 @@ def test_rules_keep_requested_dates_and_scope():
         "league": "La Liga",
         "season": 2025,
     }
-    assert fast_path("MLB results for NYY this season").params["team"] == "NYY"
+    assert (
+        fast_path(
+            "MLB results for NYY this season", replay(["baseball.csv", "mlb-teams.csv"])
+        ).params["team"]
+        == "New York Yankees (NYY)"
+    )
     assert fast_path("Which NFL player has the most sacks?").params["unit"] == "defense"
     assert fast_path("World Bank tourist arrivals 2018").params["year"] == 2018
     assert fast_path("GDP per capita in 2024").params["indicator"] == "NY.GDP.PCAP.CD"
     assert fast_path("Wikidata Q30 P1082 P2046").params["properties"] == "P1082,P2046"
+
+
+def test_infer_league_from_roster_and_validate_both_players():
+    # The input is a roster projection, independent of any names in the UI.
+    from sources.names import mentions
+
+    roster = "firstName,lastName\nMárta,Finch\nJune,River\n"
+    q = "Compare Marta Finch and June River on rebounds"
+    p = fast_path(q, lambda url: (200, roster))
+    assert p.entry_id == "nba-players"
+    assert p.params["players"] == "Márta Finch,June River"
+    assert mentions("River", ["June River", "May River"], "player") is None
+    with pytest.raises(sports.SourceFetchError):
+        fetch_entry(p.entry_id, p.params, replay(["nba-stats.csv"]))
+
+
+def test_specific_team_beats_league_leader():
+    import pandas as pd
+
+    from sources.summaries import describe
+
+    result = fetch_entry("league-standings", {}, replay(["nba.csv"]))
+    table = pd.DataFrame(result.rows, columns=result.columns)
+    a = describe(table, "Away record for Dallas Mavericks in the NBA")
+    assert "Dallas Mavericks" in a["headline"] and "0–1" in a["headline"]
+    assert (
+        describe(table, "Away record for Unknown Town in the NBA")["status"]
+        == "missing"
+    )
+
+
+def test_arrival_scope_and_direction():
+    import pandas as pd
+
+    from sources.summaries import describe
+
+    result = fetch_entry("tourist-arrivals", {"year": 2024}, replay(["arrivals.html"]))
+    table = pd.DataFrame(result.rows, columns=result.columns)
+    a = describe(table, "Tourism in Spain versus Japan in 2024")
+    assert (
+        "Spain" in a["headline"]
+        and "Japan" in a["headline"]
+        and "France" not in a["headline"]
+    )
+    assert describe(table, "Tourism in a missing place")["status"] == "missing"
+    assert (
+        describe(table, "Lowest tourist arrivals")["table"]["rows"][0][1]
+        == table.arrivals.min()
+    )
+
+
+def test_shooting_denominator_is_attempts():
+    import pandas as pd
+
+    from sources.summaries import describe
+
+    result = fetch_entry("nba-players", {}, replay(["nba-stats.csv"]))
+    table = pd.DataFrame(result.rows, columns=result.columns)
+    a = describe(table, "Which NBA player has the highest free throw percentage?")
+    assert a["table"]["rows"][0][1] == pytest.approx(100 * 13 / 14)
+    assert "free_throw_attempts" in a["table"]["columns"]
+
+
+def test_club_prefix_conflict_and_exact_match():
+    from sources.names import mentions
+
+    clubs = ["Riverside", "Heights"]
+    assert mentions("road record of River Heights", clubs, "team") is None
+    assert mentions("road record of Riverside", clubs, "team") == ["Riverside"]
+
+
+def test_window_without_league_or_metric_uses_real_roster():
+    roster = "firstName,lastName\nAva,Bell\nJohn,Oak\n"
+    p = fast_path(
+        "Across the past 3 seasons was Ava Bell better than John Oak?",
+        lambda url: (200, roster),
+    )
+    assert p.params["players"] == "Ava Bell,John Oak"
+    assert p.params["seasons"] == 3
+
+
+def test_ui_examples_never_sent_to_selector(monkeypatch):
+    from sources import select
+
+    def capture(client, model, instruction, payload, limit):
+        assert payload["entries"]
+        assert all("example" not in entry for entry in payload["entries"])
+        return model(entry_id=None, why="checked")
+
+    monkeypatch.setattr(select, "structured", capture)
+    assert select.suggest(object(), "Unclassified request").why == "checked"

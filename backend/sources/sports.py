@@ -9,6 +9,7 @@ from datetime import date
 from pydantic import Field
 
 from .live import Params, SourceFetchError, get, numbers, records, register
+from .names import mentions, normalize
 
 EU = {
     "EPL": ("ENG_1_premier-league", "en.1", "Premier League"),
@@ -267,12 +268,27 @@ def games(p, http, standings):
         meta.update(url="https://www.retrosheet.org/")
     else:
         meta.update(url=SOURCES["football" if league in EU else league][1])
-    if not standings:
-        selected = [
-            g
-            for g in played
-            if not p.team or any(p.team.casefold() in s.casefold() for s in g[1:3])
+    codes = {}
+    if league == "NFL" or (league in ("NHL", "MLB") and y == current(league)):
+        football = league == "NFL"
+        url = (
+            NFL + "teams/teams_colors_logos.csv"
+            if football
+            else K + (NHL if league == "NHL" else MLB) + "teams.csv"
+        )
+        for row in records(http, url):
+            code = row["team_abbr" if football else "team"]
+            codes[code] = row["team_name" if football else "name"] + " (" + code + ")"
+        played = [
+            (d, codes.get(a, a), codes.get(b, b), x, z, ot)
+            for d, a, b, x, z, ot in played
         ]
+    if not standings:
+        options = {name for game in played for name in game[1:3]}
+        teams = mentions(p.team, options, "team", codes) if p.team else []
+        if p.team and not teams:
+            raise SourceFetchError("Team not found or ambiguous in these results.", 422)
+        selected = [g for g in played if not teams or all(t in g[1:3] for t in teams)]
         if len(selected) > 2000:
             raise SourceFetchError("Select a team to fit the 2,000 game limit.", 422)
         return (
@@ -387,6 +403,13 @@ def results(p, http):
     return games(p, http, False)
 
 
+SHOTS = {
+    "free_throw": "freeThrows",
+    "field_goal": "fieldGoals",
+    "three_point": "threePointers",
+}
+
+
 @register(
     "nba-players",
     "NBA players by season",
@@ -394,9 +417,21 @@ def results(p, http):
     "Regular season per-game averages. Comma-separated names, ending season's start year, up to three seasons.",
     "entities",
     "player season through",
-    {"games": "games", **numbers("points rebounds assists blocks steals", "per game")},
+    {
+        "games": "games",
+        **numbers("points rebounds assists blocks steals turnovers", "per game"),
+        **{
+            name + "_" + kind: unit
+            for name in SHOTS
+            for kind, unit in [
+                ("made", "count"),
+                ("attempts", "count"),
+                ("percentage", "percent"),
+            ]
+        },
+    },
     "points",
-    "Over the past 3 seasons, has LeBron James been worse than Victor Wembanyama?",
+    "Which NBA player leads in rebounds this season?",
     Players,
     *SOURCES["NBA"],
 )
@@ -405,10 +440,10 @@ def nba(p, http):
     first = last - p.seasons + 1
     if first < current("NBA") - 3:
         raise SourceFetchError("Only the most recent four seasons are available.", 422)
-    names = {v.strip().casefold() for v in p.players.split(",") if v.strip()}
+    names = {normalize(v) for v in p.players.split(",") if v.strip()}
     totals = defaultdict(Counter)
     dates = {}
-    fields = ("points", "reboundsTotal", "assists", "blocks", "steals")
+    fields = ("points", "reboundsTotal", "assists", "blocks", "steals", "turnovers")
     # The file is newest first. Require proof we reached the prior season.
     # Regular season IDs start with 002. This includes qualifying Cup games
     # (labelled separately in 2023) but not the 006 Cup final.
@@ -426,28 +461,42 @@ def nba(p, http):
             or not float(r["numMinutes"] or 0) > 0
         ):
             continue
-        if names and name.casefold() not in names:
+        if names and normalize(name) not in names:
             continue
         key = (name, y)
         totals[key]["n"] += 1
         dates[key] = max(dates.get(key, ""), d)
+        for shot in SHOTS.values():
+            for suffix in ("Made", "Attempted"):
+                totals[key][shot + suffix] += int(float(r[shot + suffix]))
         for k in fields:
             totals[key][k] += int(float(r[k]))
     else:
         raise SourceFetchError(
             "Incomplete NBA history; the requested window was not fully downloaded."
         )
-    if names and names != {k[0].casefold() for k in totals}:
+    if names and names != {normalize(k[0]) for k in totals}:
         raise SourceFetchError(
             "No matching regular season lines for one or more player names.", 404
         )
     rows = [
         [name, f"{y}-{(y + 1) % 100:02d}", dates[name, y], c["n"]]
         + [c[k] / c["n"] for k in fields]
+        + [
+            v
+            for shot in SHOTS.values()
+            for v in (
+                c[shot + "Made"],
+                c[shot + "Attempted"],
+                100 * c[shot + "Made"] / c[shot + "Attempted"]
+                if c[shot + "Attempted"]
+                else None,
+            )
+        ]
         for (name, y), c in sorted(totals.items())
     ]
     if names and any(
-        len({yr for name, yr in totals if name.casefold() == n}) != p.seasons
+        len({yr for name, yr in totals if normalize(name) == n}) != p.seasons
         for n in names
     ):
         raise SourceFetchError(
@@ -470,7 +519,9 @@ class NFLUnit(Season):
     {
         "games": "games",
         **numbers("passing_yards rushing_yards receiving_yards", "yards"),
-        **numbers("solo_tackles sacks interceptions"),
+        **numbers(
+            "solo_tackles sacks interceptions passing_touchdowns rushing_touchdowns receiving_touchdowns"
+        ),
     },
     "passing_yards",
     "NFL player passing yards this season",
@@ -492,6 +543,9 @@ def nfl(p, http):
                 "def_tackles_solo",
                 "def_sacks",
                 "def_interceptions",
+                "passing_tds",
+                "rushing_tds",
+                "receiving_tds",
             )
         ]
         for r in records(http, url)

@@ -20,6 +20,10 @@ INDICATORS = {
     "SP.POP.TOTL": ("population", "people"),
     "NY.GDP.MKTP.CD": ("GDP", "current USD"),
     "NY.GDP.PCAP.CD": ("GDP per capita", "current USD"),
+    "SP.DYN.LE00.IN": ("life expectancy", "years at birth"),
+    "SL.UEM.TOTL.ZS": ("unemployment", "% of labour force, ILO model"),
+    "FP.CPI.TOTL.ZG": ("inflation", "annual % change in consumer prices"),
+    "AG.LND.FRST.ZS": ("forest area", "% of land area"),
     "ST.INT.ARVL": ("international arrivals", "arrivals"),
 }
 
@@ -29,7 +33,7 @@ INDICATORS = {
     "World Bank indicators",
     "Countries",
     "One year of reported country values. Aggregates and missing values excluded. "
-    "Use SP.POP.TOTL, NY.GDP.MKTP.CD, NY.GDP.PCAP.CD or ST.INT.ARVL (ends 2020).",
+    + ", ".join(f"{label} ({code})" for code, (label, _) in INDICATORS.items()),
     "rankings",
     "country iso3 year indicator unit",
     {"value": "indicator units"},
@@ -51,7 +55,14 @@ def bank(p, http):
     year = p.year or (2020 if p.indicator == "ST.INT.ARVL" else date.today().year - 1)
     for y in [year] if p.year else [year, year - 1]:
         url = f"{base}/all/indicator/{p.indicator}?format=json&per_page=300&date={y}"
-        info, data = get(http, url)
+        try:
+            info, data = get(http, url)
+        except SourceFetchError:
+            # The API sometimes rejects a valid page size. Retry the same indicator/year.
+            url = (
+                f"{base}/all/indicator/{p.indicator}?date={y}&format=json&per_page=400"
+            )
+            info, data = get(http, url)
         if info["pages"] != 1 or countries[0]["pages"] != 1:
             raise SourceFetchError("Incomplete World Bank response.")
         rows = [
@@ -67,6 +78,10 @@ def bank(p, http):
     raise SourceFetchError("No comparable country observations for that year.", 404)
 
 
+class ReportYear(Params):
+    year: int = Field(default=0, ge=0, le=2100)
+
+
 @register(
     "tourist-arrivals",
     "International tourist arrivals",
@@ -77,7 +92,7 @@ def bank(p, http):
     {"arrivals": "millions of arrivals"},
     "arrivals",
     "Which country gets the most tourists?",
-    Params,
+    ReportYear,
     "Wikipedia contributors, World Tourism rankings (UN Tourism)",
     "https://en.wikipedia.org/wiki/World_Tourism_rankings",
     "CC BY-SA 4.0, adapted table, same license",
@@ -104,8 +119,22 @@ def tourism(p, http):
         or len(cells) != 11
     ):
         raise SourceFetchError("Global ranking format changed.")
-    year = cells[0][1][:4]
-    return [[r[0], int(year), float(r[1])] for r in cells[1:]], year, {"url": url}
+    years = {
+        int(label[:4]): i
+        for i, label in enumerate(cells[0])
+        if re.match(r"^20\d\d\b", label)
+    }
+    year = p.year or max(years)
+    if year not in years:
+        raise SourceFetchError(
+            "Requested year absent from the published destination table.", 404
+        )
+    rows = [
+        [r[0], year, float(r[years[year]])]
+        for r in cells[1:]
+        if re.fullmatch(r"\d+(?:\.\d+)?", r[years[year]])
+    ]
+    return rows, str(year), {"url": url}
 
 
 @register(
@@ -190,9 +219,7 @@ def nutrition(p, http):
 
 
 class Artist(Params):
-    artist: str = Field(
-        default="Coldplay", min_length=1, max_length=90, pattern=r"^[\w .’'&-]+$"
-    )
+    artist: str = Field(min_length=1, max_length=90, pattern=r"^[\w .’'&-]+$")
 
 
 @register(

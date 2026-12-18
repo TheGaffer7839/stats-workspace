@@ -21,6 +21,8 @@ from llm.client import ProviderError, structured
 import sources
 from sources import list_entries
 from .routes import route
+from .intent import league_names
+from .ranking import NAMES
 
 CODE = re.compile(r"\b([A-Z]{3})\b")
 YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
@@ -33,7 +35,7 @@ FX_WORDS = re.compile(
     r"stronger|weaker|(?:per|a) (?:dollar|euro|yen|pound|rupee)|worth (?:in|against))\b",
     re.IGNORECASE,
 )
-# "Which currency is doing well?" ranks every currency; a named pair does not.
+# Distinguish currency rankings from named pairs.
 RANKING_WORDS = re.compile(
     r"\b(which|what|best|top|strongest|weakest|rank(?:ing|ed)?|leaderboard)\b.{0,40}\bcurrenc(?:y|ies)\b"
     r"|\bcurrenc(?:y|ies)\b.{0,40}\b(doing (?:well|best|badly|worst)|performing|perform(?:ed)?|strongest|weakest|"
@@ -168,14 +170,26 @@ def _title(q: str, max_words: int = 6) -> str:
     return best
 
 
-def fast_path(question: str) -> SourceProposal | None:
+def currency_mismatch(q):
+    # Validate denomination against the same ISO metadata as the FX leaderboard.
+    for code, label in NAMES.items():
+        prefix, _, _ = label.lower().rpartition(" ")
+        if not prefix:
+            continue
+        for word in CURRENCY_NAMES:
+            if CURRENCY_NAMES[word] != code and re.search(r"\b"+re.escape(prefix)+" "+word+r"s?\b",q,re.I):
+                return f"That currency label is inconsistent. Did you mean {label} ({code}) or {word} ({CURRENCY_NAMES[word]})?"
+    return None
+
+
+def fast_path(question: str, http=None) -> SourceProposal | None:
     q = question.strip()
     low = " " + q.lower() + " "
 
     codes = _currency_hits(q, low)
     if re.search(r"\b(predict|prediction|forecast|tomorrow|next week|next month|next year|will be)\b", q, re.I):
         return None
-    pick = route(q)
+    pick = route(q, http)
     if pick:
         key, params = pick
         return SourceProposal(entry_id=key, params=params, why=sources.entries[key].description)
@@ -190,7 +204,7 @@ def fast_path(question: str) -> SourceProposal | None:
             why=f"Ranking question; every ECB currency against the {base} over 1 month, 6 months and 1 year. Past moves, not advice.",
         )
     currency_pair = len(codes) >= 2 and bool(re.search(r"\b(vs\.?|versus|between|against|exchange|currency|currencies|forex)\b", q, re.I))
-    if re.search(r"\b(?:chinese|china(?:'s)?)\s+euros?\b", q, re.I):
+    if currency_mismatch(q):
         return None
     if re.search(r"\b(price|cost|subscription|membership|buy|rent|salary|stock|shares|market cap)\b", q, re.I) and not currency_pair and not re.search(r"\b(exchange rates?|forex|currency conversion)\b", q, re.I):
         return None
@@ -215,7 +229,7 @@ def fast_path(question: str) -> SourceProposal | None:
         place_m = PLACE.search(q)
         name = _clean(place_m.group(1)) if place_m else ""
         if not name:
-            name = _title(q, max_words=3)  # e.g. "How warm was Munich in 2024?"
+            name = _title(q, max_words=3)
         if name:
             start, end, clamped = _clamp(*_dates(q), 364)
             note = "; the archive allows one year, so this uses the most recent year" if clamped else ""
@@ -297,16 +311,20 @@ def _fallback(question: str, hint: str = "none") -> str:
     return "monid"
 
 
-def suggest(client, question: str) -> SourceProposal:
-    if re.search(r"\b(?:chinese|china(?:'s)?)\s+euros?\b", question, re.I):
-        return SourceProposal(entry_id=None, fallback="none", matched="none", why="There is no Chinese euro. Did you mean Chinese yuan (CNY) or euro (EUR)?")
-    hit = fast_path(question)
+def suggest(client, question: str, http=None) -> SourceProposal:
+    if reason := currency_mismatch(question):
+        return SourceProposal(entry_id=None,fallback="none",matched="none",why=reason)
+    hit = fast_path(question, http)
     if hit is not None:
         return hit
+    if league_names(question) and not PAGEVIEW_WORDS.search(question):
+        return SourceProposal(entry_id=None,matched="none",fallback="monid",why="No matching league table for that measure or season.")
     if client is None:
         return SourceProposal(entry_id=None, fallback=_fallback(question),
                               why="No catalogue entry matches this question.", matched="none")
-    payload = {"question": question, "entries": list_entries()}
+    # Catalogue examples are UI copy, never selection inputs.
+    entries = [{k: v for k, v in item.items() if k != "example"} for item in list_entries()]
+    payload = {"question": question, "entries": entries}
     try:
         raw = structured(client, _Model, SELECT_INSTRUCTION, payload, 400)
     except ProviderError:

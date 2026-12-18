@@ -300,7 +300,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
     @app.post("/catalogue/suggest")
     def catalogue_suggest(body: CatalogueSuggest) -> dict:
         return {
-            "proposal": suggest_source(app.state.llm, body.question).model_dump(mode="json"),
+            "proposal": suggest_source(app.state.llm, body.question,app.state.http).model_dump(mode="json"),
             "entries": list_entries(),
         }
 
