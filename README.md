@@ -8,7 +8,7 @@ Breakpoint is an adversarial statistical workbench built for the OpenUI **Burn t
 
 - **Live:** <https://chapter-strategic-homeless-euro.trycloudflare.com> — production build served from a single Mac through a cloudflared quick tunnel (no uptime guarantee; the Mac must stay awake and connected).
 - **Walkthrough video:** 64 seconds, committed at [`docs/demo.mp4`](docs/demo.mp4) (2.4 MB). The submitted video is published on YouTube/Loom.
-- **Live search** needs `MONID_API_KEY` on the backend. Without it, the app states “Set MONID_API_KEY on the backend. Previous report retained.” and every non-live vertical (football, saved baseball, buy-vs-pay-per-use) remains fully interactive.
+- **Live search** needs `MONID_API_KEY` on the backend. On the public demo the key is set and the live flow is verified end to end (2026-12-18): Nintendo subscription search → human review gate (official Nintendo source) → $15.98 verdict, receipts USD 0.00. Without the key, the app states “Set MONID_API_KEY on the backend. Previous report retained.” and every non-live vertical (football, saved baseball, buy-vs-pay-per-use) remains fully interactive.
 - **Limits while public:** `BREAKPOINT_PUBLIC_DEMO=1` — the backend only serves `GET /healthz`, `GET /evidence/football` and the search/fetch/prices POSTs (≤16 KB bodies, 80/hour in-memory quota); OpenUI composition is capped at 60/hour. Paid shopping stays disarmed.
 
 ## What is in the product
