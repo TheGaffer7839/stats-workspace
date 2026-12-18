@@ -39,6 +39,7 @@ import { SessionRail } from "./system/SessionRail";
 import { IntegrityRail } from "./system/IntegrityRail";
 import { ProvenanceDrawer } from "./system/ProvenanceDrawer";
 import { CommandBar } from "./system/CommandBar";
+import { COMPOSE_STAGES, ProgressLabel } from "./system/ProgressLabel";
 import { DataPreviewCard } from "./instruments/DataPreviewCard";
 import { DesignConfirmCard } from "./instruments/DesignConfirmCard";
 import { InsightCard } from "./instruments/InsightCard";
@@ -49,7 +50,7 @@ import { RunCompareCard } from "./instruments/RunCompareCard";
 type ComposeMode = "idle" | "streaming" | "openui" | "fixture" | "fallback";
 
 const COMPOSE_TIMEOUT_MS = 15_000;
-const INTERPRET_DEBOUNCE_MS = 700;
+const INTERPRET_DEBOUNCE_MS = 400;
 
 function emptyIntegrity(familyId = "pending"): IntegritySnapshot {
   return {
@@ -515,13 +516,14 @@ export function Workspace() {
         });
         setRuns((prev) => [...prev, created]);
         setActiveRunId(created.id);
+        // Summary and layout start together, right after the run.
+        if (!isMock) requestInterpretation(created.id);
+        void composeWithOpenUI(created);
         const nextIntegrity = await api.getSessionIntegrity(
           created.session_id,
           isMock
         );
         setIntegrity(nextIntegrity);
-        // Trigger OpenUI composition (auto-falls back cleanly if no key / timeout)
-        void composeWithOpenUI(created);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Run failed";
         setNotice(`Run error: ${msg}`);
@@ -529,7 +531,7 @@ export function Workspace() {
         setIsRunning(false);
       }
     },
-    [composeWithOpenUI, isMock]
+    [composeWithOpenUI, isMock, requestInterpretation]
   );
 
   const handleAskQuestion = useCallback(
@@ -583,12 +585,14 @@ export function Workspace() {
         setActiveRunId(created.id);
         setCompareRunId(null);
         setPinnedRunId(null);
+        // Summary and layout start together, right after the run.
+        requestInterpretation(created.id);
+        void composeWithOpenUI(created);
         const nextIntegrity = await api.getSessionIntegrity(
           created.session_id,
           false
         );
         setIntegrity(nextIntegrity);
-        void composeWithOpenUI(created);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Confirm failed";
         setNotice(`Run error: ${msg}`);
@@ -598,7 +602,7 @@ export function Workspace() {
         setIsRunning(false);
       }
     },
-    [composeWithOpenUI]
+    [composeWithOpenUI, requestInterpretation]
   );
 
   const handleRerun = useCallback(
@@ -614,6 +618,7 @@ export function Workspace() {
         );
         setRuns((prev) => [...prev, child]);
         setActiveRunId(child.id);
+        if (!isMock) requestInterpretation(child.id);
         setCompareRunId(pinnedRunId ?? activeRun.id);
         const nextIntegrity = await api.getSessionIntegrity(
           child.session_id,
@@ -627,7 +632,7 @@ export function Workspace() {
         setIsRerunning(false);
       }
     },
-    [activeRun, isMock, pinnedRunId]
+    [activeRun, isMock, pinnedRunId, requestInterpretation]
   );
 
   const handlePinCompare = useCallback(() => {
@@ -929,8 +934,16 @@ export function Workspace() {
                       fallback layout
                     </span>
                   )}
-                  {composeReason && (
-                    <span className="text-text-lo">{composeReason}</span>
+                  {openuiStreaming ? (
+                    <ProgressLabel
+                      key={compositionBase?.id ?? "compose"}
+                      stages={COMPOSE_STAGES}
+                      className="text-[11px] text-text-mid"
+                    />
+                  ) : (
+                    composeReason && (
+                      <span className="text-text-lo">{composeReason}</span>
+                    )
                   )}
                 </div>
 

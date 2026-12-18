@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Check, Clock, HelpCircle, Loader2 } from "lucide-react";
+import { AlertTriangle, Check, Clock, HelpCircle } from "lucide-react";
+import { ProgressLabel, SUMMARY_STAGES } from "@/components/system/ProgressLabel";
 import type { IntegrityTestEntry, Result } from "@/types/result";
 import type { InterpretationState } from "@/types/plan";
 import { findStat, formatNum, formatP } from "@/lib/format";
@@ -366,12 +367,7 @@ function InterpretationText({
     );
   }
   if (state.status === "loading") {
-    return (
-      <p className="inline-flex items-center gap-2 text-[13px] text-text-lo">
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-        interpreting result…
-      </p>
-    );
+    return <ProgressLabel stages={SUMMARY_STAGES} />;
   }
   if (state.status === "unavailable") {
     return (

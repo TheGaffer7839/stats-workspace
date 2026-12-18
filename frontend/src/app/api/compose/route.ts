@@ -107,6 +107,9 @@ export async function POST(req: Request) {
   const safeContext = parsed.data;
 
   const model = process.env.OPENUI_MODEL || DEFAULT_MODEL;
+  const noThinking = ["1", "true", "yes"].includes(
+    (process.env.OPENUI_DISABLE_THINKING ?? "").toLowerCase()
+  );
   const systemPrompt = buildSystemPrompt(safeContext.method);
   const baseURL = (process.env.OPENUI_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
 
@@ -120,6 +123,11 @@ export async function POST(req: Request) {
     body: JSON.stringify({
       model,
       stream: true,
+      // Opt-in: Qwen-style models skip hidden thinking. Thinking tokens count
+      // against max_tokens, so the cap only applies when thinking is off.
+      ...(noThinking
+        ? { chat_template_kwargs: { enable_thinking: false }, max_tokens: 1500 }
+        : {}),
       messages: [
         { role: "system", content: systemPrompt },
         {

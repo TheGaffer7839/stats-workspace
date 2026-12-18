@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  Loader2,
   Play,
   ShieldCheck,
   Sparkles,
@@ -17,6 +16,7 @@ import type {
   Variable,
 } from "@/types/result";
 import type { MethodSpec, Plan, PlanConfirmation } from "@/types/plan";
+import { PLAN_STAGES, ProgressLabel } from "@/components/system/ProgressLabel";
 
 const SAMPLING_OPTIONS: { value: Sampling; label: string }[] = [
   { value: "independent", label: "independent (distinct units per observation)" },
@@ -249,10 +249,11 @@ export function DesignConfirmCard({
     return (
       <section className="rounded-[10px] border border-dashed border-accent/70 bg-bg-1 p-4 space-y-3">
         {header(aiBadge, "planning…")}
-        <div className="flex items-center gap-2 text-[13px] text-text-mid">
-          <Loader2 className="h-4 w-4 animate-spin text-accent" />
-          Planning an analysis for
-          <span className="text-text-hi">“{planningQuestion}”</span>
+        <div className="space-y-1.5">
+          <div className="font-mono text-[11px] text-text-lo">
+            question: <span className="text-text-mid">{planningQuestion}</span>
+          </div>
+          <ProgressLabel stages={PLAN_STAGES} />
         </div>
         <div className="h-16 w-full animate-pulse rounded-lg bg-bg-2/70" />
       </section>
