@@ -491,10 +491,9 @@ def test_unprepared_judge_questions():
 
 
 def test_fx_relative_window_and_currency_pair():
-    from datetime import date
     from sources.select import _dates
     start, end = _dates("Compare exchange rates over the last 3 years")
-    assert end == date.today()
+    assert end == sources._today()
     assert 1095 <= (end - start).days <= 1096
     start, end = _dates("Compare the past 6 months")
     assert 181 <= (end - start).days <= 184

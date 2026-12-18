@@ -81,7 +81,7 @@ class SourceProposal(Model):
 
 def _dates(question: str, default_days: int = 365) -> tuple[date, date]:
     """The range the question names, unclamped. Clamping is per-domain."""
-    today = date.today()
+    today = sources._today()
     years = sorted({int(y) for y in YEAR.findall(question) if int(y) <= today.year})
     month_match = re.search(r"\b(last\s+)?(" + "|".join(calendar.month_name[1:]) + r")\b", question, re.I)
     if month_match and (month_match.group(1) or len(years) == 1):

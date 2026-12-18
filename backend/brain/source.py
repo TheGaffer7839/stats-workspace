@@ -22,7 +22,7 @@ from evidence.discovery import tables_for, validated_rows
 from evidence.monid import public_url
 from evidence.tables import parse_tables
 from llm.client import ProviderError, structured
-from sources import SourceFetchError, get_entry, list_entries
+from sources import SourceFetchError, get_entry, list_entries, _today
 
 from .interpret import Interpretation, blocking
 
@@ -162,7 +162,7 @@ def _clean_params(entry, params: dict, today: date, item: Interpretation | None 
 
 
 def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: date | None = None) -> dict | None:
-    today = today or date.today()
+    today = today or _today()
     payload = {
         "reading": {"restatement": item.restatement, "measure": item.measure, "unit": item.unit,
                     "entities": [e.name for e in item.entities], "time": item.time.model_dump(mode="json"),

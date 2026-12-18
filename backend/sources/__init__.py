@@ -66,6 +66,7 @@ def default_http_get(url: str, timeout: float = TIMEOUT) -> tuple[int, dict | No
 
 
 def _today() -> date:
+    """UTC observation date shared by catalogue validation and question planning."""
     return datetime.now(timezone.utc).date()
 
 

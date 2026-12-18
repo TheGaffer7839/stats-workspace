@@ -27,6 +27,7 @@ from contract import Model
 from discovery.planner import sanity_flags
 from discovery.playbook import SHAPES, load_all
 from llm.client import ProviderError, structured
+from sources import _today
 
 Depth = Literal["quick fact", "analysis"]
 Shape = Literal["over time", "entities with attributes", "events", "counts by category", "rankings"]
@@ -166,7 +167,7 @@ def spelling_flags(question: str, entities: list[Entity]) -> list[Issue]:
 def validate(item: Interpretation, question: str, *, today: date | None = None,
              playbooks: dict | None = None) -> Interpretation:
     """Validate and flag. Never changes what the question means."""
-    today = today or date.today()
+    today = today or _today()
     playbooks = playbooks or load_all()
     data = item.model_dump()
     if data["category"] not in playbooks:
@@ -207,7 +208,7 @@ def interpret(client, question: str, *, previous: dict | None = None, today: dat
         raise ValueError("question must not be empty")
     if client is None:
         raise ProviderError("No model configured.")
-    today = today or date.today()
+    today = today or _today()
     payload = {"question": question, "today": today.isoformat(), "areas": summaries(),
                "shapes": list(SHAPES)}
     if previous:

@@ -9,7 +9,6 @@ import json
 import re
 import time
 from collections import OrderedDict
-from datetime import date, timedelta
 from threading import Lock
 from uuid import uuid4
 
@@ -22,7 +21,7 @@ from discovery.planner import plan as rule_plan
 from discovery.playbook import load_all
 from evidence.discovery import csv_bytes
 from llm.client import ProviderError
-from sources import SourceFetchError, fetch_entry, get_entry, public
+from sources import SourceFetchError, fetch_entry, get_entry, public, _today
 
 from . import quick
 from .interpret import Depth, Interpretation, blocking, interpret
@@ -213,7 +212,7 @@ def register(app, *, store, discovery, parse):
                 {k: v for k, v in body.reading.items() if k not in ("question", "blocking")}))
         except ValidationError:
             raise HTTPException(422, "The reading is not valid; interpret the question again.") from None
-        today = date.today()
+        today = _today()
         result = source(client(), item, discovery=discovery, http=app.state.http, today=today)
         if result["route"] == "catalogue":
             pick = result["catalogue"]
