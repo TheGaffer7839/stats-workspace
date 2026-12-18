@@ -2,11 +2,11 @@
 import {useCallback, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {ArrowRight, ArrowUpRight, Check, CircleAlert, LoaderCircle, Pencil, Sparkles, Table2, X} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Check, CircleAlert, LoaderCircle, Pencil, Sparkles, Table2} from "lucide-react";
 import {API_BASE_URL} from "@/lib/api";
 import {catalogue, saveSourceSnapshot, type SourceSnapshot} from "@/lib/catalogue";
 import {
-  ask, depthLabel, emitStep, STEP_LABELS,
+  ask, depthLabel, emitStep,
   type BrainAnswer, type DataNeed, type Depth, type Next, type Reading, type SourceResult,
   type StepEvent, type StepName,
 } from "@/lib/brain";
@@ -86,26 +86,8 @@ export function useAsk() {
   return {state, run, reset, open};
 }
 
-const ORDER: StepName[] = ["interpret", "source", "answer", "open"];
-
-export function StepTrail({steps}: {steps: AskState["steps"]}) {
-  const shown = ORDER.filter(s => s !== "open" || steps.open);
-  return <ol className={styles.steps} aria-label="Progress">
-    {shown.map(name => {
-      const e = steps[name];
-      const state = e?.state ?? "pending";
-      return <li key={name} className={styles.step} data-step={name} data-state={state}>
-        <span className={styles.dot} aria-hidden>
-          {state === "done" ? <Check size={12}/> : state === "error" || state === "stopped" ? <X size={12}/> : null}
-        </span>
-        <span>{STEP_LABELS[name]}</span>
-      </li>;
-    })}
-  </ol>;
-}
-
-function issueTone(kind: string) {
-  return kind === "typo" || kind === "ambiguous" ? styles.issueSoft : styles.issueHard;
+function issueTone(issue: {kind: string; stop: boolean}) {
+  return issue.stop || ["nonexistent", "impossible", "forecast"].includes(issue.kind) ? styles.issueHard : styles.issueSoft;
 }
 
 export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
@@ -115,12 +97,17 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   return <section className={styles.reading} aria-label="How the question was read" data-testid="reading">
-    <div className={styles.eyebrow}><Sparkles size={13}/> I read this as</div>
-    <p className={styles.restatement}>{reading.restatement}</p>
+    {reading.issues.some(i => i.stop && (i.kind === "typo" || i.kind === "ambiguous" || i.kind === "premise")) ? <>
+      <div className={styles.eyebrow}><Sparkles size={13}/> Before I look anything up</div>
+      <p className={styles.restatement}>“{reading.question}”: which did you mean?</p>
+    </> : <>
+      <div className={styles.eyebrow}><Sparkles size={13}/> I read this as</div>
+      <p className={styles.restatement}>{reading.restatement}</p>
+    </>}
     <div className={styles.chips}>
       {need && <span className={styles.chip}>{need.label}</span>}
       <span className={styles.chip}>{reading.time.chosen}{reading.time.default_used ? " · my default" : ""}</span>
-      {reading.entities.map(e => <span key={e.name} className={styles.chip} data-status={e.status}
+      {reading.entities.filter(e => e.named).map(e => <span key={e.name} className={styles.chip} data-status={e.status}
         title={e.note || undefined}>{e.name}{e.status === "nonexistent" ? " · not real" : e.status === "unknown" ? " · unsure" : ""}</span>)}
       <span className={styles.depth} role="group" aria-label="Depth">
         {(["quick fact", "analysis"] as Depth[]).map(d => <button key={d} type="button" disabled={busy}
@@ -128,9 +115,9 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
       </span>
     </div>
     {reading.issues.length > 0 && <ul className={styles.issues}>
-      {reading.issues.map((i, n) => <li key={n} className={issueTone(i.kind)}>
+      {reading.issues.map((i, n) => <li key={n} className={issueTone(i)}>
         <CircleAlert size={14}/><div><span>{i.message}</span>
-          {i.options.length > 0 && <div className={styles.options}>{i.options.map(o =>
+          {i.stop && i.options.length > 0 && <div className={styles.options}>{i.options.map(o =>
             <button key={o} type="button" disabled={busy} onClick={() => onPick(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
         </div>
       </li>)}
@@ -147,8 +134,9 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
   </section>;
 }
 
-export function AnswerCard({answer, source, busy, onOffer, onFollowUp, onOpen}: {
-  answer: BrainAnswer; source: SourceResult | null; busy: boolean;
+export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick, onFollowUp, onOpen}: {
+  answer: BrainAnswer; source: SourceResult | null; busy: boolean; alternatives: string[];
+  onPick: (option: string) => void;
   onOffer: (q: string) => void; onFollowUp: (q: string) => void; onOpen: (n: Next) => void;
 }) {
   const [follow, setFollow] = useState("");
@@ -176,10 +164,12 @@ export function AnswerCard({answer, source, busy, onOffer, onFollowUp, onOpen}: 
       ? <a href={answer.source.url} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
       : answer.source.name}{answer.evidence ? <> · <q>{answer.evidence}</q></> : null}</p>}
     {answer.caveats.length > 0 && <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>}
-    {answer.offers.length > 0 && <div className={styles.deeper}>
+    {(answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
       <span>Go deeper</span>
       <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}
-        title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}</div>
+        title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}
+        {alternatives.map(o => <button key={"alt-" + o} type="button" disabled={busy} onClick={() => onPick(o)}
+          title={o}><b>Other reading</b><small>{o}</small><ArrowRight size={14}/></button>)}</div>
     </div>}
     <div className={styles.links}>
       {answer.next && <button type="button" className={styles.ghost} disabled={busy} onClick={() => onOpen(answer.next as Next)}>
@@ -201,12 +191,13 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
   if (!state.question) return null;
   const again = (r: Partial<AskRun>) => run({question: state.question, ...r});
   return <div className={styles.panel} aria-live="polite">
-    <StepTrail steps={state.steps}/>
     {state.reading && <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
       onCorrect={text => again({correction: text})}
       onPick={option => again({correction: "I meant: " + option})}
       onDepth={depth => again({depth})}/>}
     {state.answer && <AnswerCard answer={state.answer} source={state.source} busy={state.busy}
+      alternatives={(state.reading?.issues ?? []).filter(i => !i.stop).flatMap(i => i.options).slice(0, 3)}
+      onPick={option => again({correction: "I meant: " + option})}
       onOffer={q => run({question: q, depth: "analysis"})}
       onFollowUp={q => run({question: q, previous: state.reading})}
       onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}

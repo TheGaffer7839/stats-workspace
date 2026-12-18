@@ -109,6 +109,19 @@ CELL = re.compile(r"^\s*(?P<cur>[$€£¥])?\s*(?P<num>[-+−]?\d[\d,]*(?:\.\d+)
                   r"(?P<scale>k|m|mn|b|bn|t|tn|thousand|million|billion|trillion)?\s*(?P<pct>%)?\s*$", re.I)
 
 
+UNIT_CELL = re.compile(r"^\s*(?P<num>[-+−]?\d[\d,]*(?:\.\d+)?)\s*(?P<unit>(?:[^\d\s()][^\d()]{0,23}?)?)\s*(?:\(.*\))?\s*$")
+
+
+def _unit_column(cells: list[str]) -> str | None:
+    """'30.4 °C (86.7 °F)': a number with one consistent unit (and an optional converted value in
+    brackets). Returns the unit when at least 80% of the cells have that same form."""
+    found = [UNIT_CELL.match(c) for c in cells]
+    units = {m.group("unit").strip() for m in found if m}
+    if len(units) == 1 and sum(1 for m in found if m) / len(cells) >= 0.8:
+        return units.pop() or "-"   # "-": a number with a converted value in brackets, no unit
+    return None
+
+
 def _cell(text: str):
     """A numeric cell. A one-letter scale (5M, 2b) counts only next to a currency sign: '1.8 m' may be metres."""
     m = CELL.match(text)
@@ -125,7 +138,17 @@ def tidy_numbers(rows: list[list[str]]) -> list[list[str]]:
     for j in range(len(header)):
         cells = [r[j] for r in body if r[j].strip()]
         parsed = [_cell(c) for c in cells]
-        if not cells or sum(1 for m in parsed if m) / len(cells) < 0.8:
+        if not cells:
+            continue
+        if sum(1 for m in parsed if m) / len(cells) < 0.8:
+            unit = _unit_column(cells)
+            if unit:
+                for r in out[1:]:
+                    m = UNIT_CELL.match(r[j])
+                    if m:
+                        r[j] = m.group("num").replace(",", "").replace("−", "-")
+                if unit != "-" and unit not in header[j]:
+                    out[0][j] = f"{header[j]} ({unit})"
             continue
         matched = [m for m in parsed if m]
         percent = all(m.group("pct") for m in matched)
@@ -146,9 +169,33 @@ def hints(question: str) -> dict:
     return HINTS.get(_key(question)) or {}
 
 
+RANK = re.compile(r"^\s*(rank(ing)?|no\.?|#|pos(ition)?)\s*(\d+)?\s*$", re.I)
+
+
+def table_fact(item: Interpretation, candidates: list[dict], parse) -> tuple[dict, int, pd.DataFrame] | None:
+    """Python reads the value from a found table when it has a column for the measure:
+    rank, compare or look up, never the model. Returns (fact, candidate index, frame)."""
+    if item.comparison not in ("rank", "versus", "lookup"):
+        return None
+    for index, cand in enumerate(candidates[:3]):
+        try:
+            df = parse(csv_bytes(tidy_numbers(cand["rows"])))
+        except ValueError:
+            continue
+        column = measure_column(df, item)
+        # Only when the column plainly holds the measure; otherwise the model points at a cell.
+        if not column or not _terms(" ".join([item.measure or "", item.unit or ""])) & _terms(column.replace("_", " ")):
+            continue
+        fact = quick.frame_fact(df, {}, item, column)
+        if fact:
+            return fact, index, df
+    return None
+
+
 def measure_column(df: pd.DataFrame, item: Interpretation) -> str | None:
     """The numeric column that holds the reading's measure, by meaning-bearing terms."""
-    numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in quick.TIME]
+    numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in quick.TIME
+               and not RANK.match(str(c)) and df[c].nunique() > 1]
     if len(numeric) == 1:
         return numeric[0]
     want = _terms(" ".join([item.measure or "", item.unit or ""] + item.need.columns))
@@ -158,6 +205,15 @@ def measure_column(df: pd.DataFrame, item: Interpretation) -> str | None:
         if shared > score:
             best, score = column, shared
     return best
+
+
+def current_season(entry, params: dict) -> int:
+    """The season in progress for this entry's league, by the sports calendar."""
+    from sources.sports import current
+    league = params.get("league")
+    if not league and entry.params is not None and "league" in entry.params.model_fields:
+        league = entry.params.model_fields["league"].default
+    return current(str(league or entry.id.split("-")[0]).upper())
 
 
 def plan_from_reading(item: Interpretation, question: str) -> dict:
@@ -244,7 +300,21 @@ def register(app, *, store, discovery, parse):
 
     def catalogue_fact(question, item, pick):
         entry = get_entry(pick["entry_id"])
-        fetched = fetch_entry(entry.id, pick["params"], app.state.http)
+        params = dict(pick["params"])
+        try:
+            fetched = fetch_entry(entry.id, params, app.state.http)
+            empty = not fetched.rows
+        except SourceFetchError:
+            if params.get("season") != 0:
+                raise
+            empty = True
+        if empty and params.get("season") == 0:
+            # Nothing for the season in progress yet: use last season and say so.
+            params["season"] = current_season(entry, params) - 1
+            fetched = fetch_entry(entry.id, params, app.state.http)
+            pick.setdefault("notes", []).append(
+                f"No data for the current season yet, so this is last season ({params['season']}).")
+            pick["params"] = params
         df = pd.DataFrame(fetched.rows, columns=fetched.columns)
         if df.empty:
             return None, None, None
@@ -256,8 +326,13 @@ def register(app, *, store, discovery, parse):
         has_time = bool(entry.params and {"start", "season", "year"} & set(entry.params.model_fields))
         offers = quick.offers(item, df, column, fact, has_time=has_time)
         prov = public(entry)["provenance"]
-        return fact, offers, {"name": entry.name, "url": prov.get("url") or prov.get("source_url"),
-                              "provenance": prov, "period": fetched.meta.get("period") if fetched.meta else None}
+        meta = fetched.meta or {}
+        # Cite what was actually fetched for this answer, not the entry's first listed source.
+        url = meta.get("url") or (fetched.provenance or {}).get("url") or prov.get("url") or prov.get("source_url")
+        league = params.get("league") or meta.get("league")
+        name = entry.name + (f" · {league}" if league else "")
+        return fact, offers, {"name": name, "url": url, "provenance": dict(prov, url=url),
+                              "period": (fact or {}).get("period") or meta.get("period")}
 
     @app.post("/brain/answer")
     def brain_answer(body: AnswerAsk):
@@ -281,6 +356,7 @@ def register(app, *, store, discovery, parse):
             notes += pick.get("notes", [])
             try:
                 fact, offers, src = catalogue_fact(question, item, pick)
+                notes += [n for n in pick.get("notes", []) if n not in notes]
             except (SourceFetchError, ValueError, LookupError) as exc:
                 fact, offers, src = None, None, None
                 notes.append(f"Tried {pick['name']} first; it returned nothing usable ({exc})")
@@ -298,6 +374,20 @@ def register(app, *, store, discovery, parse):
             result = {**result, "web": web}
         web = result.get("web") or {}
         candidates, documents = web.get("candidates", []), web.get("documents", [])
+        found = table_fact(item, candidates, parse) if not blocking(item) else None
+        if found:
+            fact, index, df = found
+            c = candidates[index]
+            table = pd.DataFrame(fact["rows"]).head(5).astype(object)
+            nxt = {"kind": "web", "preview_id": c["preview_id"], "title": c["title"], "url": c["url"]} \
+                if c.get("preview_id") else None
+            if fact.get("scope"):
+                notes.append(fact["scope"])
+            return {"status": "answered", "line": fact["line"], "kind": fact["kind"],
+                    "source": {"name": c["title"], "url": c["url"]},
+                    "offers": quick.offers(item, df, fact["column"], fact, has_time=False), "caveats": notes,
+                    "table": {"columns": list(table.columns), "rows": table.where(table.notna(), None).values.tolist()},
+                    "next": nxt}
         if not blocking(item) and (candidates or documents):
             fact = quick.web_fact(client(), item, question, candidates, documents)
             if fact:

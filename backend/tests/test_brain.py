@@ -332,3 +332,180 @@ def test_a_region_name_narrows_the_table_instead_of_naming_a_row():
                                          entities=[{"name": "North Land", "kind": "region", "status": "real"}]), "value")
     assert "B" in fact["line"] and "E" not in fact["line"].split("Next")[0]
     assert fact["scope"].startswith("Only rows where region")
+
+
+# ---------------------------------------------------------------------------
+# Ops 029 / 031: no silent repair, no blocking on mild ambiguity, named vs inferred
+# ---------------------------------------------------------------------------
+
+from brain.interpret import mentioned  # noqa: E402
+from brain.source import _clean_params  # noqa: E402
+from brain.quick import period_of  # noqa: E402
+
+
+def test_mild_ambiguity_answers_and_a_broken_word_stops():
+    mild = validate(item(issues=[{"kind": "ambiguous", "message": "Read as mean annual temperature.",
+                                  "options": ["Lowest recorded temperature"], "stop": False}]), "coldest place?", today=TODAY)
+    assert blocking(mild) == []
+    slip = validate(item(issues=[{"kind": "typo", "message": "An unknown abbreviation; which league?",
+                                  "options": ["League A", "League B"], "stop": True}]), "best xyq team", today=TODAY)
+    assert [i.kind for i in blocking(slip)] == ["typo"]
+
+
+def test_inferred_things_are_not_named_and_never_filter():
+    out = validate(item(entities=[{"name": "Somewhere Land", "kind": "country", "status": "real"},
+                                  {"name": "United States", "kind": "country", "status": "real"}]),
+                   "which country is coldest, and how does the us compare?", today=TODAY)
+    named = {e.name: e.named for e in out.entities}
+    assert named == {"Somewhere Land": False, "United States": True}
+    assert mentioned("Norway", "populaton of norwy") and not mentioned("Norway", "coldest country")
+
+
+def test_row_never_repeats_the_one_row_per_prefix():
+    out = validate(item(need={"row": "one row per country", "columns": ["country", "temperature"]}), "q?", today=TODAY)
+    assert out.need.row == "country"
+
+
+def test_a_window_up_to_now_means_the_current_season():
+    entry = get_entry("league-standings")
+    it = item(time={"asked": "this season", "chosen": "season in progress", "default_used": False,
+                    "start": "2026-10-01", "end": TODAY.isoformat()})
+    params, _ = _clean_params(entry, {"league": "NHL", "season": 2025}, TODAY, it)
+    assert params["season"] == 0
+    past = item(time={"asked": "2015/16", "chosen": "2015-16 season", "default_used": False,
+                      "start": "2015-08-01", "end": "2016-05-31"})
+    params, _ = _clean_params(entry, {"league": "EPL", "season": 2015}, TODAY, past)
+    assert params["season"] == 2015
+
+
+def test_the_answer_states_the_season_and_cut_off():
+    df = pd.DataFrame({"team": ["A", "B"], "season": [2026, 2026], "through": ["2026-12-16", "2026-12-17"],
+                       "away_wins": [9, 12]})
+    assert period_of(df) == "2026 season, games through 2026-12-17"
+    fact = quick.frame_fact(df, {}, item(measure="away wins", comparison="rank", direction="highest"), "away_wins")
+    assert fact["line"].endswith("(2026 season, games through 2026-12-17).")
+
+
+def test_tables_must_hold_every_compared_thing_and_the_measure():
+    rows = [["Country", "Top artist"], ["X", "Singer One"], ["Y", "Singer Two"], ["Z", "Singer One"]]
+    need = {"columns": ["artist", "monthly listeners"], "measure": "monthly listeners", "row": "artist",
+            "entities": ["Singer One", "Singer Three"], "comparison": "versus", "depth": "quick fact", "window": ""}
+    assert score_table(rows, need)[0] == 0
+    both = dict(need, entities=["Singer One", "Singer Two"])
+    weak = score_table(rows, both)
+    assert weak[0] == 0 and "no column for the measure" in weak[1][0]
+    good = score_table([["Artist", "Monthly listeners"], ["Singer One", "90"], ["Singer Two", "80"]], both)
+    assert good[0] > weak[0]
+
+
+def test_blank_rank_header_is_named_from_its_cells():
+    from brain.source import name_blank_headers
+    rows = name_blank_headers([["", "Place", "Value"], ["1", "A", "3"], ["2", "B", "2"], ["3", "C", "1"]])
+    assert rows[0] == ["Rank", "Place", "Value"]
+    assert name_blank_headers([["", "Place"], ["x", "A"]])[0] == ["Column 1", "Place"]
+
+
+def test_unit_cells_become_numbers_with_the_unit_in_the_header():
+    out = tidy_numbers([["Place", "Temperature"], ["A", "30.40 °C (86.72 °F)"], ["B", "−1.5 °C (29.3 °F)"]])
+    assert out == [["Place", "Temperature (°C)"], ["A", "30.40"], ["B", "-1.5"]]
+
+
+def test_the_reader_is_told_which_seasons_are_in_progress():
+    from brain.interpret import seasons_in_progress
+    seasons = seasons_in_progress(TODAY)
+    assert set(seasons) >= {"NBA", "NHL", "NFL", "MLB"}
+
+
+def test_a_time_word_swapped_for_a_near_spelling_stops():
+    out = validate(item(time={"asked": "this season", "chosen": "season in progress", "default_used": False,
+                              "start": None, "end": None}), "best home record this second", today=TODAY)
+    assert any(i.kind == "typo" and i.stop for i in blocking(out))
+    fine = validate(item(time={"asked": "this season", "chosen": "season in progress", "default_used": False,
+                               "start": None, "end": None}), "best home record this season", today=TODAY)
+    assert blocking(fine) == []
+
+
+def test_doubt_plus_a_guessed_scope_stops_but_doubt_alone_answers():
+    doubt = [{"kind": "ambiguous", "message": "Unclear word; read as one meaning.", "options": ["one", "two"]}]
+    guessed = validate(item(entities=[{"name": "Guessed Body", "kind": "organization", "status": "real"}],
+                            issues=doubt), "best zzq team", today=TODAY)
+    assert blocking(guessed)
+    assert blocking(validate(item(issues=doubt), "coldest place", today=TODAY)) == []
+
+
+def test_python_ranks_a_found_table():
+    from brain.routes import table_fact
+    from api import parse
+    cands = [{"title": "List", "url": "u", "rows": [["Rank", "Place", "Temperature (°C)"],
+                                                    ["1", "Alpha", "30.4"], ["2", "Beta", "12.1"], ["3", "Gamma", "-5.3"]]}]
+    found = table_fact(item(measure="average temperature", unit="°C", comparison="rank", direction="lowest",
+                            need={"row": "place", "columns": ["place", "temperature"]}), cands, parse)
+    assert found and "Gamma" in found[0]["line"] and "-5.3" in found[0]["line"]
+
+
+def test_the_row_kind_is_not_a_named_thing():
+    out = validate(item(entities=[{"name": "countries", "kind": "other", "status": "real"},
+                                  {"name": "Alpha", "kind": "country", "status": "real"}],
+                        need={"row": "country", "columns": ["country", "value"]}), "is alpha the hottest country?", today=TODAY)
+    assert [e.name for e in out.entities] == ["Alpha"]
+
+
+def test_python_ranks_a_raw_table_with_unit_cells():
+    from brain.routes import table_fact
+    from api import parse
+    cands = [{"title": "List", "url": "u", "rows": [["", "Place", "Temperature"], ["1", "Alpha", "30.4 °C (86.7 °F)"],
+                                                    ["2", "Beta", "12.1 °C (53.8 °F)"], ["3", "Gamma", "−5.3 °C (22.5 °F)"]]}]
+    found = table_fact(item(measure="average temperature", comparison="rank", direction="highest",
+                            need={"row": "place", "columns": ["place", "temperature"]}), cands, parse)
+    assert found and "Alpha" in found[0]["line"] and "30.4" in found[0]["line"]
+
+
+def test_a_plain_misspelled_time_word_answers_with_a_note():
+    out = validate(item(time={"asked": "this season", "chosen": "season in progress", "default_used": False,
+                              "start": None, "end": None}), "most wins this sesaon", today=TODAY)
+    assert blocking(out) == [] and any(i.kind == "typo" and not i.stop for i in out.issues)
+
+
+def test_the_thing_sought_is_not_a_named_thing():
+    out = validate(item(entities=[{"name": "hottest place", "kind": "other", "status": "unknown"},
+                                  {"name": "Place (unknown until lookup)", "kind": "other", "status": "unknown"},
+                                  {"name": "Outer Belt places", "kind": "region", "status": "real"}],
+                        need={"row": "place", "columns": ["place", "temperature"]}), "what's the hottest place?", today=TODAY)
+    assert [(e.name, e.named) for e in out.entities] == [("Outer Belt places", False)]
+
+
+def test_label_columns_skip_dash_and_code_cells():
+    df = pd.DataFrame({"Team": ["Alpha x", "Beta x"], "GB": ["—", "2"], "W": [30, 28], "PCT": [0.75, 0.7]})
+    assert quick.label_columns(df, ["W", "PCT"]) == ["Team"]
+
+
+def test_python_skips_a_table_whose_columns_do_not_name_the_measure():
+    from brain.routes import table_fact
+    from api import parse
+    cands = [{"title": "T", "url": "u", "rows": [["Team", "W", "L", "PCT"], ["A", "30", "10", "0.75"], ["B", "28", "12", "0.70"]]}]
+    assert table_fact(item(measure="games won", comparison="rank", direction="highest",
+                           need={"row": "team", "columns": ["team", "games won"]}), cands, parse) is None
+
+
+def test_a_name_repeated_across_rows_is_not_a_row_to_compare():
+    df = pd.DataFrame({"place": ["P1", "P2", "P3", "P4"], "top": ["Singer One", "Singer One", "Singer Two", "Singer One"],
+                       "streams": [9.0, 5.0, 3.0, 2.0]})
+    it = item(measure="streams", comparison="versus",
+              entities=[{"name": "Singer One", "kind": "person", "status": "real"},
+                        {"name": "Singer Two", "kind": "person", "status": "real"}])
+    assert quick.frame_fact(df, {}, it, "streams") is None
+
+
+def test_ranking_within_a_named_scope_even_when_it_is_small():
+    df = pd.DataFrame({"name": ["T1", "T2", "T3", "T4"], "area": ["Northmark", "Southmark", "Northmark", "Eastmark"],
+                       "height": [828.0, 541.0, 462.0, 400.0]})
+    it = item(measure="height", comparison="rank", direction="highest",
+              entities=[{"name": "Southmark", "kind": "region", "status": "real"}])
+    assert quick.frame_fact(df, {}, it, "height")["line"].startswith("Highest height: T2")
+
+
+def test_two_named_things_ranked_become_a_comparison():
+    out = validate(item(comparison="rank", entities=[{"name": "Alpha", "kind": "person", "status": "real"},
+                                                     {"name": "Beta", "kind": "person", "status": "real"}]),
+                   "is alpha bigger than beta?", today=TODAY)
+    assert out.comparison == "versus"

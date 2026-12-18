@@ -8,6 +8,7 @@ against the data need; (c) otherwise a plain what's-missing answer.
 from __future__ import annotations
 
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Literal
@@ -24,7 +25,7 @@ from evidence.tables import parse_tables
 from llm.client import ProviderError, structured
 from sources import SourceFetchError, get_entry, list_entries
 
-from .interpret import Interpretation, blocking
+from .interpret import DIRECTION_WORDS, Interpretation, blocking
 
 STOP = {"the", "and", "of", "in", "for", "per", "by", "a", "an", "to", "on", "at", "with", "or", "vs",
         "number", "total", "value", "name", "year", "date", "count", "amount", "average", "rate"}
@@ -54,7 +55,7 @@ def need(item: Interpretation, playbooks: dict | None = None) -> dict:
         "columns": item.need.columns,
         "measure": item.measure,
         "unit": item.unit,
-        "entities": [e.name for e in item.entities if e.status != "nonexistent"],
+        "entities": [e.name for e in item.entities if e.status != "nonexistent" and e.named],
         "window": item.time.chosen,
         "window_default": item.time.default_used,
         "start": item.time.start.isoformat() if item.time.start else None,
@@ -154,6 +155,12 @@ def _clean_params(entry, params: dict, today: date, item: Interpretation | None 
             notes.append(f"Data exists only up to today ({today.isoformat()}); the window ends there.")
     if item is not None:
         clean = fill_window(entry, clean, item, today)
+        # A window that runs up to now means the season in progress: the entry's own
+        # "current season" value (0), never a year the model guessed.
+        current = (item.time.end is not None and item.time.end >= today - timedelta(days=60)) \
+            or (item.time.end is None and item.time.default_used)
+        if "season" in fields and current:
+            clean["season"] = 0
     try:
         entry.params.model_validate(clean)
     except ValidationError as exc:
@@ -165,7 +172,9 @@ def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: da
     today = today or date.today()
     payload = {
         "reading": {"restatement": item.restatement, "measure": item.measure, "unit": item.unit,
-                    "entities": [e.name for e in item.entities], "time": item.time.model_dump(mode="json"),
+                    "entities": [e.name for e in item.entities if e.named],
+                    "inferred": [e.name for e in item.entities if not e.named],
+                    "time": item.time.model_dump(mode="json"),
                     "comparison": item.comparison, "direction": item.direction},
         "need": {k: data_need[k] for k in ("rows", "columns", "window", "shape")},
         "today": today.isoformat(),
@@ -214,11 +223,22 @@ def score_table(rows: list[list[str]], data_need: dict, text: str = "") -> tuple
     reasons = []
     if shared:
         reasons.append(f"{len(shared)} needed column terms in the header")
+    # The measure itself must have a column: a table that only lists the row things
+    # (who leads where) is a weaker fit than one that holds the measure.
+    measure_terms = _terms(" ".join([data_need["measure"] or ""] + data_need["columns"])) - _terms(data_need.get("row", ""))
+    if measure_terms and not (measure_terms & have):
+        if data_need.get("comparison") in ("rank", "versus"):
+            return 0.0, ["no column for the measure, so it cannot rank or compare"]
+        score *= 0.5
+        reasons.append("no column for the measure")
     entities = [e for e in data_need["entities"] if e]
     if entities:
         found = [e for e in entities if _entity_in(e, body + " " + text.lower())]
         if not found:
             return 0.0, ["none of the named things appear in the table"]
+        if data_need.get("comparison") == "versus" and not all(
+                _entity_in(e, body + " " + text.lower(), strict=True) for e in entities):
+            return 0.0, ["not every compared thing appears in the table"]
         score += 3.0 * len(found) / len(entities)
         reasons.append("names " + ", ".join(found))
     years = re.findall(r"\b(1[89]\d\d|20\d\d)\b", data_need.get("window") or "")
@@ -232,12 +252,12 @@ def score_table(rows: list[list[str]], data_need: dict, text: str = "") -> tuple
     return round(score, 2), reasons
 
 
-def _entity_in(name: str, text: str) -> bool:
+def _entity_in(name: str, text: str, strict: bool = False) -> bool:
     words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) > 2 and w not in STOP]
     if not words:
         return False
     hits = sum(1 for w in words if re.search(r"\b" + re.escape(w), text))
-    return hits >= max(1, (len(words) + 1) // 2)
+    return hits == len(words) if strict else hits >= max(1, (len(words) + 1) // 2)
 
 
 NUM = re.compile(r"^[\s$€£¥]*[-+−]?\d[\d,.\s]*(%|[kmb]n?|million|billion)?\s*$", re.I)
@@ -248,17 +268,47 @@ def _numeric_share(cells) -> float:
     return sum(1 for c in cells if NUM.match(c)) / len(cells) if cells else 0.0
 
 
-def wikipedia(http, query: str, *, pages: int = 2) -> list[dict]:
-    """Keyless Wikipedia search, then the pages' own tables and lead text."""
+def name_blank_headers(rows: list[list[str]]) -> list[list[str]]:
+    """Reference tables often leave the rank column's header empty. Name an empty header
+    from its own cells: 'Rank' when they count 1, 2, 3…, else 'Column N'."""
+    if not rows or all(h.strip() for h in rows[0]):
+        return rows
+    header = list(rows[0])
+    for j, h in enumerate(header):
+        if h.strip():
+            continue
+        cells = [r[j].strip().rstrip(".=") for r in rows[1:] if j < len(r) and r[j].strip()]
+        ranks = cells and all(c.isdigit() for c in cells) and [int(c) for c in cells[:5]] == list(range(1, min(5, len(cells)) + 1))
+        name = "Rank" if ranks else f"Column {j + 1}"
+        header[j] = name if name not in header else f"{name} {j + 1}"
+    return [header] + rows[1:]
+
+
+def _patient(http, url: str):
+    """One retry after a short pause when the site is busy (throttled or a server error)."""
+    status, body = http(url)
+    if status == 429 or status >= 500:
+        time.sleep(1.5)
+        status, body = http(url)
+    return status, body
+
+
+def wikipedia(http, query: str, *, pages: int = 2, seen: set | None = None) -> list[dict]:
+    """Keyless Wikipedia search, then the pages' own tables and lead text. Titles in
+    `seen` are skipped (and new ones added), so several searches fetch each page once."""
     api = "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&"
-    status, body = http(api + "action=query&list=search&srlimit=%d&srsearch=%s" % (pages, quote(query)))
+    status, body = _patient(http, api + "action=query&list=search&srlimit=%d&srsearch=%s" % (pages, quote(query)))
     if status != 200 or not body:
         return []
+    seen = seen if seen is not None else set()
     docs = []
     for hit in body.get("query", {}).get("search", [])[:pages]:
         title = hit["title"]
+        if title in seen:
+            continue
+        seen.add(title)
         url = "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"))
-        status, page = http(api + "action=parse&prop=text&disableeditsection=1&page=" + quote(title))
+        status, page = _patient(http, api + "action=parse&prop=text&disableeditsection=1&page=" + quote(title))
         if status != 200 or not page or "parse" not in page:
             continue
         html = page["parse"]["text"]
@@ -304,8 +354,21 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
                             "text": str(d.get("text") or "")[:20000]})
         return out
 
+    row = (item.need.row or "").strip()
+    plural = row if row.endswith("s") else (row[:-1] + "ies" if row.endswith("y") else row + "s")
+    # Reference sites keep ranked lists under "List of <things> by <measure>": search that form too.
+    # The list is titled by the measure alone ("by temperature"), not by the direction asked.
+    measure = " ".join(w for w in (item.measure or "").split() if w.lower().strip(",.()") not in DIRECTION_WORDS)
+    listing = f"list of {plural} by {measure}" if row and measure else ""
+    core = f"list of {plural} by {measure.split()[-1]}" if row and len(measure.split()) > 1 else ""
+
     def wiki():
-        return wikipedia(http, plain) if http is not None else []
+        if http is None:
+            return []
+        docs, seen = [], set()
+        for q in dict.fromkeys(q for q in [plain, listing, core] if q):
+            docs.extend(wikipedia(http, q, seen=seen))
+        return docs
 
     with ThreadPoolExecutor(2) as pool:
         jobs = {"web search": pool.submit(monid), "Wikipedia": pool.submit(wiki)}
@@ -321,7 +384,7 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
         for i, table in enumerate(d["tables"]):
             if not table.get("simple") or table.get("nested"):
                 continue
-            rows = validated_rows([[c[:600] for c in r] for r in table["rows"][:501]])
+            rows = validated_rows(name_blank_headers([[c[:600] for c in r] for r in table["rows"][:501]]))
             if not rows:
                 continue
             score, reasons = score_table(rows, data_need, d.get("title", ""))

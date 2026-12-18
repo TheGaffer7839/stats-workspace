@@ -59,8 +59,16 @@ def exact(name: str, cell) -> bool:
 
 
 def label_columns(df: pd.DataFrame, numeric: list[str]) -> list[str]:
-    return [c for c in df.columns if c not in numeric and c not in TIME
-            and not pd.api.types.is_numeric_dtype(df[c]) and df[c].notna().any()]
+    """Columns that name the rows: text with letters in most cells (not dashes or codes)."""
+    out = []
+    for c in df.columns:
+        if c in numeric or c in TIME or pd.api.types.is_numeric_dtype(df[c]) or not df[c].notna().any():
+            continue
+        cells = df[c].dropna().astype(str)
+        if cells.str.contains(r"[^\W\d_]", regex=True).mean() >= 0.6:
+            out.append(c)
+    # The column that names the rows (most distinct values) goes first.
+    return sorted(out, key=lambda c: -df[c].nunique())
 
 
 def time_column(df: pd.DataFrame) -> str | None:
@@ -80,7 +88,22 @@ def frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str 
     fact = _frame_fact(df, units, item, column, answer_by, notes)
     if fact is not None and notes:
         fact["scope"] = notes[0]
+    if fact is not None:
+        period = period_of(df)
+        if period:
+            fact["line"] = fact["line"].rstrip(".") + f" ({period})."
+            fact["period"] = period
     return fact
+
+
+def period_of(df: pd.DataFrame) -> str | None:
+    """The season and cut-off date the rows cover, read from the rows, so the answer says it."""
+    parts = []
+    if "season" in df.columns and df["season"].nunique() == 1:
+        parts.append(f"{df['season'].iloc[0]} season")
+    if "through" in df.columns and df["through"].notna().any():
+        parts.append(f"games through {df['through'].dropna().astype(str).max()[:10]}")
+    return ", ".join(parts) or None
 
 
 def count_fact(df: pd.DataFrame, item: Interpretation) -> dict | None:
@@ -89,7 +112,7 @@ def count_fact(df: pd.DataFrame, item: Interpretation) -> dict | None:
     labels = label_columns(df, numeric)
     rows = df
     for entity in item.entities:
-        if entity.status == "nonexistent":
+        if entity.status == "nonexistent" or not entity.named:
             continue
         for col in labels:
             hit = rows[rows[col].astype(str).map(lambda v: same_thing(entity.name, v))]
@@ -155,7 +178,7 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
     named, scoped = [], []
     key0 = labels[0] if labels else None
     for entity in item.entities:
-        if entity.status == "nonexistent":
+        if entity.status == "nonexistent" or not entity.named:
             continue
         for col in labels:
             cells = df[col].astype(str)
@@ -165,12 +188,19 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
             # A name that matches every row (a league, a currency pair) scopes the table; it is not
             # a row, unless the fetch was already narrowed to that one thing (a named player).
             narrowed = len(df) <= 3 and entity.kind not in ("organization", "event", "region", "currency")
-            if not hit.empty and key0 and col != key0 and len(hit) < len(df) and hit[key0].nunique() > 3:
+            # When ranking, any name found outside the row-name column is a scope ("in <region>").
+            wide = hit[key0].nunique() > 3 if key0 in hit else False
+            if not hit.empty and key0 and col != key0 and len(hit) < len(df) \
+                    and (wide or item.comparison == "rank"):
                 # A name that covers many different rows (a region, a league) narrows the table.
                 df = hit
                 scoped.append(f"{col}: " + ", ".join(sorted(hit[col].astype(str).unique())[:3]))
                 break
             if not hit.empty and ((len(hit) < len(df) and df[col].nunique() > 1) or narrowed):
+                if col != key0 and not tcol and len(hit) > 1 and not narrowed:
+                    # The name repeats across rows: rows here are not one per named thing,
+                    # so this table cannot look it up or compare it.
+                    return None
                 named.append((entity.name, col, hit))
                 break
     key = labels[0] if labels else None
@@ -243,7 +273,7 @@ def offers(item: Interpretation, df: pd.DataFrame | None, column: str | None, fa
            *, has_time: bool = False) -> list[dict]:
     """2–3 deeper questions built from what the data holds and the area's measures."""
     measure = item.measure or (column or "this").replace("_", " ")
-    names = [e.name for e in item.entities if e.status == "real"][:2]
+    names = [e.name for e in item.entities if e.status == "real" and e.named][:2]
     subject = " and ".join(names) if names else None
     out = []
     numeric = []
@@ -303,7 +333,9 @@ class Point(Model):
 
 
 POINT = (
-    "Find where the sources answer the reading. Do not answer from memory. If a table cell answers it, "
+    "Find where the sources answer the reading. Do not answer from memory. Only a table or passage that "
+    "measures the asked measure for the asked things counts: a related but different measure (a "
+    "different scope, a per-region leader, a proxy) is found='none'. If a table cell answers it, "
     "give found='table', the candidate index, the row index (as numbered) and the exact header of the "
     "column holding the asked value (the number for how many/much questions, the name for who/which). "
     "Otherwise, if a passage states it, give found='passage', the passage index and quote = the exact "

@@ -12,8 +12,10 @@ import {API_BASE_URL} from "./api";
 
 export type Depth = "quick fact" | "analysis";
 export type IssueKind = "typo" | "nonexistent" | "impossible" | "forecast" | "ambiguous" | "premise";
-export interface Issue {kind: IssueKind; message: string; options: string[]; source: "model" | "rule"}
-export interface ReadEntity {name: string; kind: string; status: "real" | "unknown" | "nonexistent"; note: string}
+/** stop = the question cannot be answered until the person picks; otherwise the most common reading was used. */
+export interface Issue {kind: IssueKind; message: string; options: string[]; stop: boolean; source: "model" | "rule"}
+/** named = the question itself names it; false = the model inferred it (never shown as a chip). */
+export interface ReadEntity {name: string; kind: string; status: "real" | "unknown" | "nonexistent"; named: boolean; note: string}
 export interface Reading {
   question: string;
   restatement: string;

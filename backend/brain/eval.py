@@ -25,7 +25,7 @@ BLOCKS = {"nonexistent": {"nonexistent", "impossible", "premise"}, "impossible":
 def judge_reading(q: dict, reading: dict) -> dict:
     kinds = {i["kind"] for i in reading["issues"]}
     if q["flag"] == "none":
-        flag_ok = not (kinds & {"nonexistent", "impossible", "forecast"})
+        flag_ok = not reading["blocking"]
     elif q["flag"] == "typo":
         flag_ok = "typo" in kinds
     else:

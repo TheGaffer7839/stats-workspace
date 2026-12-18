@@ -42,6 +42,7 @@ class Entity(Model):
     name: str = Field(min_length=1, max_length=120)
     kind: EntityKind
     status: Literal["real", "unknown", "nonexistent"]
+    named: bool = Field(True, description="true if the question names it (even misspelled); false if inferred")
     note: str = Field("", max_length=240)
 
 
@@ -49,6 +50,7 @@ class Issue(Model):
     kind: IssueKind
     message: str = Field(min_length=3, max_length=320)
     options: list[str] = Field(default_factory=list, max_length=4)
+    stop: bool = Field(False, description="true only when the question cannot be answered until the person chooses")
     source: Literal["model", "rule"] = "model"
 
 
@@ -89,11 +91,14 @@ INSTRUCTION = (
     "different ('_generic' only if no area fits). entities: the real-world things "
     "named or clearly implied, each with kind and status: 'real' if you know it exists, 'nonexistent' if "
     "it cannot exist (an invented country, a currency that does not exist, a work that was never made), "
-    "'unknown' if you cannot tell. measure: what is counted or measured, in plain words; unit if obvious. "
+    "'unknown' if you cannot tell; named: true when the question itself names it (even misspelled), false "
+    "when you inferred it (a likely answer, a league or body the question did not mention). Never put "
+    "likely answers in entities. measure: what is counted or measured, in plain words; unit if obvious. "
     "time: asked = the window the question names ('' if none); chosen = the window to use; when none is "
     "named choose a sensible default for the area and set default_used true; start/end as ISO dates when "
     "they can be pinned, using 'today'. 'this season' / 'last season' mean the season in progress on "
-    "'today' / the one before it; seasons spanning two years are named by both years. comparison: lookup (one value), rank (who is top), versus (two or "
+    "'today' (see 'seasons_in_progress', computed from the calendar; trust it over your memory) / the "
+    "one before it; seasons spanning two years are named by both years. comparison: lookup (one value), rank (who is top), versus (two or "
     "more named things), over time (a trend), relationship (does X go with Y), share (how often / what "
     "percent), list. direction: 'highest' or 'lowest' when the question ranks or asks for a maximum or "
     "minimum, else null. shape: the table shape that answers it. depth: 'quick fact' when one value, name or "
@@ -105,7 +110,13 @@ INSTRUCTION = (
     "to find is NOT impossible, finding it is a later step), forecast (asks about the future; data cannot exist yet), "
     "ambiguous (only when two real readings would give materially different answers; give options; "
     "a missing time window is not ambiguous, choose a default instead), premise (the question assumes "
-    "something false). Nicknames and short forms are not typos. Usually there are no issues. Give up to 3 real "
+    "something false). Nicknames and short forms are not typos. stop: true only when the question is "
+    "broken and cannot be answered until the person chooses: the asked thing does not exist or cannot "
+    "be measured, or a word looks like a slip for a different name or word (an unknown acronym, a "
+    "league, body or time word that does not fit) so that guessing would change what is asked. Never "
+    "silently replace such a word in the restatement: flag it as typo with stop true and the likely "
+    "intended words as options. For mild ambiguity set stop false: pick the most common meaning, say "
+    "which in the message, and list the other readings as options. Usually there are no issues. Give up to 3 real "
     "options people most likely meant. need: the smallest table that answers it: row = one row per what, "
     "columns = the columns it needs (measure included). topic: the likely title of an encyclopedia article "
     "or dataset that holds the answer (a plain search phrase). If 'previous' is given, the question is a "
@@ -139,6 +150,79 @@ def _fold(text: str) -> str:
 
 def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", _fold(text))
+
+
+# Words that say which end of a ranking is wanted, not what is measured.
+DIRECTION_WORDS = {"highest", "lowest", "most", "least", "largest", "smallest", "biggest", "top", "bottom",
+                   "best", "worst", "maximum", "minimum", "max", "min", "greatest", "fewest", "hottest",
+                   "coldest", "longest", "shortest", "richest", "poorest", "fastest", "slowest"}
+
+
+# Words that point at an unnamed thing rather than name one.
+FILLER = {"any", "every", "all", "each", "which", "what", "some", "one", "the", "a", "an", "unnamed",
+          "unknown", "target", "given", "particular", "specific"}
+
+
+def _singular(word: str) -> str:
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def no_silent_repair(data: dict, question: str) -> list[dict]:
+    """Two checks that the reading did not quietly change the question:
+    - its time words must be the question's own: a time word that only looks like one the
+      question wrote (a near-spelling) was swapped in, so ask;
+    - a reading that leans on something the question never names, while also doubting what
+      a word means, has guessed the meaning: ask instead of answering the guess."""
+    issues = data["issues"]
+    asked_words = set(_words(question))
+    swapped = []
+    for word in _words(data["time"]["asked"] or ""):
+        if word in asked_words or word.isdigit() or len(word) < 4:
+            continue
+        near = sorted(((difflib.SequenceMatcher(None, a, word).ratio(), a) for a in asked_words if len(a) >= 4),
+                      reverse=True)
+        if near and near[0][0] >= 0.6:
+            swapped.append((near[0][1], word, near[0][0]))
+    for wrote, read, ratio in swapped:
+        if ratio >= 0.75:   # a plain misspelling of the same word: answer, and say so
+            issues.append({"kind": "typo", "source": "rule", "stop": False, "options": [],
+                           "message": f"Read “{wrote}” as “{read}”."})
+        else:               # a different word: guessing would change the question
+            issues.append({"kind": "typo", "source": "rule", "stop": True,
+                           "message": f"You wrote “{wrote}”; I would be guessing that you meant “{read}”.",
+                           "options": [data["time"]["asked"], "as of today"]})
+    inferred = [e for e in data["entities"] if not e["named"]]
+    if inferred:
+        for issue in issues:
+            if issue["kind"] in ("typo", "ambiguous") and issue["options"]:
+                issue["stop"] = True
+    return issues
+
+
+def mentioned(name: str, question: str) -> bool:
+    """Whether the question itself names this thing: a word, a prefix, a close spelling,
+    or its initials (an abbreviation)."""
+    asked = [w for w in _words(question) if len(w) >= 2]
+    words = [w for w in _words(name) if len(w) >= 2]
+    if not words:
+        return False
+    initials = "".join(w[0] for w in _words(name))
+    if len(initials) >= 2 and initials in asked:
+        return True
+
+    def said(word: str) -> bool:
+        for a in asked:
+            if a == word or (len(a) >= 3 and (word.startswith(a) or a.startswith(word))):
+                return True
+            if len(a) >= 4 and len(word) >= 4 and difflib.SequenceMatcher(None, a, word).ratio() >= 0.75:
+                return True
+        return False
+    # Most of the name must be the question's own words; one shared word is not naming it.
+    return sum(said(w) for w in words) * 2 >= len(words)
 
 
 def spelling_flags(question: str, entities: list[Entity]) -> list[Issue]:
@@ -190,13 +274,48 @@ def validate(item: Interpretation, question: str, *, today: date | None = None,
                                 message=f"“{entity.name}” does not exist" + (f": {entity.note}" if entity.note else ".")))
     if "typo" not in {i.kind for i in issues}:
         issues.extend(spelling_flags(question, item.entities))
+    # "Named" is checked against the question's own words: a thing the question never
+    # mentions is the model's inference, shown as such and never used to filter data.
+    # The kind of row asked about ("country", "team") is the table's row, not a named thing.
+    # So is the thing being sought ("the hottest country", "country (unknown)"): the row kind
+    # plus only direction words or a bracketed placeholder.
+    row_kind = {_singular(w) for w in _words(data["need"]["row"])}
+
+    def sought(name: str) -> bool:
+        words = {_singular(w) for w in _words(name)}
+        rest = words - row_kind
+        return words <= row_kind or (bool(words & row_kind) and ("(" in name or rest <= DIRECTION_WORDS | FILLER))
+    data["entities"] = [e for e in data["entities"] if not sought(e["name"])]
+    for entity in data["entities"]:
+        entity["named"] = mentioned(entity["name"], question)
+    # Ranking two or more named things against each other is a comparison of those things.
+    if data["comparison"] == "rank" and sum(e["named"] and e["status"] != "nonexistent"
+                                            for e in data["entities"]) >= 2 \
+            and len({e["kind"] for e in data["entities"] if e["named"]}) == 1:
+        data["comparison"] = "versus"
+    data["issues"] = [i.model_dump() for i in issues]
+    issues = [Issue(**i) for i in no_silent_repair(data, question)]
+    row = re.sub(r"^\s*(one\s+)?rows?\s+per\s+", "", data["need"]["row"], flags=re.I).strip()
+    data["need"]["row"] = row or data["need"]["row"]
     data["issues"] = [i.model_dump() for i in issues[:6]]
     return Interpretation.model_validate(data)
 
 
 def blocking(item: Interpretation) -> list[Issue]:
     """Issues that stop sourcing: the thing asked about cannot be looked up as asked."""
-    return [i for i in item.issues if i.kind in ("nonexistent", "impossible", "forecast", "premise")]
+    return [i for i in item.issues if i.kind in ("nonexistent", "impossible", "forecast") or i.stop]
+
+
+def seasons_in_progress(today: date) -> dict:
+    """Which season each league calendar the catalogue knows is in on 'today', computed by
+    the sports calendar, so 'this season' is never guessed."""
+    from sources.sports import current
+    out = {}
+    for league, spans in (("NBA", True), ("NHL", True), ("NFL", False), ("MLB", False),
+                          ("European football", True)):
+        y = current(league if league != "European football" else "EPL")
+        out[league] = f"{y}-{(y + 1) % 100:02d}" if spans else str(y)
+    return out
 
 
 def interpret(client, question: str, *, previous: dict | None = None, today: date | None = None,
@@ -209,7 +328,7 @@ def interpret(client, question: str, *, previous: dict | None = None, today: dat
         raise ProviderError("No model configured.")
     today = today or date.today()
     payload = {"question": question, "today": today.isoformat(), "areas": summaries(),
-               "shapes": list(SHAPES)}
+               "shapes": list(SHAPES), "seasons_in_progress": seasons_in_progress(today)}
     if previous:
         payload["previous"] = {k: previous.get(k) for k in ("question", "restatement", "category", "entities",
                                                              "measure", "time") if k in previous}
