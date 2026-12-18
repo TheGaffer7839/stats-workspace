@@ -157,6 +157,89 @@ def test_unknown_session_and_preview(client_for):
         assert client.post("/datasets/from-text/nope/confirm").status_code == 404
 
 
+# ---------------------------------------------------------------------------
+# Deterministic table reading: clean tables never touch the model, so they
+# work in the keyless public demo (and never cost a token).
+# ---------------------------------------------------------------------------
+
+CSV_TEXT = "month, price\nJuly, 7.99\nAugust, 9.49\nSeptember, 8.99"
+
+
+def test_clean_csv_reads_without_the_model(client_for):
+    client, fake = client_for({"columns": [], "rows": []})
+    with client:
+        p = client.post("/datasets/from-text", json={"text": CSV_TEXT})
+    assert p.status_code == 200
+    preview = p.json()
+    assert fake.calls == []  # the model was never consulted
+    assert preview["status"] == "ok"
+    assert [c["name"] for c in preview["columns"]] == ["month", "price"]
+    assert [c["kind"] for c in preview["columns"]] == ["category", "quantity"]
+    assert preview["rows"][0] == {"month": "July", "price": 7.99}
+
+
+def test_tab_and_semicolon_tables_are_read(client_for):
+    client, fake = client_for()
+    with client:
+        p = client.post("/datasets/from-text", json={"text": "day\tmin\nmon\t120\ntue\t90\nwed\t240"})
+        assert p.json()["status"] == "ok"
+        p2 = client.post("/datasets/from-text", json={"text": "a;b\n1;2\n3;4\n5;6"})
+        assert p2.json()["status"] == "ok"
+    assert fake.calls == []
+
+
+def test_headerless_table_guesses_column_names(client_for):
+    client, fake = client_for({"columns": [], "rows": []})
+    with client:
+        p = client.post(
+            "/datasets/from-text",
+            json={"text": "2024, 12, 7.50\n2025, 5, 8.10\n2026, 1, 7.99"},
+        )
+        assert fake.calls == []
+        preview = p.json()
+        assert preview["status"] == "ok"
+        assert [c["name"] for c in preview["columns"]] == [
+            "column_1", "column_2", "column_3",
+        ]
+        assert all(c["kind"] == "quantity" for c in preview["columns"])
+
+
+def test_ragged_rows_go_to_the_model(client_for):
+    client, fake = client_for({"columns": [], "rows": []})
+    with client:
+        r = client.post("/datasets/from-text", json={"text": "a,b\n1,2\n3,4,5\n6,7"})
+        assert r.json()["status"] == "unreadable"
+    assert len(fake.calls) == 1  # not a clean table: the model was asked
+
+
+def test_single_column_or_no_delimiter_needs_the_model(client_for):
+    client, fake = client_for({"columns": [], "rows": []}, {"columns": [], "rows": []})
+    with client:
+        r1 = client.post("/datasets/from-text", json={"text": "a\n1\n2\n3"})
+        r2 = client.post(
+            "/datasets/from-text",
+            json={"text": ("monday 2 hours, tuesday 1h30, wednesday 4 hours, "
+                           "thursday 7 hours, friday 30 min")},
+        )
+        assert r1.status_code == 200 and r1.json()["status"] == "unreadable"
+        assert r2.status_code == 200 and r2.json()["status"] == "unreadable"
+    assert len(fake.calls) == 2
+
+
+def test_non_numeric_rows_are_still_a_table(client_for):
+    client, fake = client_for({"columns": [], "rows": []})
+    with client:
+        p = client.post(
+            "/datasets/from-text",
+            json={"text": "plan, price, per\nBasic, 4.99, month\nPro, 9.99, month\nTeam, 24, month"},
+        )
+        assert fake.calls == []
+        preview = p.json()
+        assert preview["status"] == "ok"
+        kinds = {c["name"]: c["kind"] for c in preview["columns"]}
+        assert kinds == {"plan": "category", "price": "quantity", "per": "category"}
+
+
 def test_planner_adds_probability_methods_and_saturday_question(client_for):
     plan = {
         "plan_id": "x", "question": "x", "interpretation": "Average and chance.",

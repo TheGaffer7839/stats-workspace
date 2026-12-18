@@ -122,6 +122,13 @@ class Store:
             )
             return info, True
 
+    def set_units(self, dataset_id, units):
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO dataset_units VALUES(?,?)",
+                (dataset_id, json.dumps(units)),
+            )
+
     def units(self, key):
         with self.connect() as db:
             row = db.execute(

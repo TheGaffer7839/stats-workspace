@@ -4,7 +4,7 @@ from io import BytesIO
 
 import pandas as pd
 from fastapi import FastAPI, Form, HTTPException, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import Field, JsonValue
 
 from api.sweeps import sweep
@@ -27,6 +27,20 @@ from registry.catalogue import catalogue
 from store import Store
 from textdata import TextRequest, make_preview, to_csv
 from textdata import units as text_units
+from sources import (
+    SourceFetchError,
+    build_grid,
+    default_http_get,
+    fetch_entry,
+    football_grid,
+    get_entry,
+    headline,
+    list_entries,
+    public,
+    sufficiency,
+    to_csv_bytes,
+)
+from sources.select import suggest as suggest_source
 
 
 class EvidenceSearch(Model):
@@ -50,6 +64,25 @@ class Changes(Model):
 
 class TextConfirm(Model):
     session_id: str | None = None
+
+
+class CatalogueFetch(Model):
+    entry_id: str = Field(min_length=1, max_length=80)
+    params: dict[str, JsonValue] = Field(default_factory=dict)
+    session_id: str | None = None
+
+
+class CatalogueAnalyze(Model):
+    dataset_id: str
+    numeric: str = Field(min_length=1, max_length=80)
+    group: str | None = Field(None, max_length=80)
+    outcome: str | None = Field(None, max_length=80)
+    lo: float | None = None
+    hi: float | None = None
+
+
+class CatalogueSuggest(Model):
+    question: str = Field(min_length=3, max_length=400)
 
 
 def profile_of(raw):
@@ -119,12 +152,13 @@ def compare(a, b):
     return {"a": a, "b": b, "metrics": rows}
 
 
-def create_app(path=None, llm_client=None, monid_client=None):
+def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
     app = FastAPI(title="Statistics workspace")
     store = Store(path or os.environ.get("STATS_DB", "var/workspace.sqlite3"))
     app.state.store = store
     app.state.llm = llm_client if llm_client is not None else Client()
     app.state.monid = monid_client if monid_client is not None else MonidClient()
+    app.state.http = http_client if http_client is not None else default_http_get
 
     @app.get("/healthz")
     def healthz():
@@ -135,12 +169,13 @@ def create_app(path=None, llm_client=None, monid_client=None):
         # GETs are local, deterministic reads. POSTs share one hourly allowance
         # across live evidence fetches and LLM steps; paid shopping stays out.
         read = re.compile(
-            r"^/(healthz|evidence/football|methods|compare"
-            r"|runs/[^/]+|sessions/[^/]+/(history|integrity))$"
+            r"^/(healthz|evidence/football|methods|catalogue|compare"
+            r"|datasets/[^/]+$|runs/[^/]+|sessions/[^/]+/(history|integrity))$"
         )
         write = re.compile(
             r"^/(evidence/(search|fetch|prices)|datasets/from-text(/[^/]+/confirm)?"
-            r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?)$"
+            r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
+            r"|catalogue/(fetch|analyze|suggest))$"
         )
 
         @app.middleware("http")
@@ -190,6 +225,62 @@ def create_app(path=None, llm_client=None, monid_client=None):
         except (OSError, ValueError) as exc:
             raise HTTPException(503, f"Football evidence pack unavailable: {exc}") from exc
 
+    @app.get("/catalogue")
+    def catalogue_list():
+        return {"entries": list_entries()}
+
+    @app.post("/catalogue/suggest")
+    def catalogue_suggest(body: CatalogueSuggest) -> dict:
+        return {
+            "proposal": suggest_source(app.state.llm, body.question).model_dump(mode="json"),
+            "entries": list_entries(),
+        }
+
+    @app.post("/catalogue/fetch")
+    def catalogue_fetch(body: CatalogueFetch):
+        entry = get_entry(body.entry_id)
+        if entry is None:
+            raise HTTPException(404, "Unknown source entry")
+        try:
+            result = fetch_entry(body.entry_id, body.params, app.state.http)
+        except SourceFetchError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+        df = pd.DataFrame(result.rows, columns=result.columns)
+        info = store.upload(to_csv_bytes(df), body.session_id)
+        store.set_units(info["dataset_id"], result.units)
+        analysis, analysis_error = None, None
+        try:
+            analysis = (
+                football_grid(df)
+                if entry.id == "football-pl-2015-16"
+                else build_grid(df, **entry.primary)
+            )
+        except ValueError as exc:
+            analysis_error = str(exc)
+        return {
+            **info,
+            "source": f"catalogue:{entry.id}",
+            "entry": public(entry),
+            "units": result.units,
+            "profile": headline(df),
+            "sufficiency": sufficiency(entry, df),
+            "analysis": analysis,
+            "analysis_error": analysis_error,
+            "meta": result.meta,
+        }
+
+    @app.post("/catalogue/analyze")
+    def catalogue_analyze(body: CatalogueAnalyze):
+        ds = store.dataset(body.dataset_id)
+        df = parse(ds["file"])
+        try:
+            return build_grid(
+                df, body.numeric, group=body.group, outcome=body.outcome,
+                lo=body.lo, hi=body.hi,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     @app.exception_handler(LookupError)
     def missing(request, exc):
         return JSONResponse({"detail": str(exc)}, 404)
@@ -206,12 +297,32 @@ def create_app(path=None, llm_client=None, monid_client=None):
         profile = profile_of(raw)
         return dict(**store.upload(raw, session_id), profile=profile)
 
+    @app.get("/datasets/{id}")
+    def dataset_csv(id: str):
+        """The exact CSV bytes a stored dataset was computed from."""
+        ds = store.dataset(id)
+        return Response(
+            content=ds["file"],
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="breakpoint-{id[:12]}.csv"'
+            },
+        )
+
     @app.post("/datasets/from-text")
     def from_text(body: TextRequest):
         """Preview a table read from plain text. Nothing is stored as a dataset yet."""
         if body.session_id is not None:
             store.session_exists(body.session_id)
-        preview = make_preview(app.state.llm, body)
+        try:
+            preview = make_preview(app.state.llm, body)
+        except ProviderError:
+            raise HTTPException(
+                502,
+                "This text needs the language model, which is not available here "
+                "(set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL). Clean tables — "
+                "comma, tab or semicolon separated — read without it.",
+            ) from None
         store.save_preview(preview)
         return preview
 

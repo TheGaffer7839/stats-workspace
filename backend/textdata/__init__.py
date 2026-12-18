@@ -138,8 +138,108 @@ def extract(client, text):
     )
 
 
+# ---------------------------------------------------------------------------
+# Deterministic first: a cleanly delimited table never needs the model.
+# Comma / tab / semicolon separated, equal widths, two or more columns.
+# Anything less regular goes to the model (or stays unreadable when the
+# model is unavailable, which the UI says plainly).
+# ---------------------------------------------------------------------------
+
+
+def _numericish(cell: str) -> bool:
+    try:
+        float(cell)
+    except ValueError:
+        return False
+    return True
+
+
+def _table_rows(text: str):
+    """Rows from the regular part of the text, or None if it is no table."""
+    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+    for delim in ("\t", ";", ","):
+        if delim not in text:
+            continue
+        rows = [
+            [cell.strip() for cell in ln.split(delim)]
+            for ln in lines
+            if delim in ln
+        ]
+        if len(rows) < 3:
+            continue
+        width = len(rows[0])
+        if width < 2 or any(len(row) != width for row in rows):
+            continue
+        if any(sum(bool(c) for c in row) < 2 for row in rows):
+            continue
+        return rows
+    return None
+
+
+def deterministic_extract(text: str, limit: int = 500):
+    """Read a clean table without the model.
+
+    Returns (Extraction | None, rows_trimmed). A table longer than `limit`
+    data rows is kept truncated and reported honestly, never guessed at.
+    """
+    rows = _table_rows(text)
+    if rows is None:
+        return None, 0
+    width = len(rows[0])
+    first = rows[0]
+    body = rows
+    header = None
+    if all(not _numericish(c) for c in first if c) and any(c.isalpha() for c in first):
+        header, body = first, rows[1:]
+    if len(body) < 2:
+        return None, 0
+    columns: list[Column] = []
+    names: list[str] = []
+    seen: set[str] = set()
+    for i in range(width):
+        name = snake(first[i]) if header is not None else f"column_{i + 1}"
+        base, k = name, 2
+        while name in seen:
+            name, k = f"{base}_{k}", k + 1
+        seen.add(name)
+        names.append(name)
+        cells = [row[i] or None for row in body]
+        nonempty = [c for c in cells if c]
+        values, _unit, _conv, _issues = resolve(cells)
+        readable = sum(v is not None for v in values)
+        if nonempty and readable and readable * 2 >= len(nonempty):
+            columns.append(Column(name=name, kind="quantity"))
+        else:
+            distinct = len({c for c in nonempty})
+            kind = "category" if 0 < distinct <= 16 else "text"
+            columns.append(Column(name=name, kind=kind))
+    if not any(c.kind == "quantity" for c in columns):
+        return None, 0
+    kept = body[:limit]
+    trimmed = len(body) - len(kept)
+    extraction = Extraction(columns=columns, rows=[dict(zip(names, row)) for row in kept])
+    return extraction, trimmed
+
+
+ROW_LIMIT = 500
+
+
 def make_preview(client, body):
-    preview = build_preview(body.text, extract(client, body.text))
+    extraction, trimmed = deterministic_extract(body.text, ROW_LIMIT)
+    if extraction is None:
+        extraction = extract(client, body.text)
+    preview = build_preview(body.text, extraction)
+    if trimmed:
+        preview["issues"] = [
+            {
+                "reason": (
+                    f"only the first {ROW_LIMIT} rows were tabulated; "
+                    f"{trimmed} more rows are in your text"
+                )
+            }
+        ]
+        if preview["status"] == "ok":
+            preview["status"] = "needs_review"
     return {"preview_id": uuid4().hex, "text": body.text,
             "session_id": body.session_id, **preview}
 

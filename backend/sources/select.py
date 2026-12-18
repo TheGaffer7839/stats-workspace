@@ -1,0 +1,279 @@
+"""Pick a catalogue entry for a free-text question.
+
+Deterministic first: the four domains have narrow, checkable patterns, so a
+matched question never needs a model. Only when no pattern matches does the
+question go to the LLM as a structured choice over the entry list, and the
+model's answer is validated by the same code that runs the fetch. A question
+that fits no entry gets an honest fallback: Monid free search (data to look
+up) or the user's own text entry (data they already have). The proposal only
+pre-fills a parameter form; the user confirms or edits everything before a
+fetch happens.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+
+from contract import Model
+from llm.client import ProviderError, structured
+
+import sources
+from sources import list_entries
+
+CODE = re.compile(r"\b([A-Z]{3})\b")
+YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
+CURRENCY_NAMES = {
+    "euro": "EUR", "dollar": "USD", "yen": "JPY", "pound": "GBP",
+    "rupee": "INR", "franc": "CHF",
+}
+FX_WORDS = re.compile(
+    r"\b(exchange rate|currency|currencies|forex|\bfx\b|convert(ed|ion)?|"
+    r"stronger|weaker|(?:per|a) (?:dollar|euro|yen|pound|rupee)|worth (?:in|against))\b",
+    re.IGNORECASE,
+)
+WEATHER_WORDS = re.compile(
+    r"\b(weather|temperature|rain(?:ed|y)?|snow(?:y|ed)?|hot|cold|warm|humid|"
+    r"precipitation|degree|degrees|frozen|freeze|heat ?wave)\b", re.IGNORECASE
+)
+PAGEVIEW_WORDS = re.compile(r"\b(page ?views?|views|wikipedia|wiki)\b", re.IGNORECASE)
+FOOTBALL_WORDS = re.compile(
+    r"\b(preier league|\bepl\b|\bpl\b|soccer|football|pass share|possession)\b", re.IGNORECASE
+)
+SEASON = re.compile(r"\b2015/?16\b|\b15/?16\b|\b2015\b")
+PLACE = re.compile(r"\b(?:in|at|for)\s+[\"'“]?([A-Z][A-Za-z .'\-]{1,45})")
+
+# Words that end a captured place or title run.
+_STOP = {
+    "the", "a", "an", "on", "at", "in", "of", "to", "for", "and", "or", "its",
+    "his", "her", "their", "that", "this", "these", "those", "with", "by",
+    "from", "how", "many", "much", "what", "which", "does", "do", "did", "is",
+    "are", "was", "were", "has", "have", "had", "each", "per", "over", "under",
+    "during", "last", "next", "since", "before", "after", "around", "about",
+    "vs", "versus", "against", "compared", "compare", "than", "then", "when",
+    "where", "while", "not", "but", "if", "so", "very", "really", "pageviews",
+    "pageview", "wikipedia", "wiki", "views", "article", "month", "months", "year",
+    "years", "day", "days", "summer", "summers", "winter", "winters",
+    "spring", "autumn", "fall", "tonight", "today", "tomorrow",
+    "morning", "evening", "night", "please", "give", "show", "tell",
+    "need", "want", "data", "me", "i", "you",
+}
+
+
+class SourceProposal(Model):
+    entry_id: str | None
+    params: dict = {}
+    why: str = ""
+    fallback: str = "none"  # none | monid | text
+    matched: str = "rules"  # rules | model | none
+
+
+def _dates(question: str, default_days: int = 365) -> tuple[date, date]:
+    """The range the question names, unclamped. Clamping is per-domain."""
+    today = date.today()
+    years = sorted({int(y) for y in YEAR.findall(question) if int(y) <= today.year})
+    if len(years) == 1:
+        start, end = date(years[0], 1, 1), min(date(years[0], 12, 31), today)
+    elif len(years) >= 2:
+        start, end = date(years[0], 1, 1), min(date(years[-1], 12, 31), today)
+    else:
+        start, end = today - timedelta(days=default_days), today
+    return start, end
+
+
+def _clamp(start: date, end: date, max_days: int) -> tuple[date, date, bool]:
+    if (end - start).days > max_days:
+        return end - timedelta(days=max_days), end, True
+    return start, end, False
+
+
+def _clean(name: str) -> str:
+    name = name.strip().strip("\"'“”")
+    # Cut a captured run at the first stop word.
+    words = name.split()
+    kept = []
+    for word in words:
+        bare = word.strip(".,!?;:")
+        if bare.lower() in _STOP:
+            break
+        kept.append(bare)
+    name = " ".join(kept).strip(" .,!?;:")
+    return "" if len(name) < 2 else name
+
+
+def _currency_hits(q: str, low: str) -> list[str]:
+    """Codes and common currency names, ordered by where they first appear."""
+    hits: list[tuple[int, str]] = []
+    for m in CODE.finditer(q):
+        hits.append((m.start(), m.group(1)))
+    for name, code in CURRENCY_NAMES.items():
+        for m in re.finditer(rf"\b{name}s?\b", low):
+            hits.append((m.start(), code))
+    by_code: dict[str, int] = {}
+    for pos, code in hits:
+        by_code.setdefault(code, pos)
+    return [code for code, pos in sorted(by_code.items(), key=lambda kv: kv[1])]
+
+
+def _title(q: str, max_words: int = 6) -> str:
+    """Best guess at a Wikipedia page title inside the question."""
+    m = re.search(r"[\"“]([^\"”]{2,60})[\"”]", q) or re.search(r"'([^']{2,60})'", q)
+    if m:
+        return _clean(m.group(1))
+    words = q.split()
+    best = ""
+    i = 0
+    while i < len(words):
+        w = words[i].strip(".,!?;:")
+        if w and w[0].isupper() and w.isalpha() and w.lower() not in _STOP:
+            run = [w]
+            j = i + 1
+            while j < len(words) and len(run) < max_words:
+                nxt = words[j].strip(".,!?;:")
+                if nxt.lower() in _STOP:
+                    break
+                run.append(nxt)
+                j += 1
+            candidate = _clean(" ".join(run))
+            if len(candidate) > len(best):
+                best = candidate
+            i = max(j, i + 1)
+        else:
+            i += 1
+    return best
+
+
+def fast_path(question: str) -> SourceProposal | None:
+    q = question.strip()
+    low = " " + q.lower() + " "
+
+    codes = _currency_hits(q, low)
+    if FX_WORDS.search(q) or len(codes) >= 2:
+        if codes:
+            base, quote = (codes[0], codes[1]) if len(codes) >= 2 else (codes[0], "USD")
+            if base == quote:
+                base = "EUR"
+            start, end, clamped = _clamp(*_dates(q), 1460)
+            note = " (first named currency is the base)" if len(codes) == 1 else ""
+            note += "; this endpoint serves at most ~4 years, so the range was capped" if clamped else ""
+            return SourceProposal(
+                entry_id="fx-frankfurter",
+                params={"base": base, "quote": quote, "start": start, "end": end},
+                why=f"Currency-rate question; using {base}/{quote}, {start} to {end}{note}.",
+            )
+        # FX words but no currency named: default pair, and say so.
+        start, end, _ = _clamp(*_dates(q), 1460)
+        return SourceProposal(
+            entry_id="fx-frankfurter",
+            params={"base": "EUR", "quote": "USD", "start": start, "end": end},
+            why=f"Currency question with no named pair; defaulting to EUR/USD, {start} to {end}.",
+        )
+
+    if WEATHER_WORDS.search(q):
+        place_m = PLACE.search(q)
+        name = _clean(place_m.group(1)) if place_m else ""
+        if not name:
+            name = _title(q, max_words=3)  # e.g. "How warm was Munich in 2024?"
+        if name:
+            start, end, clamped = _clamp(*_dates(q), 364)
+            note = "; the archive allows one year, so this uses the most recent year" if clamped else ""
+            return SourceProposal(
+                entry_id="weather-open-meteo",
+                params={"place": name, "start": start, "end": end},
+                why=f"Weather question about {name}, {start} to {end}{note}.",
+            )
+        # Weather words but no place: ask for one rather than guess a city.
+        start, end, _ = _clamp(*_dates(q), 364)
+        return SourceProposal(
+            entry_id="weather-open-meteo",
+            params={"start": start, "end": end},
+            why=f"Weather question without a named place; pick a city or coordinates, {start} to {end}.",
+        )
+
+    if PAGEVIEW_WORDS.search(q):
+        name = _title(q)
+        if len(name) >= 2:
+            start, end, clamped = _clamp(*_dates(q), 1825)
+            note = "; the endpoint serves at most 60 months, so this uses the most recent 60" if clamped else ""
+            return SourceProposal(
+                entry_id="wikipedia-pageviews",
+                params={"article": name,
+                        "start": start.strftime("%Y-%m"), "end": end.strftime("%Y-%m")},
+                why=f"Pageviews question about '{name}', {start:%Y-%m} to {end:%Y-%m}{note}.",
+            )
+        # Pageview words but no title: let the user fill it in.
+        start, end, _ = _clamp(*_dates(q), 1825)
+        return SourceProposal(
+            entry_id="wikipedia-pageviews",
+            params={"start": start.strftime("%Y-%m"), "end": end.strftime("%Y-%m")},
+            why=f"Pageviews question with no recognizable article title; name the page, {start:%Y-%m} to {end:%Y-%m}.",
+        )
+
+    if FOOTBALL_WORDS.search(q):
+        note = "" if SEASON.search(q) else " (only the 2015/16 season is pinned in this catalogue)"
+        return SourceProposal(
+            entry_id="football-pl-2015-16", params={},
+            why="Premier League possession/win question; using the pinned 2015/16 snapshot" + note + ".",
+        )
+    return None
+
+
+SELECT_INSTRUCTION = (
+    "Pick the one catalogue entry that could answer this question with a single fetch, "
+    "or none if no entry can. Copy the chosen entry_id exactly. params must fill only the "
+    "entry's parameters, using their types; default dates to the last 12 months; never "
+    "invent a place, currency, or page title the question does not name. "
+    "If no entry fits: entry_id null, and set fallback to 'monid' when the question needs "
+    "data not listed (web facts, current prices, news) or 'text' when it sounds like the "
+    "user already has numbers they could paste. why: at most 25 words. Never invent data."
+)
+
+
+class _Model(Model):
+    entry_id: str | None
+    params: dict = {}
+    why: str = ""
+    fallback: str = "none"
+
+
+def _fallback(question: str, hint: str = "none") -> str:
+    if hint in ("monid", "text"):
+        return hint
+    if re.search(r"\b(price|cost|buy|cheap|subscribe|plan|news|latest|record|award)\b", question, re.IGNORECASE):
+        return "monid"
+    if re.search(r"\b(my|our|these|this is|here is|i took|recorded|measured)\b", question, re.IGNORECASE):
+        return "text"
+    return "monid"
+
+
+def suggest(client, question: str) -> SourceProposal:
+    hit = fast_path(question)
+    if hit is not None:
+        return hit
+    if client is None:
+        return SourceProposal(entry_id=None, fallback=_fallback(question),
+                              why="No catalogue entry matches this question.", matched="none")
+    payload = {"question": question, "entries": list_entries()}
+    try:
+        raw = structured(client, _Model, SELECT_INSTRUCTION, payload, 400)
+    except ProviderError:
+        return SourceProposal(entry_id=None, fallback=_fallback(question),
+                              why="Source selection needs the model, which is unavailable right now.",
+                              matched="none")
+    entry = sources.entries.get(raw.entry_id or "")
+    if entry is None:
+        return SourceProposal(
+            entry_id=None, fallback=_fallback(question, raw.fallback),
+            why=(raw.why or "No catalogue entry matches this question.")[:300], matched="model")
+    if entry.params is not None:
+        try:
+            validated = entry.params.model_validate(raw.params or {})
+        except Exception:
+            validated = None
+        params = validated.model_dump(mode="json") if validated is not None else {}
+    else:
+        params = {}
+    return SourceProposal(
+        entry_id=entry.id, params=params,
+        why=(raw.why or f"Chose {entry.name}.")[:300],
+        fallback="none", matched="model",
+    )
