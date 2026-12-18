@@ -1,0 +1,348 @@
+"""FLOW steps 4-6: retrieve pages, read ANY content (sentences, lists, tables), verify every value.
+
+The model decides WHERE to look and reads what was fetched. It never supplies a value from
+memory: every value must be quoted from a fetched page, and Python checks the quote is on
+that page and the value is inside the quote before anything is answered.
+"""
+from __future__ import annotations
+
+import html as htmllib
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor, wait
+from urllib.request import Request, urlopen
+from urllib.parse import quote as urlquote
+
+from pydantic import Field
+
+from contract import Model
+from llm.client import ProviderError, structured
+
+from .interpret import Interpretation
+from .source import _patient
+
+WIKI = "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&"
+
+
+class Where(Model):
+    wikipedia: list[str] = Field(default_factory=list, max_length=4)
+    urls: list[str] = Field(default_factory=list, max_length=3)
+    searches: list[str] = Field(default_factory=list, max_length=3)
+
+
+WHERE = ("You are a research librarian. Name WHERE the facts that answer this question are published, "
+         "not the answer itself. wikipedia: up to 4 exact English Wikipedia article titles most likely to "
+         "contain the needed values in their text, lists or tables (the topic's own article, a 'List of ...' "
+         "article, a history or timeline article). urls: up to 3 exact public URLs of official or authoritative "
+         "pages (publisher, statistics office, company newsroom/pricing page) only if you know them precisely. "
+         "searches: up to 3 web searches an expert would type to find a page stating these values. "
+         "Cover the asked time window.")
+
+
+class Row(Model):
+    item: str = ""
+    date: str = ""
+    value: str
+    unit: str = ""
+    quote: str
+    page: int
+
+
+class Read(Model):
+    rows: list[Row] = Field(default_factory=list, max_length=40)
+
+
+READ = ("Read the numbered passages and extract every value that answers the question (for every thing the question names, and every date in its time window), as rows: item (what "
+        "the value is about), date (when it applied, as written or empty), value (exactly as written in the "
+        "passage, e.g. '$10.99', '30.9', '1.2 million'), unit, quote (an exact, contiguous, copy of the words "
+        "in the passage that state the value — copy character for character), page (the passage's page "
+        "number). Only values literally present in the passages; never add, convert or estimate a value; never "
+        "use outside knowledge. For a time window, also include the latest value set BEFORE the window if it still applied during it (and its date), so the answer can say it was unchanged. If the passages hold nothing relevant return no rows.")
+
+
+class Say(Model):
+    line: str
+
+
+SAY = ("Write the plain one- or two-sentence answer to the question using ONLY the verified rows given; ignore rows that do not answer it. "
+       "If the question compares several things, give each one's figure. "
+       "Lead with the figure(s). Copy each number exactly as it appears in the rows; write no other number "
+       "except years and numbers from the question. If the rows show a change over time, say from what to "
+       "what and when. No hedging, no markdown.")
+
+
+# ---------------------------------------------------------------- retrieve
+
+def _strip(text: str) -> str:
+    text = re.sub(r"<(script|style|noscript)\b.*?</\1>", " ", text, flags=re.S | re.I)
+    text = re.sub(r"<br\s*/?>|</(p|div|li|tr|h\d|table)>", "\n", text, flags=re.I)
+    text = re.sub(r"</t[dh]>", " | ", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = htmllib.unescape(text)
+    text = re.sub(r"\[\s*(\d+|[a-z]|citation needed|note \d+)\s*\]", "", text, flags=re.I)
+    return re.sub(r"[ \t\r\f\v]+", " ", text)
+
+
+def _wiki_page(http, title: str) -> dict | None:
+    status, body = _patient(http, WIKI + "action=query&prop=extracts&explaintext=1&redirects=1&titles="
+                            + urlquote(title))
+    pages = (body or {}).get("query", {}).get("pages", []) if status == 200 else []
+    page = pages[0] if pages else {}
+    text = page.get("extract") or ""
+    if len(text) < 200:
+        return None
+    name = page.get("title") or title
+    doc = {"url": "https://en.wikipedia.org/wiki/" + urlquote(name.replace(" ", "_")), "title": name,
+           "text": text[:150000]}
+    # Tables are not in the plain extract: add the rendered page's table text too.
+    status, parsed = _patient(http, WIKI + "action=parse&prop=text&disableeditsection=1&redirects=1&page="
+                              + urlquote(name))
+    if status == 200 and parsed and "parse" in parsed:
+        tables = re.findall(r"<table\b.*?</table>", parsed["parse"]["text"][:800000], flags=re.S | re.I)
+        if tables:
+            doc["text"] += "\n\n" + "\n".join(_strip(t) for t in tables[:12])[:80000]
+    return doc
+
+
+def _wiki_search(http, query: str) -> list[str]:
+    status, body = _patient(http, WIKI + "action=query&list=search&srlimit=2&srsearch=" + urlquote(query))
+    return [h["title"] for h in (body or {}).get("query", {}).get("search", [])] if status == 200 else []
+
+
+def _monid_pages(monid, urls: list[str]) -> list[dict]:
+    out = []
+    try:
+        fetched = monid.fetch(urls[:3], prose=True)
+    except Exception:  # a free fetch failing must not sink the others
+        return out
+    for d in fetched.get("documents", []):
+        text = _strip(d.get("text") or "")
+        if len(text) > 200:
+            out.append({"url": d.get("final_url") or d["url"], "title": str(d.get("title") or d["url"])[:200],
+                        "text": text[:150000]})
+    return out
+
+
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+
+
+def _direct(url: str) -> dict | None:
+    """Fetch a public page ourselves (no Monid quota). None on any failure."""
+    if not url.startswith(("http://", "https://")):
+        return None
+    try:
+        with urlopen(Request(url, headers={"User-Agent": UA, "Accept-Language": "en"}), timeout=10) as r:
+            if r.status != 200 or "html" not in (r.headers.get("Content-Type") or "html"):
+                return None
+            raw = r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "ignore")
+    except Exception:
+        return None
+    title = re.search(r"<title[^>]*>(.*?)</title>", raw, flags=re.S | re.I)
+    text = _strip(raw)
+    if len(text) < 300:
+        return None
+    return {"url": url, "title": htmllib.unescape(title.group(1).strip())[:200] if title else url, "text": text[:150000]}
+
+
+def _pages(monid, urls: list[str]) -> list[dict]:
+    """Direct fetch first; Monid's free fetch only for the pages that refused us."""
+    urls = [u for u in dict.fromkeys(urls) if u.startswith("http")][:5]
+    with ThreadPoolExecutor(5) as pool:
+        got = list(pool.map(_direct, urls))
+    docs = [d for d in got if d]
+    failed = [u for u, d in zip(urls, got) if not d]
+    if failed and monid is not None:
+        docs += _monid_pages(monid, failed[:3])
+    return docs
+
+
+def retrieve(client, question: str, item: Interpretation, http, monid=None, deadline: float = 30.0) -> tuple[list[dict], list[str]]:
+    payload = {"question": question, "reading": item.restatement, "measure": item.measure,
+               "things": [e.name for e in item.entities], "time": item.time.chosen or item.time.asked}
+    try:
+        where = structured(client, Where, WHERE, payload, 500)
+    except ProviderError:
+        where = Where(searches=[item.restatement])
+    tried = []
+    docs: list[dict] = []
+    titles = list(dict.fromkeys(t.strip() for t in where.wikipedia if t.strip()))[:4]
+    with ThreadPoolExecutor(3) as pool:
+        jobs = []
+        for t in titles:
+            jobs.append(pool.submit(_wiki_page, http, t))
+        if monid is None:
+            urls = [u for u in where.urls if u.startswith("http")][:3]
+            if urls:
+                jobs.append(pool.submit(_pages, None, urls))
+        if monid is not None:
+            urls = [u for u in where.urls if u.startswith("http")][:3]
+            if urls:
+                jobs.append(pool.submit(_pages, monid, urls))
+
+            def searched():
+                found = []
+                for q in where.searches[:2]:
+                    try:
+                        res = monid.search(q, purpose="research")
+                    except Exception:
+                        continue
+                    found += [s["url"] for s in res.get("sources", []) if s.get("url")]
+                found = [u for u in dict.fromkeys(found) if "wikipedia.org" not in u][:5]
+                return _pages(monid, found) if found else []
+            if where.searches:
+                jobs.append(pool.submit(searched))
+        done, _ = wait(jobs, timeout=deadline)
+        for j in done:
+            try:
+                got = j.result()
+            except Exception:
+                continue
+            if isinstance(got, dict):
+                docs.append(got)
+            elif got:
+                docs += got
+    if not docs:
+        # The named articles did not exist: one Wikipedia search on the reading instead.
+        for t in _wiki_search(http, item.restatement)[:2]:
+            d = _wiki_page(http, t)
+            if d:
+                docs.append(d)
+    tried = ([f"Wikipedia: {', '.join(titles)}"] if titles else []) + \
+            ([f"Pages: {', '.join(where.urls)}"] if where.urls else []) + \
+            ([f"Web search: {'; '.join(where.searches[:2])}"] if where.searches else [])
+    seen, unique = set(), []
+    for d in docs:
+        if d["url"] not in seen:
+            seen.add(d["url"])
+            unique.append(d)
+    return unique[:9], tried
+
+
+# ---------------------------------------------------------------- read
+
+WORD = re.compile(r"[a-z0-9]+")
+STOP = set("the a an of in on to for and or is are was were be by with what which who how many much does do "
+           "did than more most less least over past last years year this that it its as at from".split())
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in WORD.findall(text.lower()) if w not in STOP and len(w) > 1}
+
+
+CURRENCY = re.compile(r"[$€£¥₹]|\b(usd|eur|gbp|per month|a month|/month|percent|%)\b", re.I)
+
+
+def passages(docs: list[dict], question: str, item: Interpretation, limit_chars: int = 16000) -> list[dict]:
+    measure = _words(item.measure or "") | _words(" ".join(w for w in question.split() if len(w) > 3))
+    things = _words(" ".join(e.name for e in item.entities))
+    scored = []
+    for page, d in enumerate(docs):
+        # Sentence groups of ~350 characters, so many distinct facts fit in the budget.
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9$])|\n+", d["text"])
+        group = ""
+        for sentence in sentences + [""]:
+            if sentence and len(group) + len(sentence) < 350:
+                group = (group + " " + sentence).strip()
+                continue
+            if len(group) >= 25 and re.search(r"\d", group):
+                w = _words(group)
+                score = 3 * len(measure & w) + 2 * len(things & w) + (2 if CURRENCY.search(group) else 0) \
+                    + min(len(re.findall(r"\b(19|20)\d\d\b", group)), 3) * 0.5
+                if score > 0:
+                    scored.append((score, page, group))
+            group = sentence.strip()
+    scored.sort(key=lambda s: -s[0])
+    out, used = [], 0
+    for score, page, text in scored:
+        if used + len(text) > limit_chars:
+            continue
+        out.append({"page": page, "text": text})
+        used += len(text)
+    return out
+
+
+def _norm(text: str) -> str:
+    text = text.replace(" ", " ").replace("\xa0", " ").replace("–", "-").replace("—", "-")
+    text = text.replace("“", '"').replace("”", '"').replace("’", "'").replace("‘", "'")
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _digits(value: str) -> str:
+    return re.sub(r"[^\d.]", "", value).strip(".")
+
+
+def verify(rows: list[Row], docs: list[dict]) -> list[dict]:
+    """Keep a row only if its quote is on the page it names and its value is inside the quote."""
+    pages = [_norm(d["text"]) for d in docs]
+    kept, seen = [], set()
+    for r in rows:
+        if not 0 <= r.page < len(docs):
+            continue
+        q = _norm(r.quote)
+        digits = _digits(r.value)
+        if len(q) < 4 or not digits or q not in pages[r.page]:
+            continue
+        if digits not in re.sub(r"[^\d.]", "", q.replace(",", "")) and digits not in q:
+            continue
+        key = (r.item.lower(), r.date, digits)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append({"item": r.item, "date": r.date, "value": r.value, "unit": r.unit, "quote": r.quote.strip(),
+                     "url": docs[r.page]["url"], "title": docs[r.page]["title"]})
+    return kept
+
+
+def read(client, question: str, item: Interpretation, docs: list[dict]) -> list[dict]:
+    texts = passages(docs, question, item)
+    if not texts:
+        return []
+    payload = {"question": question, "reading": item.restatement, "time": item.time.chosen or "",
+               "passages": [{"page": p["page"], "text": p["text"]} for p in texts]}
+    try:
+        got = structured(client, Read, READ, payload, 1800)
+    except ProviderError:
+        return []
+    return verify(got.rows, docs)
+
+
+# ---------------------------------------------------------------- answer
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+
+
+def _fallback(rows: list[dict]) -> str:
+    dated = [r for r in rows if re.search(r"\d{4}", r["date"])]
+    if len(dated) >= 2:
+        dated.sort(key=lambda r: re.findall(r"\d{4}", r["date"])[0])
+        return "; ".join(f"{r['date']}: {r['value']}" for r in dated[:8]) + f" ({dated[0]['item']})."
+    return "; ".join(f"{r['item']}: {r['value']}" + (f" ({r['date']})" if r["date"] else "") for r in rows[:4]) + "."
+
+
+def answer(client, question: str, item: Interpretation, http, monid=None) -> dict | None:
+    docs, tried = retrieve(client, question, item, http, monid)
+    if not docs:
+        return None
+    rows = read(client, question, item, docs)
+    if not rows:
+        return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs]}
+    allowed = set().union(*(_numbers(r["value"] + " " + r["quote"] + " " + r["date"]) for r in rows)) | _numbers(question)
+    line = None
+    try:
+        said = structured(client, Say, SAY, {"question": question, "rows": [
+            {k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
+        if said and _numbers(said) <= allowed:
+            line = said
+    except ProviderError:
+        pass
+    line = line or _fallback(rows)
+    first = rows[0]
+    table_rows = [[r["item"], r["date"], r["value"], r["unit"], r["title"]] for r in rows[:12]]
+    return {"status": "answered", "line": line, "kind": "read",
+            "evidence": "“" + first["quote"][:300] + "”",
+            "quotes": [{"quote": r["quote"][:300], "url": r["url"], "title": r["title"]} for r in rows[:8]],
+            "source": {"name": first["title"], "url": first["url"]},
+            "offers": [], "caveats": [f"Read from {len({r['url'] for r in rows})} page(s); every number above is quoted from its page."],
+            "table": {"columns": ["item", "date", "value", "unit", "source"], "rows": table_rows},
+            "rows": rows, "tried": tried, "next": None}

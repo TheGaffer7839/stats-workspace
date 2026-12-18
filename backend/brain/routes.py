@@ -23,7 +23,7 @@ from evidence.discovery import csv_bytes
 from llm.client import ProviderError
 from sources import SourceFetchError, fetch_entry, get_entry, public, _today
 
-from . import quick, decision, research
+from . import quick, decision, research, reader
 from .interpret import Depth, Interpretation, blocking, interpret
 from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
 
@@ -406,6 +406,22 @@ def register(app, *, store, discovery, parse):
         if saved.get("estimate"):
             return saved["estimate"]
         answer = resolve(question,item,result,plan)
+        # Only a verified catalogue answer stands on its own; loose web tables/passages, proxies
+        # and misses all go through the reader (retrieve -> read anything -> verify).
+        weak = answer["status"]=="answered" and (str(answer.get("line","")).startswith("Closest available measure")
+                                                 or answer.get("kind") in ("passage","table") or not (answer.get("next") or {}).get("kind")=="catalogue")
+        if (answer["status"]=="missing" or weak) and not blocking(item):
+            # FLOW 4-6: retrieve pages, read any content, verify every value against its quote.
+            try:
+                found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
+            except (ProviderError, SourceFetchError, ValueError, LookupError):
+                found = None
+            if found and found["status"]=="answered":
+                return found
+            if answer["status"]=="answered" and not str(answer.get("line","")).startswith("Closest available measure"):
+                return answer
+            if found:
+                answer.setdefault("tried", []).extend(found.get("tried", []))
         # A complete match takes precedence over optional component ideas.
         partial = result.get("catalogue", {}).get("covers") == "partly"
         if plan and (answer["status"]=="missing" or partial) and not blocking(item):
