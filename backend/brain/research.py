@@ -123,7 +123,6 @@ def derived(plan, question, item, client, http, lookup):
                     choice.codes,
                     row.country,
                     key[1],
-                    item.measure,
                 )
                 if answer:
                     answers.append(
@@ -212,7 +211,7 @@ def retry_parts(question, client, plan):
     return plan
 
 
-def validate_measure(plan, question, parts, codes, name, year, measure):
+def validate_measure(plan, question, parts, codes, name, year):
     # Unit-based identity. Combine a base count and a compatible rate, never
     # describe the unscaled product of a percentage and its denominator.
     from .decision import Step

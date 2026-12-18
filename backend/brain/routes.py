@@ -395,11 +395,8 @@ def register(app, *, store, discovery, parse):
         if saved.get("estimate"):
             return saved["estimate"]
         answer = resolve(question,item,result,plan)
-        partial = result.get("catalogue",{}).get("covers") == "partly"
-        if plan and plan.parts and answer["status"]=="answered" and not partial:
-            partial = True
-            answer["line"]="Closest available measure — "+answer["line"]
-            answer["caveats"].append("The full calculation could not be verified. This is one component only.")
+        # A complete match takes precedence over optional component ideas.
+        partial = result.get("catalogue", {}).get("covers") == "partly"
         if plan and (answer["status"]=="missing" or partial) and not blocking(item):
             alternative = research.retry_parts(question,client(),plan)
             if alternative != plan:

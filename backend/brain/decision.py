@@ -70,7 +70,7 @@ class Decision(Model):
 
 PROMPT = """Decide what this question NEEDS before any search. No code or arithmetic results.
 compute: inputs are given, including hypothetical prices, percentage changes, savings, crossover or scenarios.
-For break-even use crossover instead of steps. Each option has fixed_fee and per_use as strings; a pure per-unit rate has fixed_fee "0". Unit is plural. For strictly cheaper set strict true. For comparing two unit prices only use prices: quantities in the same source unit,
+For break-even use crossover instead of steps. Each option has fixed_fee and per_use as strings; a pure per-unit rate has fixed_fee "0". Unit is plural. For strictly cheaper set strict true. Comparing package costs on a common unit MUST use prices, without steps or answer: quantities in the same source unit,
 prices for the whole packages, scale is source units per requested unit. Currency is a symbol only.
 Copy original numbers as strings, never simplify inputs. For both modes omit steps and answer.
 Otherwise plan ordered arithmetic steps. Set money true for monetary results and prefix monetary placeholders with currency symbols. Each operand is a numeric string copied from the question (no currency symbol,
@@ -84,7 +84,7 @@ uncertain, current, numerical observations, records, prices or comparisons need 
 clarify: only a broken premise, materially ambiguous typo or indispensable missing user number.
 State precisely what is missing, offer possible corrections. Otherwise assume the conventional meaning.
 external: no answer text. Give proxy as a standalone question for the nearest published measure, preserving
-scope. If the requested measure is derived from multiple published quantities, give parts as two or three
+scope. Leave parts and steps empty for direct observations, published indicators and comparisons. Only if the requested measure must be constructed from multiple published quantities, give parts as two or three
 independent lookup questions for matching periods and populations, one per input. Plan steps with p1, p2,
 p3 for fetched values, s1 etc for results; supply answer template as for compute and explain assumptions.
 Use the original period and entity in each part. If the user asks for a count from a share, multiply the base by the share and divide by 100. Never substitute a percentage for the count. Request raw counts or percentages, not scaled units.
