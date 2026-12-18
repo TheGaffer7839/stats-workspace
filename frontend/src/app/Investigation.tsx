@@ -438,7 +438,7 @@ export default function Investigation(){
         {(!showReport||pending||booting||choices)&&<div className={styles.intro}><div><h1>What do you want to compare?</h1><p>Ask a question, confirm the evidence, then explore what changes the answer.</p></div></div>}
         <div className={styles.composer+(showReport&&!pending&&!choices&&!booting?" "+styles.compactComposer:"")}>
           <form onSubmit={e=>{e.preventDefault();void run()}} className={styles.claimForm}>
-            <Search size={20}/><textarea aria-label="Claim" name="claim" autoComplete="off" placeholder="When does a Nintendo Switch Online annual membership become cheaper?" required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
+            <Search size={20}/><textarea aria-label="Claim" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} name="claim" autoComplete="off" placeholder="When does a Nintendo Switch Online annual membership become cheaper?" required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
               onChange={e=>{setClaim(e.target.value);setScopeNeeded(false);setPreview([]);setChoices(null);setSearch(null);setMessage("");setCopyStatus("")}}/>
             <button className={styles.primary} disabled={busy||claim.trim().length<3}>{busy?<LoaderCircle className={styles.spin} size={17}/>:<ArrowRight size={17}/>} Investigate</button>
           </form>

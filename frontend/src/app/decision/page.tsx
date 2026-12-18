@@ -140,7 +140,7 @@ export default function DecisionPage(){
    <aside className={styles.side}><span className={styles.kicker}>Decision workspace</span><h1>Buy it once.<br/>Or keep paying?</h1><p>Find a price or enter your own quote, then see exactly how much you would need to use it.</p>
     <form onSubmit={e=>{e.preventDefault();void search()}}>
      <label htmlFor="product">What are you considering?</label>
-     <textarea id="product" name="product" autoComplete="off" rows={3} maxLength={200} required value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);refresh()}}/>
+     <textarea id="product" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} name="product" autoComplete="off" rows={3} maxLength={200} required value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);refresh()}}/>
      <label htmlFor="market">Market</label><select id="market" name="market" value={market} disabled={busy} onChange={e=>{setMarket(e.target.value as Market);refresh()}}>{Object.entries(labels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
      {classifyQuestion(query)==="plans"&&<p className={styles.routeHint}>This looks like a subscription. We’ll compare billing periods instead of treating it as a purchase.</p>}
      <button className={styles.primary} disabled={busy||query.trim().length<3}>{busy?<LoaderCircle size={16}/>:<Search size={16}/>} {classifyQuestion(query)==="plans"?"Compare subscription plans":"Find live prices"}</button>

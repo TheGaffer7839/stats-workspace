@@ -150,7 +150,7 @@ export default function Start() {
      <p>Go beyond an answer. Move the cutoff, check the intervals, and see when your conclusion changes.</p>
      <form className={styles.search} onSubmit={submit}>
        <label htmlFor="start-question" className="sr-only">What do you want to compare?</label>
-       <textarea ref={questionRef} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={400} rows={2} disabled={busy!=="idle"} placeholder="What do you want to find out? Or try an example below." value={question} onChange={e=>{setQuestion(e.target.value);setProposal(null);setProposalErr("")}}/>
+       <textarea ref={questionRef} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={400} rows={2} disabled={busy!=="idle"} placeholder="What do you want to find out? Or try an example below." value={question} onChange={e=>{setQuestion(e.target.value);setProposal(null);setProposalErr("")}}/>
        <div className={styles.formBottom}>
         <span className={styles.askHint}>Compare evidence, costs or your own data.</span>
         <button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"||!!clarification}>{busy==="suggest"?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button>
