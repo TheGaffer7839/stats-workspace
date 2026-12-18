@@ -58,6 +58,10 @@ def exact(name: str, cell) -> bool:
     return _words(name) == _words(cell)
 
 
+# A position column ("Rank", "No.", "#") orders rows; it is not a measure to relate.
+RANK_NAME = re.compile(r"^\s*(rank(ing)?|no\.?|#|pos(ition)?)\s*(\d+)?\s*$", re.I)
+
+
 def label_columns(df: pd.DataFrame, numeric: list[str]) -> list[str]:
     """Columns that name the rows: text with letters in most cells (not dashes or codes)."""
     out = []
@@ -83,11 +87,11 @@ def _latest(rows: pd.DataFrame, tcol: str | None) -> pd.Series:
 
 
 def frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str | None,
-               answer_by: str = "value") -> dict | None:
+               answer_by: str = "value", group: str | None = None) -> dict | None:
     notes: list[str] = []
-    fact = _frame_fact(df, units, item, column, answer_by, notes)
+    fact = _frame_fact(df, units, item, column, answer_by, notes, group)
     if fact is not None and notes:
-        fact["scope"] = notes[0]
+        fact["scope"] = " ".join(notes)
     if fact is not None:
         period = period_of(df)
         if period:
@@ -155,10 +159,21 @@ def total_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str 
 
 
 def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str | None,
-                answer_by: str = "value", notes: list | None = None) -> dict | None:
+                answer_by: str = "value", notes: list | None = None, group: str | None = None) -> dict | None:
     """The quick value from a table already in hand. None when it cannot be read directly."""
     if answer_by == "count":
         return count_fact(df, item)
+    if answer_by in ("sum", "mean") and group and group in df.columns and column in df.columns \
+            and pd.api.types.is_numeric_dtype(df[column]) and df[group].nunique() > 1:
+        # Rows finer than the asked row: total (or average) per group, then read that table.
+        keep = [c for c in df.columns if c != group and c != column and not pd.api.types.is_numeric_dtype(df[c])
+                and df.groupby(group)[c].nunique().max() == 1]
+        rolled = df.groupby(group, as_index=False).agg({column: answer_by, **{c: "first" for c in keep}})
+        rolled = rolled[[group] + keep + [column]]
+        if notes is not None:
+            notes.append(f"{'Totals' if answer_by == 'sum' else 'Averages'} of {column.replace('_', ' ')} per {group}, "
+                         f"from {len(df)} rows.")
+        return _frame_fact(rolled, units, item, column, "value", notes)
     if answer_by in ("sum", "mean"):
         return total_fact(df, units, item, column, answer_by)
     numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in TIME]
@@ -211,7 +226,11 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         notes.append("Only rows where " + "; ".join(scoped) + ".")
 
     def name_of(row):
-        return " · ".join(str(row[c]) for c in labels[:2]) if labels else ""
+        # The row's name, plus one short context label (a league, a continent) when there is one.
+        if not labels:
+            return ""
+        parts = [str(row[labels[0]])] + [str(row[c]) for c in labels[1:2] if len(str(row[c])) <= 30]
+        return " · ".join(parts)
 
     def when(row):
         return f" ({row[tcol]})" if tcol and str(row.get(tcol, "")) not in ("", "nan") else ""
@@ -278,7 +297,8 @@ def offers(item: Interpretation, df: pd.DataFrame | None, column: str | None, fa
     out = []
     numeric = []
     if df is not None:
-        numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in TIME]
+        numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in TIME
+                   and not RANK_NAME.match(str(c))]
     if has_time or (df is not None and time_column(df)):
         out.append({"kind": "trend", "label": "Trend over time",
                     "question": f"How has {measure}{' for ' + subject if subject else ''} changed over time?"})

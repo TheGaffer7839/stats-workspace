@@ -132,9 +132,14 @@ def _cell(text: str):
     return m
 
 
+FOOTNOTE = re.compile(r"(?<=\d)[*†‡§¶]+")
+
+
 def tidy_numbers(rows: list[list[str]]) -> list[list[str]]:
     """Web cells like '12.5%', '1,234' or '$1.07B' become plain numbers so the analysis can use
     them; the unit and scale move into the header. Columns that are not mostly numeric stay as written."""
+    # Footnote marks right after a number ("2,888*", "1.2†") are not part of it.
+    rows = [rows[0]] + [[FOOTNOTE.sub("", c) for c in r] for r in rows[1:]]
     header, body = rows[0], rows[1:]
     out = [list(header)] + [list(r) for r in body]
     for j in range(len(header)):
@@ -157,6 +162,12 @@ def tidy_numbers(rows: list[list[str]]) -> list[list[str]]:
         currency = {m.group("cur") for m in matched} - {None}
         for r in out[1:]:
             m = _cell(r[j])
+            if not m:
+                # The same number with a second figure in brackets ("6,650(7,088)"): keep the first.
+                alt = UNIT_CELL.match(r[j])
+                if alt and not alt.group("unit").strip() and "(" in r[j]:
+                    r[j] = alt.group("num").replace(",", "").replace("−", "-")
+                continue
             if m:
                 value = float(m.group("num").replace(",", "").replace("−", "-"))
                 value *= SCALE.get((m.group("scale") or "").lower(), 1)
@@ -344,7 +355,8 @@ def register(app, *, store, discovery, parse):
                 return None, None, None
             item = item.model_copy(update={"measure":str(df.indicator.iloc[0])})
         column = pick.get("measure_column") or entry.primary.get("numeric")
-        fact = quick.frame_fact(df, fetched.units, item, column, pick.get("answer_by", "value"))
+        fact = quick.frame_fact(df, fetched.units, item, column, pick.get("answer_by", "value"),
+                                pick.get("group_column"))
         if fact is None:
             alt = measure_column(df, item)
             fact = quick.frame_fact(df, fetched.units, item, alt) if alt and alt != column else None
@@ -441,9 +453,26 @@ def register(app, *, store, discovery, parse):
             try:
                 fact, offers, src = catalogue_fact(question, item, pick)
                 notes += [n for n in pick.get("notes", []) if n not in notes]
+                problem = None if fact else "no value matched the question"
             except (SourceFetchError, ValueError, LookupError) as exc:
                 fact, offers, src = None, None, None
+                problem = str(exc)
                 notes.append(f"Tried {pick['name']} first; it returned nothing usable ({exc})")
+            if not fact:
+                # One more pick, told what failed: another entry may hold the same answer.
+                try:
+                    second = choose_catalogue(client(), item, result["need"], tried={pick["entry_id"]: problem})
+                except ProviderError:
+                    second = None
+                if second:
+                    try:
+                        fact, offers, src = catalogue_fact(question, item, second)
+                        if fact:
+                            pick = second
+                            notes = [n for n in notes if not n.startswith("Covers only part")]
+                            notes += [n for n in second.get("notes", []) if n not in notes]
+                    except (SourceFetchError, ValueError, LookupError) as exc:
+                        notes.append(f"Then tried {second['name']}; it returned nothing usable ({exc})")
             if fact:
                 if plan and pick.get("covers")=="partly":
                     fact["line"]="Closest available measure — "+fact["line"]
@@ -456,6 +485,8 @@ def register(app, *, store, discovery, parse):
                                   "rows": table.where(table.notna(), None).values.tolist()},
                         "next": {"kind": "catalogue", "entry_id": pick["entry_id"], "params": pick["params"],
                                  "numeric": fact["column"], "why": pick["why"]}}
+            # The catalogue did not answer: its coverage remarks no longer apply.
+            notes = [n for n in notes if not n.startswith("Covers only part")]
             web = web_candidates(item, result["need"], discovery=research.Search(discovery,item) if plan else discovery, http=app.state.http)
             result = {**result, "web": web}
         web = result.get("web") or {}

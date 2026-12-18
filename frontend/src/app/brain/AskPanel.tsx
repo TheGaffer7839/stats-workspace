@@ -96,7 +96,8 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
 }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
-  return <section className={styles.reading} aria-label="How the question was read" data-testid="reading">
+  return <section className={styles.reading} aria-label="How the question was read" data-testid="reading"
+    data-blocking={reading.blocking ? "yes" : "no"}>
     {reading.issues.some(i => i.stop && (i.kind === "typo" || i.kind === "ambiguous" || i.kind === "premise")) ? <>
       <div className={styles.eyebrow}><Sparkles size={13}/> Before I look anything up</div>
       <p className={styles.restatement}>“{reading.question}”: which did you mean?</p>

@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from datetime import date, timedelta
 from typing import Literal
 from urllib.parse import quote
@@ -25,7 +26,7 @@ from evidence.tables import parse_tables
 from llm.client import ProviderError, structured
 from sources import SourceFetchError, get_entry, list_entries
 
-from .interpret import DIRECTION_WORDS, Interpretation, blocking
+from .interpret import DIRECTION_WORDS, _singular, _words, row_head, Interpretation, blocking
 
 STOP = {"the", "and", "of", "in", "for", "per", "by", "a", "an", "to", "on", "at", "with", "or", "vs",
         "number", "total", "value", "name", "year", "date", "count", "amount", "average", "rate"}
@@ -57,6 +58,7 @@ def need(item: Interpretation, playbooks: dict | None = None) -> dict:
         "unit": item.unit,
         "entities": [e.name for e in item.entities if e.status != "nonexistent" and e.named],
         "window": item.time.chosen,
+        "asked_time": item.time.asked,
         "window_default": item.time.default_used,
         "start": item.time.start.isoformat() if item.time.start else None,
         "end": item.time.end.isoformat() if item.time.end else None,
@@ -113,7 +115,9 @@ CHOOSE = (
     "column holds the measure (then entry_id null). answer_by: 'count' when the answer is how many "
     "matching rows there are, 'sum' or 'mean' when it is a total or an average over the rows in the "
     "window (e.g. a month of daily values), else 'value'. group_column: a label column whose groups the "
-    "question compares (only when it compares groups), else null. measure_column: the column holding the "
+    "question compares (only when it compares groups), else null. When the entry's rows are finer than "
+    "the asked row (one row per member while the question asks about the groups they belong to), use "
+    "answer_by 'sum' with that group column: the totals per group are then ranked. measure_column: the column holding the "
     "asked measure (its name only). params: values for the entry's params that fetch exactly the need; "
     "omit params you would leave at their default; dates as YYYY-MM-DD; a season is its start year, 0 "
     "for the season in progress today. why: one plain sentence naming the columns and coverage that fit."
@@ -168,8 +172,12 @@ def _clean_params(entry, params: dict, today: date, item: Interpretation | None 
     return clean, notes
 
 
-def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: date | None = None) -> dict | None:
+def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: date | None = None,
+                     tried: dict | None = None) -> dict | None:
+    """Pick the catalogue entry (and params) that answers the need. `tried` maps entries that
+    already failed to why, so a second pick can learn from the first."""
     today = today or date.today()
+    tried = tried or {}
     payload = {
         "reading": {"restatement": item.restatement, "measure": item.measure, "unit": item.unit,
                     "entities": [e.name for e in item.entities if e.named],
@@ -178,10 +186,12 @@ def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: da
                     "comparison": item.comparison, "direction": item.direction},
         "need": {k: data_need[k] for k in ("rows", "columns", "window", "shape")},
         "today": today.isoformat(),
-        "catalogue": cards(),
+        "catalogue": [c for c in cards() if c["id"] not in tried],
     }
+    if tried:
+        payload["already_tried"] = [{"entry_id": k, "result": v[:300]} for k, v in tried.items()]
     choice = structured(client, CatalogueChoice, CHOOSE, payload, 500)
-    if not choice.entry_id or choice.covers == "no":
+    if not choice.entry_id or choice.covers == "no" or choice.entry_id in tried:
         return None
     entry = get_entry(choice.entry_id)
     if entry is None:
@@ -227,10 +237,15 @@ def score_table(rows: list[list[str]], data_need: dict, text: str = "") -> tuple
     # (who leads where) is a weaker fit than one that holds the measure.
     measure_terms = _terms(" ".join([data_need["measure"] or ""] + data_need["columns"])) - _terms(data_need.get("row", ""))
     if measure_terms and not (measure_terms & have):
-        if data_need.get("comparison") in ("rank", "versus"):
+        # Short capitalised headers ("GF", "PTS") may abbreviate the measure: let a ranking table
+        # through at half weight and let the pointer read it; otherwise it cannot rank or compare.
+        abbreviated = any(re.fullmatch(r"[A-Z][A-Za-z%]{0,3}", h.strip()) and
+                          _numeric_share([r[j] for r in rows[1:30] if j < len(r)]) >= 0.6
+                          for j, h in enumerate(rows[0]))
+        if data_need.get("comparison") == "versus" or (data_need.get("comparison") == "rank" and not abbreviated):
             return 0.0, ["no column for the measure, so it cannot rank or compare"]
         score *= 0.5
-        reasons.append("no column for the measure")
+        reasons.append("no column for the measure" + (" (abbreviated headers)" if abbreviated else ""))
     entities = [e for e in data_need["entities"] if e]
     if entities:
         found = [e for e in entities if _entity_in(e, body + " " + text.lower())]
@@ -245,6 +260,20 @@ def score_table(rows: list[list[str]], data_need: dict, text: str = "") -> tuple
     if years and any(y in body or y in header for y in years):
         score += 1.5
         reasons.append("covers " + "/".join(sorted(set(years))))
+    # Rows must be one per asked thing: a column named for the asked row kind that repeats
+    # (players listed with their club, clubs asked) means the rows are finer than asked.
+    head = row_head(data_need.get("row", ""))
+    if head:
+        for j, name in enumerate(rows[0]):
+            if head in {_singular(w) for w in _words(name)}:
+                cells = [r[j].strip().lower() for r in rows[1:] if j < len(r) and r[j].strip()]
+                if len(cells) > 2 and len(set(cells)) < 0.8 * len(cells):
+                    return 0.0, [f"rows are not one per {head}"]
+                break
+    # A year the question itself names must show up somewhere in the table or its page title.
+    asked = re.findall(r"\b(1[89]\d\d|20\d\d)\b", data_need.get("asked_time") or "")
+    if asked and not any(y in body or y in header or y in text for y in asked):
+        return 0.0, ["does not mention the asked year " + "/".join(sorted(set(asked)))]
     numeric = sum(1 for c in range(len(rows[0])) if _numeric_share([r[c] for r in rows[1:30]]) >= 0.6)
     if numeric == 0 and data_need["depth"] == "analysis":
         return 0.0, ["no numeric column"]
@@ -284,12 +313,42 @@ def name_blank_headers(rows: list[list[str]]) -> list[list[str]]:
     return [header] + rows[1:]
 
 
+_WIKI_LOCK = Lock()
+_WIKI_LAST = [0.0]
+
+
+_WIKI_CACHE: dict[str, tuple[float, dict]] = {}
+_WIKI_TTL = 6 * 3600
+
+
 def _patient(http, url: str):
-    """One retry after a short pause when the site is busy (throttled or a server error)."""
-    status, body = http(url)
-    if status == 429 or status >= 500:
-        time.sleep(1.5)
-        status, body = http(url)
+    """Polite calls to a free site: answers are kept for a few hours, calls go one at a time,
+    spaced out, and when it says it is busy (throttled or a server error) wait and try again,
+    twice at most."""
+    hit = _WIKI_CACHE.get(url)
+    if hit and time.monotonic() - hit[0] < _WIKI_TTL:
+        return 200, hit[1]
+    status, body = _fetch_politely(http, url)
+    if status == 200 and body:
+        if len(_WIKI_CACHE) >= 300:
+            _WIKI_CACHE.pop(next(iter(_WIKI_CACHE)))
+        _WIKI_CACHE[url] = (time.monotonic(), body)
+    return status, body
+
+
+def _fetch_politely(http, url: str):
+    status, body = 0, None
+    for wait in (0.0, 2.0, 4.0):
+        if wait:
+            time.sleep(wait)
+        with _WIKI_LOCK:
+            gap = 0.4 - (time.monotonic() - _WIKI_LAST[0])
+            if gap > 0:
+                time.sleep(gap)
+            status, body = http(url)
+            _WIKI_LAST[0] = time.monotonic()
+        if status != 429 and status < 500:
+            break
     return status, body
 
 
@@ -354,11 +413,12 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
                             "text": str(d.get("text") or "")[:20000]})
         return out
 
-    row = (item.need.row or "").strip()
-    plural = row if row.endswith("s") else (row[:-1] + "ies" if row.endswith("y") else row + "s")
+    row = row_head(item.need.row)
+    plural = row[:-1] + "ies" if row.endswith("y") and row[-2:-1] not in "aeiou" else row + "s"
     # Reference sites keep ranked lists under "List of <things> by <measure>": search that form too.
     # The list is titled by the measure alone ("by temperature"), not by the direction asked.
-    measure = " ".join(w for w in (item.measure or "").split() if w.lower().strip(",.()") not in DIRECTION_WORDS)
+    measure = re.sub(r"\([^)]*\)?", " ", item.measure or "")
+    measure = " ".join(w for w in measure.split() if w.lower().strip(",.") not in DIRECTION_WORDS)
     listing = f"list of {plural} by {measure}" if row and measure else ""
     core = f"list of {plural} by {measure.split()[-1]}" if row and len(measure.split()) > 1 else ""
 
@@ -366,8 +426,10 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
         if http is None:
             return []
         docs, seen = [], set()
-        for q in dict.fromkeys(q for q in [plain, listing, core] if q):
-            docs.extend(wikipedia(http, q, seen=seen))
+        # The plain search reads two pages; a list search wants only its top hit.
+        for q, pages in [(plain, 2), (listing, 1), (core, 1)]:
+            if q:
+                docs.extend(wikipedia(http, q, pages=pages, seen=seen))
         return docs
 
     with ThreadPoolExecutor(2) as pool:

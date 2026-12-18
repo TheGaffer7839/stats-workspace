@@ -511,3 +511,80 @@ def test_two_named_things_ranked_become_a_comparison():
                                                      {"name": "Beta", "kind": "person", "status": "real"}]),
                    "is alpha bigger than beta?", today=TODAY)
     assert out.comparison == "versus"
+
+
+def test_bracketed_second_figures_keep_the_first_number():
+    out = tidy_numbers([["River", "Length (km)"], ["A", "6,650(7,088)"], ["B", "6,275"], ["C", "5,539"],
+                        ["D", "5,410"], ["E", "5,100"]])
+    assert [r[1] for r in out[1:]] == ["6650", "6275", "5539", "5410", "5100"]
+
+
+def test_wikipedia_answers_are_reused_and_busy_replies_retried(monkeypatch):
+    import brain.source as src
+    monkeypatch.setattr(src.time, "sleep", lambda s: None)
+    src._WIKI_CACHE.clear()
+    calls = []
+
+    def http(url):
+        calls.append(url)
+        return (429, None) if len(calls) == 1 else (200, {"ok": 1})
+    assert src._patient(http, "u1") == (200, {"ok": 1}) and len(calls) == 2
+    assert src._patient(http, "u1") == (200, {"ok": 1}) and len(calls) == 2
+
+
+def test_a_league_inside_the_row_phrase_stays_named_and_the_measure_is_no_chip():
+    out = validate(item(entities=[{"name": "Northern League", "kind": "organization", "status": "real"},
+                                  {"name": "Goal tally", "kind": "other", "status": "real"}],
+                        measure="goal tally", need={"row": "Northern League club", "columns": ["club", "goals"]}),
+                   "which northern league club had the best goal tally?", today=TODAY)
+    assert [e.name for e in out.entities] == ["Northern League"]
+
+
+def test_rank_columns_are_not_offered_as_a_measure_to_relate():
+    df = pd.DataFrame({"Rank": [1, 2, 3], "place": ["A", "B", "C"], "value": [3.0, 2.0, 1.0]})
+    fact = quick.frame_fact(df, {}, item(measure="value", comparison="rank", direction="highest"), "value")
+    assert not any("Rank" in o["question"] for o in quick.offers(item(measure="value"), df, "value", fact, has_time=False))
+
+
+def test_footnote_marks_after_numbers_are_dropped():
+    out = tidy_numbers([["River", "Length"], ["A", "3,180*(2,900)"], ["B", "2,888*"], ["C", "2,809"], ["D", "2,740"], ["E", "2,615†"]])
+    assert [r[1] for r in out[1:]] == ["3180", "2888", "2809", "2740", "2615"]
+
+
+def test_after_a_correction_rule_guards_note_instead_of_stopping():
+    out = validate(item(time={"asked": "this season", "chosen": "season in progress", "default_used": False,
+                              "start": None, "end": None}), "best home record this second", today=TODAY, corrected=True)
+    assert blocking(out) == [] and any(i.kind == "typo" for i in out.issues)
+
+
+def test_member_rows_roll_up_to_the_asked_groups():
+    df = pd.DataFrame({"player": ["P1", "P2", "P3", "P4"], "team": ["Club A", "Club A", "Club B", "Club B"],
+                       "league": ["L"] * 4, "goals": [25.0, 10.0, 24.0, 20.0]})
+    fact = quick.frame_fact(df, {}, item(measure="goals scored", comparison="rank", direction="highest"),
+                            "goals", "sum", "team")
+    assert fact["line"].startswith("Highest goals scored: Club B") and "44" in fact["line"]
+    assert "per team" in fact["scope"]
+
+
+def test_a_table_must_mention_a_year_the_question_names():
+    rows = [["Club", "Goals"], ["A", "71"], ["B", "68"]]
+    need = {"columns": ["club", "goals"], "measure": "goals", "row": "club", "entities": [], "comparison": "rank",
+            "depth": "quick fact", "window": "2015/16 season", "asked_time": "2015/16"}
+    assert score_table(rows, need, "All-time scorers")[0] == 0
+    assert score_table(rows, need, "2015–16 league season")[0] > 0
+
+
+def test_rows_finer_than_the_asked_row_do_not_fit():
+    rows = [["Player", "Club", "Goals"], ["P1", "Club A", "25"], ["P2", "Club B", "24"], ["P3", "Club A", "20"]]
+    need = {"columns": ["club", "goals"], "measure": "goals", "row": "club", "entities": [], "comparison": "rank",
+            "depth": "quick fact", "window": ""}
+    assert score_table(rows, need)[0] == 0
+    clubs = [["Club", "Goals"], ["Club A", "71"], ["Club B", "68"], ["Club C", "60"]]
+    assert score_table(clubs, need)[0] > 0
+
+
+def test_row_head_is_the_head_noun():
+    from brain.interpret import row_head
+    assert row_head("river (A, B)") == "river"
+    assert row_head("Northern League clubs, by goals") == "club"
+    assert row_head("country") == "country"

@@ -163,6 +163,13 @@ FILLER = {"any", "every", "all", "each", "which", "what", "some", "one", "the", 
           "unknown", "target", "given", "particular", "specific"}
 
 
+def row_head(row: str) -> str:
+    """The head noun of a row phrase, singular: 'club' in 'Premier League clubs, by goals'."""
+    words = _words(re.split(r"[,(:;]|\bper\b|\bby\b|\bwith\b|\bin\b|\bof\b|\branked\b|\bfor\b",
+                            (row or "").lower())[0])
+    return _singular(words[-1]) if words else ""
+
+
 def _singular(word: str) -> str:
     if word.endswith("ies") and len(word) > 4:
         return word[:-3] + "y"
@@ -171,7 +178,7 @@ def _singular(word: str) -> str:
     return word
 
 
-def no_silent_repair(data: dict, question: str) -> list[dict]:
+def no_silent_repair(data: dict, question: str, *, corrected: bool = False) -> list[dict]:
     """Two checks that the reading did not quietly change the question:
     - its time words must be the question's own: a time word that only looks like one the
       question wrote (a near-spelling) was swapped in, so ask;
@@ -188,7 +195,7 @@ def no_silent_repair(data: dict, question: str) -> list[dict]:
         if near and near[0][0] >= 0.6:
             swapped.append((near[0][1], word, near[0][0]))
     for wrote, read, ratio in swapped:
-        if ratio >= 0.75:   # a plain misspelling of the same word: answer, and say so
+        if ratio >= 0.75 or corrected:   # a plain misspelling, or the person already chose: say so
             issues.append({"kind": "typo", "source": "rule", "stop": False, "options": [],
                            "message": f"Read “{wrote}” as “{read}”."})
         else:               # a different word: guessing would change the question
@@ -196,7 +203,7 @@ def no_silent_repair(data: dict, question: str) -> list[dict]:
                            "message": f"You wrote “{wrote}”; I would be guessing that you meant “{read}”.",
                            "options": [data["time"]["asked"], "as of today"]})
     inferred = [e for e in data["entities"] if not e["named"]]
-    if inferred:
+    if inferred and not corrected:   # after the person's own correction, their choice stands
         for issue in issues:
             if issue["kind"] in ("typo", "ambiguous") and issue["options"]:
                 issue["stop"] = True
@@ -247,7 +254,7 @@ def spelling_flags(question: str, entities: list[Entity]) -> list[Issue]:
     return issues
 
 
-def validate(item: Interpretation, question: str, *, today: date | None = None,
+def validate(item: Interpretation, question: str, *, today: date | None = None, corrected: bool = False,
              playbooks: dict | None = None) -> Interpretation:
     """Validate and flag. Never changes what the question means."""
     today = today or date.today()
@@ -279,11 +286,17 @@ def validate(item: Interpretation, question: str, *, today: date | None = None,
     # The kind of row asked about ("country", "team") is the table's row, not a named thing.
     # So is the thing being sought ("the hottest country", "country (unknown)"): the row kind
     # plus only direction words or a bracketed placeholder.
-    row_kind = {_singular(w) for w in _words(data["need"]["row"])}
+    # The row kind is the row phrase's head noun ("club" in "league club"), so a named
+    # league or body inside the row phrase stays a named thing.
+    head = row_head(data["need"]["row"])
+    row_kind = {head} if head else set()
+    measure_words = {_singular(w) for w in _words(data["measure"] or "")}
 
     def sought(name: str) -> bool:
         words = {_singular(w) for w in _words(name)}
         rest = words - row_kind
+        if words and measure_words and words <= measure_words:
+            return True   # the measure itself, not a thing named
         return words <= row_kind or (bool(words & row_kind) and ("(" in name or rest <= DIRECTION_WORDS | FILLER))
     data["entities"] = [e for e in data["entities"] if not sought(e["name"])]
     for entity in data["entities"]:
@@ -294,7 +307,7 @@ def validate(item: Interpretation, question: str, *, today: date | None = None,
             and len({e["kind"] for e in data["entities"] if e["named"]}) == 1:
         data["comparison"] = "versus"
     data["issues"] = [i.model_dump() for i in issues]
-    issues = [Issue(**i) for i in no_silent_repair(data, question)]
+    issues = [Issue(**i) for i in no_silent_repair(data, question, corrected=corrected)]
     row = re.sub(r"^\s*(one\s+)?rows?\s+per\s+", "", data["need"]["row"], flags=re.I).strip()
     data["need"]["row"] = row or data["need"]["row"]
     data["issues"] = [i.model_dump() for i in issues[:6]]
@@ -337,4 +350,4 @@ def interpret(client, question: str, *, previous: dict | None = None, today: dat
     item = structured(client, Interpretation, INSTRUCTION + (
         " 'correction' is the person's own fix to an earlier reading: follow it." if correction else ""),
         payload, 900)
-    return validate(item, question, today=today)
+    return validate(item, question, today=today, corrected=bool(correction))
