@@ -53,7 +53,13 @@ export function PlanPricesView(){
 export function ScheduleView(){
   const {data,months}=useContext(PlanContext);
   const best=optimize(data.plans,months);
+  const blocks=data.plans.flatMap((p,i)=>Array.from({length:best.counts[i]},()=>p.months)).sort((a,b)=>b-a);
+  const timeline=blocks.map((length,index)=>{const start=blocks.slice(0,index).reduce((sum,n)=>sum+n,0);return {length,index,used:Math.max(0,Math.min(length,months-start))}});
   return <section className={styles.schedule}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Purchase schedule</span><h2>How to cover your usage</h2></div><CheckCircle2 size={20}/></div>
+    <div className={styles.accessTimeline} aria-label={months+" months used, "+(best.covered-months)+" months unused prepaid access"} role="img">
+      {timeline.map(block=><div key={block.index} className={styles.accessBlock} style={{flex:block.length}} title={block.length+"-month purchase · "+block.used+" months used"}><i style={{width:(100*block.used/block.length)+"%"}}/><span>{block.length}m</span></div>)}
+    </div>
+    <div className={styles.accessLegend}><span><i/> {months} mo used</span><span><i/> {best.covered-months} mo unused</span></div>
     {best.counts.map((n,i)=>n>0&&<div className={styles.scheduleRow} key={i}><span>{n} × {title(data.plans[i].months)} membership</span><strong>{money(n*data.plans[i].cents)}</strong></div>)}
     <div className={styles.scheduleRow}><strong>Total subscription payments</strong><strong>{money(best.cents)}</strong></div><p>Assumes continuous access, unchanged prices, same membership tier and repeat purchases. Excludes taxes, promotions and auto-renewal. {best.covered>months?`${best.covered-months} month(s) of prepaid access are unused.`:"No unused access."} Verify terms before purchase.</p>
   </section>

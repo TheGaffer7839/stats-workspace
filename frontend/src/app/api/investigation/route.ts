@@ -16,7 +16,7 @@ export async function POST(request:Request) {
   const model=process.env.OPENUI_MODEL||"google/gemini-3.6-flash-free";
   const kind=parsed.data.kind;
   const composition=kind==="ownership"
-    ? "Use Decision as root. Include Outcome, Assumptions, CostLines and Sources once. Include Limits if user asks about when or how much usage. Place outcome and assumptions side by side using Pair, then full-width chart and evidence. Example: root = Decision([Pair([Outcome(), Assumptions()]), CostLines(), Limits(), Sources()])"
+    ? "Use Decision as root. Include Outcome, Assumptions, CostLines and Sources once. Choose ScenarioMap for questions involving usage and time together; include Limits for exact break-even usage. Keep ScenarioMap full width. Place outcome and assumptions side by side using Pair, then a full-width chart and evidence. Example: root = Decision([Pair([Outcome(), Assumptions()]), CostLines(), ScenarioMap(), Limits(), Sources()])"
     : kind==="plans"
     ? 'Use PlanVerdict, Duration, CostCurve, PlanPrices, Schedule, PriceStress and PlanBudget. Include PriceStress for questions about when plans become cheaper or savings change. Include PlanBudget if question mentions affordability, usage or budget. Include PlanVerdict, Duration, PlanPrices and Schedule once. Use CostCurve when the question asks about when to switch or compare durations. For duration comparisons use Focus(CostCurve(), [PlanVerdict(), Duration()]); for simpler questions choose a Pair and a standalone chart.'
     : kind==="football"

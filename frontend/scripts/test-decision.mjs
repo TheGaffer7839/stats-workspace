@@ -33,3 +33,16 @@ assert.equal(validDecision(decisionFallback),true);
 assert.equal(validDecision("root = Decision([Sources(), Outcome(), CostLines(), Assumptions()])"),true);
 for(const p of ["root = Decision([Outcome(), Assumptions(), Sources()])","root = Decision([Outcome(), Assumptions(), CostLines(), Sources(), Outcome()])","root = Decision([Pair([Outcome()]), Assumptions(), CostLines(), Sources()])","root = Decision([Outcome(), Assumptions(), CostLines(), Sources(), Fake()])"])assert.equal(validDecision(p),false,p);
 console.log("4,356 ownership scenarios and OpenUI spec checks passed");
+const {scenarioGrid}=load("math.ts");
+for (const input of [data,{...data,uses:17,months:11},{...data,uses:120,months:36},{...data,outside:0,own:100}]){
+ const grid=scenarioGrid(input);
+ assert.ok(grid.months.includes(input.months));
+ assert.ok(grid.rows.some(row=>row.uses===input.uses));
+ assert.equal(new Set(grid.months).size,grid.months.length);
+ for(const row of grid.rows)for(const cell of row.cells){
+  assert.deepEqual({...cell,months:undefined},{...calculate({...input,uses:row.uses,months:cell.months}),months:undefined});
+ }
+}
+assert.equal(validDecision("root = Decision([Outcome(), Assumptions(), CostLines(), ScenarioMap(), Sources()])"),true);
+assert.equal(validDecision("root = Decision([Outcome(), Assumptions(), CostLines(), ScenarioMap(), ScenarioMap(), Sources()])"),false);
+console.log("Scenario map grid and OpenUI validation checks passed");

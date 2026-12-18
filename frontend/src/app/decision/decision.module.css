@@ -10,3 +10,13 @@
 .page :is(button,a,summary){touch-action:manipulation}
 .side h1,.panel h2,.reportHead h2{text-wrap:balance;overflow-wrap:anywhere}.main{scroll-margin-top:72px}
 @media(max-width:480px){.offers{grid-template-columns:1fr}.page button{min-height:40px}.top nav a:nth-child(2){display:none}.top nav a{white-space:nowrap}.side select,.side textarea,.side input{font-size:16px}}
+
+/* Scenario map: choose a pair of deterministic assumptions in one interaction. */
+.mapLegend{display:flex;gap:15px;flex-wrap:wrap;margin:15px 0 8px;font-size:11px;color:var(--muted)}.mapLegend span{display:flex;align-items:center;gap:5px}.mapLegend i{width:11px;height:11px;border-radius:3px;border:1px solid currentColor}
+.mapScroll{overflow-x:auto;padding:3px 2px 8px;scrollbar-color:#c6c8d0 transparent}
+.mapTable{border-spacing:4px;border-collapse:separate;width:100%;min-width:580px;table-layout:fixed;font-size:11px}
+.mapTable th{color:var(--muted);text-align:center;font-size:11px;font-weight:600;white-space:nowrap;padding:4px 0}.mapTable th:first-child{width:66px;text-align:left}.mapTable td{padding:0}
+.page .mapTable button{width:100%;min-height:54px;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;padding:5px 2px;border:1px solid transparent;border-radius:6px;text-align:center;line-height:1.2;white-space:nowrap;overflow:hidden;font-size:11px}
+.mapTable button small{font-size:10px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis}.page .mapTable button[aria-pressed=true]{outline:2px solid #242638;outline-offset:1px;border-color:#242638}.page .mapTable button:hover:not(:disabled){filter:brightness(.95)}
+.page .mapBuy,.mapBuy{background:#e3e8fa;color:#3a4a9c}.page .mapRepeat,.mapRepeat{background:#f9eadb;color:#895223}.page .mapTie,.mapTie{background:#eceef2;color:#596272}
+.mapSelection{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;background:#f6f7fa;border-radius:8px;padding:10px 12px;margin-top:8px;font-size:12px;color:var(--muted)}.mapSelection strong{color:var(--ink)}

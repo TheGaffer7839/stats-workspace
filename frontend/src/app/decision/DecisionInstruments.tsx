@@ -1,7 +1,7 @@
 "use client";
 import { createContext,useContext } from "react";
-import { CheckCircle2, ExternalLink, SlidersHorizontal } from "lucide-react";
-import { calculate,currencyText,type Inputs,type Currency,type Quote } from "./math";
+import { CheckCircle2, ExternalLink, SlidersHorizontal, Grid3X3 } from "lucide-react";
+import { calculate,scenarioGrid,currencyText,type Inputs,type Currency,type Quote } from "./math";
 import { ReceiptTrail,type Receipt } from "../EvidenceInstruments";
 import styles from "./decision.module.css";
 
@@ -24,7 +24,7 @@ export function AssumptionsView(){
  const fields=[{key:"outside",label:"Pay-per-use price"},{key:"own",label:"Cost per use after buying"},{key:"maintenance",label:"Monthly fixed cost"}] as const;
  return <section className={styles.panel}>
   <div className={styles.panelHeader}><div><span className={styles.kicker}>Your assumptions</span><h2>Make it your decision</h2></div><SlidersHorizontal size={19}/></div>
-  <p>Adjust what you actually pay. The upfront price is the selected quote or your own assumption.</p>
+  <p>The running costs and usage start as illustrative assumptions, not retrieved prices. Replace them with what you actually pay.</p>
   <div className={styles.control}><label htmlFor="uses">Uses per month</label><strong>{inputs.uses}</strong></div>
   <input id="uses" type="range" min={0} max={120} value={inputs.uses} onChange={e=>change({uses:e.target.valueAsNumber})}/>
   <div className={styles.control}><label htmlFor="months">Months of use</label><strong>{inputs.months}</strong></div>
@@ -53,6 +53,27 @@ export function CostLinesView(){
    <text x="55" y="177" fontSize="10" fill="#6b7280">Today</text><text x="515" y="177" fontSize="10" textAnchor="end" fill="#6b7280">{horizon} months</text>
   </svg>
   <div className={styles.quick}>{[3,6,12,24,36].map(n=><button className={n===inputs.months?styles.active:""} key={n} onClick={()=>change({months:n})}>{n} mo</button>)}</div>
+ </section>
+}
+export function ScenarioMapView(){
+ const {inputs,change,currency}=useDecision();
+ const {months,rows}=scenarioGrid(inputs);
+ const f=(n:number)=>currencyText(Math.abs(n),currency);
+ return <section className={styles.panel}>
+  <div className={styles.panelHeader}><div><span className={styles.kicker}>Usage × duration</span><h2>Where does buying make sense?</h2></div><Grid3X3 size={21}/></div>
+  <p>Select any scenario to update the entire decision. Each cell shows the cheaper option and the projected cost difference.</p>
+  <div className={styles.mapLegend}><span><i className={styles.mapBuy}/> Buy</span><span><i className={styles.mapRepeat}/> Pay per use</span><span><i className={styles.mapTie}/> Tie</span></div>
+  <div className={styles.mapScroll} tabIndex={0} role="region" aria-label="Scrollable decision scenario map">
+   <table className={styles.mapTable}><caption className="sr-only">Projected cost differences by monthly usage and months of ownership</caption>
+    <thead><tr><th scope="col">Uses / mo</th>{months.map(m=><th key={m} scope="col">{m} mo</th>)}</tr></thead>
+    <tbody>{rows.map(row=><tr key={row.uses}><th scope="row">{row.uses}</th>{row.cells.map(cell=>{
+      const selected=row.uses===inputs.uses&&cell.months===inputs.months;
+      const label=cell.leader==="buy"?"Buy":cell.leader==="repeat"?"Per use":"Tie";
+      return <td key={cell.months}><button type="button" className={cell.leader==="buy"?styles.mapBuy:cell.leader==="repeat"?styles.mapRepeat:styles.mapTie} aria-pressed={selected} aria-label={row.uses+" uses per month, "+cell.months+" months: "+label+", "+f(cell.gap)+" difference"} onClick={()=>change({uses:row.uses,months:cell.months})}><strong>{label}</strong><small>{f(cell.gap)}</small></button></td>
+    })}</tr>)}</tbody>
+   </table>
+  </div>
+  <div className={styles.mapSelection}><span>Selected scenario</span><strong>{inputs.uses} uses/mo · {inputs.months} months</strong></div>
  </section>
 }
 export function LimitsView(){
