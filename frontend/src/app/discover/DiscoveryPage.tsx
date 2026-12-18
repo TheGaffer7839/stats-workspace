@@ -10,6 +10,7 @@ import {ReceiptTrail,type Receipt} from "../EvidenceInstruments";
 import {API_BASE_URL} from "@/lib/api";
 import {saveSourceSnapshot,sourceEndpoint,type SourceSnapshot} from "@/lib/catalogue";
 import styles from "./discovery.module.css";
+import {evidenceTakeaway, chooseDataStep} from "./evidence-summary";
 
 type Source={url:string;title?:string;snippet?:string};
 type SearchResult={status:"sources";research:boolean;search_id:string;question:string;sources:Source[];receipt:Receipt};
@@ -38,12 +39,14 @@ export default function DiscoveryPage({initial}:{initial:string}){
  const labels=search&&!search.research?comparisonLabels(search.question):null;
  const matched=labels?review?.previews.find(p=>p.comparison):undefined;
  const matchUrl=matched?sourceEndpoint(matched.url):null;
+ const take=reading?evidenceTakeaway(reading.title,reading.passages,!!labels):null;
+ const dataStep=chooseDataStep({research:!!search?.research,comparison:!!labels,matched:!!matched,reading:!!reading,previewCount:review?.previews.length??0,busy});
  return <main className={styles.page}>
   <header className={styles.header}><Brand/><Link href="/">New question <ArrowRight size={15}/></Link></header>
   <div className={styles.workspace}>
    <div className={styles.intro}><span><Database size={16}/> Evidence discovery</span><h1>Find the data behind your question.</h1><p>Search public sources with Monid, inspect the actual observations, then choose what to analyse.</p></div>
    <form className={styles.search} onSubmit={e=>{e.preventDefault();void find();}}><label htmlFor="discovery-question">Question</label><textarea id="discovery-question" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} rows={2} maxLength={400} value={question} disabled={!!busy} onChange={e=>{setQuestion(e.target.value);setSearch(null);setReview(null);setReading(null);setIndex(null);setReceipts([]);setError("");setScope(null)}}/><button disabled={!!busy||question.trim().length<3}>{busy==="search"?<LoaderCircle className={styles.spin} size={17}/>:<Search size={17}/>} Find sources</button></form>
-   {scope?<section className={styles.scope} role="status"><h2>A question that needs a different approach</h2><p>{scope.message}</p><p>No sources were fetched and no calculation was run.</p><button onClick={()=>void find(true)}>Research this question <ArrowRight size={14}/></button><div className={styles.scopeExamples}><span>Try a measurable question:</span>{["How has global temperature changed over time?","How do LeBron and Wembanyama compare in points per game?"].map(q=><button key={q} onClick={()=>{setQuestion(q);setScope(null);}}>{q} <ArrowRight size={14}/></button>)}</div></section>:<Trace steps={[{label:"Discover sources",state:busy==="search"?"active":search?"done":"pending",description:search?`${search.sources.length} results`:undefined},{label:"Inspect source",state:busy==="preview"||busy==="read"?"active":review||reading?"done":search?"review":"pending"},{label:search?.research?"Review evidence":"Choose data",state:busy==="import"?"active":reading?"done":review?.previews.length?"review":"pending"},{label:search?.research?"Source review":"Calculate answer",state:search?.research&&reading?"done":"pending"}]}/>}
+   {scope?<section className={styles.scope} role="status"><h2>A question that needs a different approach</h2><p>{scope.message}</p><p>No sources were fetched and no calculation was run.</p><button onClick={()=>void find(true)}>Research this question <ArrowRight size={14}/></button><div className={styles.scopeExamples}><span>Try a measurable question:</span>{["How has global temperature changed over time?","How do LeBron and Wembanyama compare in points per game?"].map(q=><button key={q} onClick={()=>{setQuestion(q);setScope(null);}}>{q} <ArrowRight size={14}/></button>)}</div></section>:<Trace steps={[{label:"Discover sources",state:busy==="search"?"active":search?"done":"pending",description:search?`${search.sources.length} results`:undefined},{label:"Inspect source",state:busy==="preview"||busy==="read"?"active":review||reading?"done":search?"review":"pending"},dataStep,{label:search?.research?"Source review":"Calculate answer",state:search?.research&&reading?"done":"pending"}]}/>}
    {error&&<div role="alert" className={styles.notice}><strong>Could not complete this step</strong><p>{error}</p><Link href="/text">Bring your own data <ArrowUpRight size={13}/></Link></div>}
    {labels&&<section className={styles.comparison} aria-label="Comparison answer">
     <div className={styles.answerHeader}><span>Comparison</span><h2>{labels.join(" vs ")}</h2></div>
@@ -53,7 +56,7 @@ export default function DiscoveryPage({initial}:{initial:string}){
       <div className={styles.answerCards}>{labels.map((label,i)=><article key={i}><h3>{label}</h3><p>{busy==="preview"?"Checking evidence":"Not verified"}</p></article>)}</div></>}
    </section>}
    {search&&<div className={styles.columns}>
-    <section className={styles.results} aria-label="Discovered sources"><h2>Sources <small>{search.sources.length}</small></h2><p>{search.research?"Read the original source passages.":"Choose one to inspect. Search results are not verified datasets."}</p>
+    <section className={styles.results} id="discovered-sources" tabIndex={-1} aria-label="Discovered sources"><h2>Sources <small>{search.sources.length}</small></h2><p>{search.research?"Read the original source passages.":"Choose one to inspect. Search results are not verified datasets."}</p>
      {!search.sources.length&&<div className={styles.notice}>No public sources found. Try a more specific question or <Link href="/text">paste a table</Link>.</div>}
      {search.sources.map((src,i)=>{const url=sourceEndpoint(src.url);return <article className={styles.result} data-selected={index===i} key={src.url}>
        <div className={styles.resultTitle}><span>{url?.label??"Public source"}</span>{url&&<a aria-label="Open original source" href={url.href} target="_blank" rel="noreferrer"><ArrowUpRight size={15}/></a>}</div>
@@ -66,9 +69,14 @@ export default function DiscoveryPage({initial}:{initial:string}){
       {review&&<><p className={styles.selected}>{review.title||sourceEndpoint(review.url)?.label}</p>{!review.previews.length&&<div className={styles.notice}><strong>No importable data table</strong><p>This page had no usable table with explicit, named column headers or literal CSV within the supported limits. Calendar and layout tables are excluded. Choose another source, read the original passages, or paste data.</p><div className={styles.sourceActions}><button disabled={!!busy||index===null} onClick={()=>index!==null&&void read(index)}>Read source evidence <ArrowRight size={14}/></button><Link href="/text">Paste a table <ArrowUpRight size={14}/></Link></div></div>}
       {review.previews.map(p=><article className={styles.tableCard} key={p.preview_id}><div className={styles.tableHead}><div><strong>{p.format} {p.table==="csv"?"":p.table}</strong><small>{p.n} rows · {p.columns.length} columns</small></div><button disabled={!!busy} onClick={()=>void importTable(p)}>{busy==="import"?"Preparing…":"Use this table"}<ArrowRight size={15}/></button></div><div className={styles.tableScroll}><table><thead><tr>{p.columns.map((c,i)=><th key={i}>{c}</th>)}</tr></thead><tbody>{p.sample.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v||"—"}</td>)}</tr>)}</tbody></table></div><p>Showing {p.sample.length} of {p.n} rows. Check that the columns, units and period match your question before using the table.</p></article>)}
       </>}
-      {reading&&<article className={styles.tableCard}><div className={styles.tableHead}><div><strong>{reading.title||sourceEndpoint(reading.url)?.label||"Selected source"}</strong><small>Literal excerpts · not verified conclusions</small></div>{sourceEndpoint(reading.url)&&<a href={reading.url} target="_blank" rel="noreferrer">Original source <ArrowUpRight size={14}/></a>}</div>
-      {reading.passages.length?reading.passages.map((p,i)=><blockquote className={styles.passage} key={i}>{p.clipped?"…":""}{p.quote}{p.clipped?"…":""}{!!p.quantities.length&&<div className={styles.quantities}><span>Literal values</span>{p.quantities.map(v=><b key={v}>{v}</b>)}</div>}</blockquote>):<div className={styles.notice}>No matching readable passages were returned. Try another source.</div>}
-      <p>{reading.truncated?"Only the returned excerpt of this page was inspected. ":""}Excerpts are selected by keyword overlap. They may be incomplete or contradictory; they are not a generated answer and no numbers were inferred.</p></article>}
+      {reading&&take&&<article className={styles.evidenceCard} aria-label="Evidence takeaway">
+       <div className={styles.evidenceMeta}><span>{take.badge}</span>{sourceEndpoint(reading.url)&&<a href={reading.url} target="_blank" rel="noreferrer">{sourceEndpoint(reading.url)?.label} <ArrowUpRight size={14}/></a>}</div>
+       <h3>{take.headline}</h3><p>{take.why}</p>
+       <div className={styles.evidenceActions}><a href="#discovered-sources" onClick={e=>{const target=document.getElementById("discovered-sources");if(!target)return;e.preventDefault();target.focus({preventScroll:true});target.scrollIntoView({block:"start"});}}>Check another source <ArrowRight size={14}/></a></div>
+       {!!take.quotes.length&&<details className={styles.originalQuotes}><summary>View original {take.quotes.length===1?"quote":"quotes"}</summary>
+       {take.quotes.map((p,i)=><blockquote className={styles.passage} key={i}>{p.clipped?"…":""}{p.quote}{p.clipped?"…":""}{!!p.quantities.length&&<div className={styles.quantities}><span>Literal values</span>{p.quantities.map(v=><b key={v}>{v}</b>)}</div>}</blockquote>)}
+       {reading.truncated&&<p>Only the returned excerpt was inspected.</p>}</details>}
+      </article>}
     </section>
    </div>}
    {!!receipts.length&&<details className={styles.receipts}><summary>Monid execution receipts · free endpoints only</summary><ReceiptTrail receipts={receipts}/></details>}

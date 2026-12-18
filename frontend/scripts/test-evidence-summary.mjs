@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {evidenceTakeaway,chooseDataStep} from "../src/app/discover/evidence-summary.ts";
+const quote={quote:"I watched the movie on Hotstar.",clipped:false,quantities:[]};
+const heading={...quote,quote:"Hotstar vs Amazon Prime: Experience Trumps Exclusivity"};
+const take=evidenceTakeaway(heading.quote+" | LinkedIn",[quote,heading,quote],true);
+assert.equal(take.quotes.length,1);
+assert.match(take.headline,/does not verify comparable values/);
+assert.equal(evidenceTakeaway(undefined,[],true).badge,"No usable excerpt");
+const base={research:false,comparison:true,matched:false,reading:true,previewCount:0,busy:null};
+assert.equal(chooseDataStep(base).state,"review");
+assert.equal(chooseDataStep({...base,matched:true}).state,"done");
+assert.equal(chooseDataStep({...base,busy:"preview"}).state,"active");
+assert.equal(chooseDataStep({...base,comparison:false,research:true}).label,"Review evidence");
+console.log("7 evidence summary checks passed");
