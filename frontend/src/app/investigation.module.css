@@ -59,3 +59,103 @@
 .swipeHint{display:block;text-align:right;font-size:10.5px;color:var(--muted);margin:-4px 0 4px}
 .records table{font-size:11.5px}.records th,.records td{padding:8px 5px;white-space:normal}.records thead th{font-size:10.5px;line-height:1.35}.records td strong{font-size:13px}.records td small,.records tbody th small{font-size:10px;line-height:1.35}
 }
+
+/* Product-first visual hierarchy: one question, one primary action, one report. */
+.page{--ink:#1b2531;--muted:#697583;--line:#dfe4e9;--accent:#5046b9;--canvas:#f4f5f7;--paper:#fff}
+.topbar{background:#fff;height:60px}
+.logo{background:#212436}
+.shell{grid-template-columns:236px minmax(0,1fr)}
+.sidebar{background:#f9fafb;padding-top:26px}
+.sideHeading{letter-spacing:.08em;text-transform:none;font-size:12px}
+.page .caseButton{padding:11px 9px;border-radius:8px}
+.caseButton .caseIcon{background:#e9e8f5;color:#5046b9}
+.workspace{padding-top:28px;max-width:1160px}
+.heroKicker{display:flex;align-items:center;gap:7px;font-size:12px;color:#5147a6;font-weight:650;margin-bottom:8px}
+.heroKicker>span,.onlineDot{width:7px;height:7px;display:inline-block;background:#51a489;border-radius:50%;flex:none}
+.intro h1{font-size:clamp(34px,4.6vw,57px);font-weight:680;line-height:1.02;letter-spacing:-.065em;margin-bottom:10px}
+.heroBreak{display:none}
+.intro p{font-size:14px;margin-bottom:17px;max-width:620px}
+.composer{border-color:#d5d8e0;border-radius:13px;padding:11px 13px 7px;box-shadow:0 4px 16px #27314908}
+.composer:focus-within{border-color:#a8a0e0;box-shadow:0 0 0 3px #5046b910}
+.claimForm textarea{min-height:54px;padding:10px 5px;resize:none;font-weight:500}
+.page .primary{background:#28243e;border-color:#28243e;border-radius:8px;padding:12px 15px}
+.page .primary:hover:not(:disabled){background:#40365b;border-color:#40365b}
+.composerFoot{margin-top:7px;border-top:1px solid #edf0f2;padding-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.composerFoot>span{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
+.page .composerFoot button{border:0;background:none;font-size:11px;padding:5px 3px;color:var(--accent)}
+.pair{display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);gap:14px;margin-bottom:14px;align-items:stretch;min-width:0}
+.pair section{margin:0}
+.page .verdict{background:#24263b;border-color:#24263b;min-height:260px}
+.page .verdict h2{font-size:clamp(27px,4vw,42px);letter-spacing:-.055em}
+.sourceState{color:#477964}
+.reportHeader{border-top:0;padding-top:13px;margin-top:4px}
+.breakpoint{background:#f0edf9;border-left:0;border-radius:9px;padding:11px 14px}
+.breakpoint strong{color:#5147a6}
+.reportActions{display:flex;align-items:center;gap:8px;margin:0 0 13px;justify-content:flex-end;flex-wrap:wrap}
+.page .reportActions button{font-size:12px;padding:7px 10px}
+.auditNumbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}
+.auditNumbers>div{display:flex;flex-direction:column;background:#f5f5fa;padding:11px 13px;border-radius:8px}
+.auditNumbers strong{font-size:24px;letter-spacing:-.05em;color:#3b356a}
+.auditNumbers small{font-size:11px;color:var(--muted);line-height:1.35}
+.sourceSelected{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #cddfd7;border-radius:8px;background:#f3faf7;color:#346a51}
+.sourceSelected>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.sourceSelected a,.auditNotice a,.receiptEntry details a{color:var(--accent);overflow-wrap:anywhere}
+.sourceSelected small{color:var(--muted)}
+.audit details{padding:11px 0;border-top:1px solid var(--line);margin-top:9px}
+.audit summary,.receiptEntry summary{font-weight:650;cursor:pointer;font-size:12px}
+.auditNotice{background:#fffbf0;border:1px solid #ebdfbb;padding:10px 12px;border-radius:8px;margin:10px 0}
+.auditNotice strong{display:flex;align-items:center;gap:5px}
+.auditNotice p{margin:4px 0 8px!important}
+.auditNotice a{display:block;font-size:12px}
+.auditAlternative,.auditCheck{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.auditAlternative button{font-size:11px!important;flex:none}
+.auditCheck small{color:var(--muted);text-align:right}
+.receiptTrail{margin-top:10px;display:grid;gap:8px}
+.receiptEntry{border:1px solid var(--line);padding:11px 12px;border-radius:9px;min-width:0}
+.receiptEntry strong{font-size:12px;overflow-wrap:anywhere}
+.receiptEntry code{font:11px var(--font-geist-mono),monospace;color:var(--muted)}
+.receiptCost{font-size:12px;color:#35745b;font-weight:700;white-space:nowrap}
+.receiptSteps{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0}
+.receiptSteps span{background:#f1effa;color:#5147a6;border-radius:5px;padding:4px 7px;display:flex;align-items:center;gap:4px;font-size:10px}
+.receiptEntry>small{display:block;overflow-wrap:anywhere;color:var(--muted);font-size:10px}
+.receiptEntry li{font-size:11px;overflow-wrap:anywhere}
+.budgetResult{background:#f2f0fa;border-radius:10px;padding:13px;display:grid;gap:3px;margin:15px 0}
+.budgetResult strong{font-size:32px;color:var(--accent);letter-spacing:-.04em}
+.budgetResult strong small{font-size:16px;font-weight:500;letter-spacing:0}
+.budgetResult>span{font-size:12px;color:var(--muted)}
+@media(max-width:1000px){.shell{grid-template-columns:1fr}.sidebar{padding-top:8px}.workspace{padding-top:20px}}
+@media(max-width:690px){.pair{grid-template-columns:1fr}.topbar{height:55px}.intro h1{font-size:35px}.heroKicker{font-size:11px}.reportHeader{padding-top:7px}.breakpoint{width:100%;padding:9px 12px}.auditNumbers{gap:5px}.auditNumbers>div{padding:8px}.auditNumbers strong{font-size:20px}.page .verdict{min-height:220px}.auditAlternative{align-items:flex-start;flex-direction:column}.claimForm textarea{min-height:68px}.heroBreak{display:none}}
+.history{border-top:1px solid var(--line);margin-top:12px;padding-top:16px;min-width:0}
+.historyRow{display:flex;align-items:center;gap:3px;margin-bottom:4px}
+.page .historyRow button{border:0;background:transparent;padding:7px 5px;min-width:0;color:var(--muted);font-size:11px;justify-content:flex-start}
+.historyRow button:first-child{flex:1}
+.historyRow button:first-child>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.historyRow button>svg{flex:none}
+.candidateStats{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.candidateStats>div{flex:1;min-width:85px;padding:9px 12px;border-radius:7px;background:#f2f3f8}
+.candidateStats small{margin:0}
+.candidateStats strong{font-size:19px;letter-spacing:-.035em}
+.reportActions>small{font-size:11px;color:var(--muted);margin-right:auto}
+@media(max-width:1000px){.history{width:100%;padding-top:8px;margin-top:4px;display:flex;gap:6px;overflow:auto}.historyRow{min-width:160px;max-width:230px;flex:none}}
+.stressPrices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.stressPrices>div{display:grid;gap:4px;border:1px solid var(--line);border-radius:8px;padding:11px}
+.stressPrices>div+div{background:#f2f0fa;border-color:#e5e0f7}
+.stressPrices small{font-size:11px;color:var(--muted)}
+.stressPrices strong{font-size:23px;letter-spacing:-.035em}
+@media(min-width:691px) and (max-width:1000px){
+  .sidebar{flex-wrap:nowrap;overflow-x:auto;min-width:0;gap:6px;padding:7px 18px;align-items:center}
+  .page .caseButton{flex:0 0 148px;min-width:148px;padding:7px 5px}
+  .caseButton small{font-size:10px}
+  .page .reset{flex:none;white-space:nowrap;font-size:11px}
+  .history{flex:none;width:auto;max-width:450px}
+}
+@media(max-width:690px){
+  .sidebar{flex-wrap:nowrap;overflow-x:auto;align-items:center;min-width:0}
+  .page .caseButton{flex:0 0 110px;min-width:110px}
+  .page .reset{flex:none;white-space:nowrap}
+  .history{width:auto;flex:none;max-width:350px}
+}
+
+.decisionLink{display:flex;gap:8px;align-items:center;padding:10px 8px;border:1px solid #d9d5f3;background:#f0eefb;border-radius:9px;color:#5147a6!important}
+.decisionLink>span:nth-child(2){display:grid;gap:3px;flex:1;min-width:0}.decisionLink strong{font-size:13px;line-height:1.3}.decisionLink small{font-size:11px;line-height:1.4;color:var(--muted)}
+@media(max-width:1000px){.decisionLink{flex:none;width:156px;padding:7px 5px}.decisionLink strong{font-size:11px}.decisionLink small{font-size:10px}.topActions a{font-size:11px}}

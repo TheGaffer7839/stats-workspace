@@ -39,7 +39,7 @@ export function FootballVerdictView() {
   const point = gridPoint(data.grid, threshold);
   const view = blend(point, weight);
   const mode = view.weight === 0 ? "As played" : view.weight === 1 ? "Tier-adjusted" : `${weightLabel(view.weight)} tier-adjusted`;
-  const headline = view.leader === "above" ? "More possession, more wins" : view.leader === "below" ? "Less possession, more wins" : "Win rates are tied";
+  const headline = view.leader === "above" ? "Higher pass share leads" : view.leader === "below" ? "Lower pass share leads" : "Win rates are tied";
   return <section className={styles.verdict} aria-live="polite">
     <div className={styles.cardHeader}><span className={styles.eyebrow}>Current answer</span><span className={styles.mode}>{mode}</span></div>
     <h2>{headline}</h2>
@@ -93,7 +93,7 @@ export function CutoffCurveView() {
       <span><i style={{ background: "#20283b" }} />Your setting · {weightLabel(view.weight)}</span>
     </div>
     <span className={styles.swipeHint}>Swipe the chart sideways to see the full 40–64% cutoff range</span>
-    <svg className={styles.wideChart} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Win-rate gap from ${formatPct(grid.min, 0)} to ${formatPct(grid.max, 0)} completed-pass share. At cutoff ${formatCutoff(point.threshold)}, the raw gap is ${formatPp(point.raw_gap, 2)} and the tier-adjusted gap is ${formatPp(equalGap(point), 2)}.`}>
+    <svg className={styles.wideChart} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Win-rate gap from ${formatCutoff(grid.min)} to ${formatCutoff(grid.max)} completed-pass share. At cutoff ${formatCutoff(point.threshold)}, the raw gap is ${formatPp(point.raw_gap, 2)} and the tier-adjusted gap is ${formatPp(equalGap(point), 2)}.`}>
       {gapTicks(limit).map(value => <g key={value}>
         <path d={`M${L} ${y(value)}H${R}`} stroke={Math.abs(value) < 1e-12 ? "#c8cedb" : "#eef0f5"} strokeDasharray={Math.abs(value) < 1e-12 ? "4 4" : undefined} />
         <text x={L - 8} y={y(value) + 3.5} textAnchor="end" fontSize="11" fill="#677386">{tickPct(value)}</text>
@@ -109,8 +109,8 @@ export function CutoffCurveView() {
       <circle cx={x(point.threshold)} cy={y(equalGap(point))} r="3.8" fill="white" stroke={ABOVE} strokeWidth="2.2" />
       <circle cx={x(point.threshold)} cy={y(view.gap)} r="5.4" fill="#20283b" stroke="white" strokeWidth="2" />
     </svg>
-    <label className={styles.rangeLabel}>Possession cutoff
-      <input aria-label="Possession cutoff" type="range" min={grid.min} max={grid.max} step={grid.step} value={point.threshold} onChange={e => changeThreshold(e.target.valueAsNumber)} />
+    <label className={styles.rangeLabel}>Completed-pass-share cutoff
+      <input aria-label="Completed-pass-share cutoff" type="range" min={grid.min} max={grid.max} step={grid.step} value={point.threshold} onChange={e => changeThreshold(e.target.valueAsNumber)} />
     </label>
     <div className={styles.presets}>
       {[40, 50, 60].map(value => <button key={value} className={Math.abs(point.threshold - value) < 1e-9 ? styles.selected : ""} onClick={() => changeThreshold(value)}>{value}%{value === 50 ? " majority" : ""}</button>)}
@@ -133,7 +133,7 @@ export function AdjustmentControlView() {
   const crossing = point.crossing_weight;
   const equalGap = equal.gap;
   return <section className={styles.weight}>
-    <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Sensitivity</span><h2>Control for opponent strength</h2></div><span className={styles.number}>{weightLabel(view.weight)}</span></div>
+    <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Sensitivity</span><h2>Reweight opponent strength</h2></div><span className={styles.number}>{weightLabel(view.weight)}</span></div>
     <p>0% uses every team-match as played. 100% gives each opponent tier equal weight (Top 6, Middle 8, Bottom 6).</p>
     <div className={styles.legend}>
       <span><i style={{ background: "#4f5bd5" }} />≥ {formatCutoff(point.threshold)} pass share</span>

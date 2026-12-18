@@ -20,3 +20,16 @@ for(let m=1;m<=24;m++){
  assert.equal(optimize(plans,m).cents,best);
 }
 console.log("31 subscription calculation checks passed");
+const {longestTermCeiling}=module.exports;
+const short=plans.slice(0,2);
+for(let m=1;m<=24;m++){
+  const threshold=longestTermCeiling(plans,m);
+  assert.ok(threshold>0);
+  const withPrice=p=>optimize([...short,{months:12,cents:p}],m).cents;
+  assert.ok(withPrice(threshold)<optimize(short,m).cents);
+  assert.equal(withPrice(threshold+1),optimize(short,m).cents);
+}
+assert.equal(longestTermCeiling(plans,6),1597);
+assert.equal(longestTermCeiling(plans,8),2395);
+assert.equal(longestTermCeiling([],6),null);
+console.log("75 exact hypothetical price-breakpoint checks passed");

@@ -60,3 +60,10 @@ assert.deepEqual(previewTable([
   {url:"https://b.example.com",title:"Has a table",tables:[{rows:[["Year","Team A","Team B"],["2020","12","7"]]}],truncated:false},
 ]),[["Year","Team A","Team B"],["2020","12","7"]]);
 console.log("3 unmatched preview checks passed");
+assert.equal(deduped.candidates[0].corroborating.length,1);
+assert.equal(deduped.candidates[0].corroborating[0].url,dupSources[1].url);
+const other={...deduped.candidates[0],url:"https://other.example.com/price",plan:{...usPlan,plans:[...terms.slice(0,2),{months:12,cents:2499}]}};
+assert.equal(module.exports.sourceDifferences(deduped.candidates[0],[other]).length,1);
+assert.equal(module.exports.sourceDifferences(deduped.candidates[0],[{...other,plan:{...other.plan,region:"Canada"}}]).length,0);
+assert.equal(module.exports.sourceDifferences(deduped.candidates[0],[{...other,plan:usPlan}]).length,0);
+console.log("5 source agreement checks passed");

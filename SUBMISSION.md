@@ -37,7 +37,7 @@ The same workspace handles **subscription cost plans** (cheapest combination of 
 
 Run locally with `./start-breakpoint.sh` and open http://127.0.0.1:3000 (see §5).
 
-1. **Homepage boots the football report** — header *“Curated open data · StatsBomb Open Data · Premier League 2015/16 · 380 matches”*, breakpoint badge **“Tier adjustment flips it at 38.7%”**, verdict **“More possession, more wins”**: 37.2% (142/382) vs 34.7% (131/378), gap **+2.5 pp**. Point out the insight strip: as played more possession leads by 2.5 pp; weight opponent tiers equally and less possession leads by 4.0 pp.
+1. **Football case at /investigate opens the football report** — header *“Curated open data · StatsBomb Open Data · Premier League 2015/16 · 380 matches”*, breakpoint badge **“Tier adjustment flips it at 38.7%”**, verdict **“More possession, more wins”**: 37.2% (142/382) vs 34.7% (131/378), gap **+2.5 pp**. Point out the insight strip: as played more possession leads by 2.5 pp; weight opponent tiers equally and less possession leads by 4.0 pp.
 2. **Click “Tie at 38.7%”** (or drag the adjustment slider) — verdict becomes **“Win rates are tied”**, tier-adjusted chip, gap 0.0 pp. Then click **“Equal tiers”** — **“Less possession, more wins”**, 33.3% vs 37.2%, **−4.0 pp**. No network requests, no spinner.
 3. **Click “60%”** — with *As played* selected: **“Less possession, more wins”**, 35.0% (64/183) vs 36.2% (209/577), **−1.2 pp**; the insight notes both raw and tier-adjusted comparisons agree (−1.2 pp raw, −6.2 pp adjusted). The tier chart now has no tie point and the header reads **“No tier-adjustment tie here”**.
 4. **Drag the cutoff slider to 42.5%** — back to **“More possession, more wins”** at **+4.0 pp** raw. Click **“Equal tiers”** — still more possession, **35.2% vs 35.1%**, **+0.1 pp**. This is the honesty check: not every claim breaks.
@@ -145,3 +145,53 @@ The football pack rebuild is reproducible via `backend/scripts/build_football_da
 **Is the football finding real?** It is a real, reproducible descriptive pattern in the pinned StatsBomb open data. The product deliberately does not call it causal; the confounder (opponent strength) is surfaced and adjustable precisely so users can see how fragile the raw comparison is.
 
 **Where does the data come from?** Curated open data from StatsBomb (`hudl/open-data`, pinned commit), and live pages retrieved via Monid’s free TinyFish endpoints with receipts. No synthetic or invented values.
+
+## Recommended revised flagship demo
+
+Lead with **Subscription costs / live search**, not the curated football dataset.
+The last live test found the official Nintendo support table, checked three of
+eight search results, and showed the exact original extracted prices before the
+user confirmed the data. Both Monid runs reported USD 0.00. OpenUI then generated
+a validated report containing duration, plan prices, cost curve, price stress
+test, budget planner, schedule and evidence audit.
+
+1. Ask when the annual Nintendo Switch Online plan becomes cheaper (US).
+2. Watch Monid discover and inspect sources; select the official source.
+3. At six months, $15.98 (two quarterly purchases). Click the 8-month breakpoint:
+   $19.99 annual, with four unused prepaid months.
+4. Return to six months, test the hypothetical annual price at $15.97 and $15.98
+   (the latter ties the shorter-term schedule). Source prices remain unchanged.
+5. Set a $20 budget, see 12 months of access, and apply the duration.
+6. Expand the generated evidence audit and show tool candidates, inspected
+   zero pricing, real run IDs, source results and total cost.
+7. Save the investigation, switch examples and reopen it without new calls.
+8. Finish with a football case to demonstrate the same principle through a
+   different interactive interface (descriptive reweighting, not causation).
+
+Use the live flow for the video; a saved investigation is an explicitly labelled
+backup, not a pretend live call. Select Application and Best Use of Monid on the
+entry. Deployment and the public submission/social post are separate steps.
+
+**Verified second live archetype:** the airline case used Monid to retrieve a
+published historical table from the IDS 702 course material. The generated
+OpenUI screen included a rate verdict, weighting control and exposure mix
+instead of the subscription planner. America West (AW) led in pooled results
+(89.107% vs 86.728%); equally weighting the five cities reversed the ranking
+(Alaska Airlines AA 88.813%, AW 82.231%). Tie at 26.55% of the adjustment.
+This is a historical descriptive case, not a claim about current carriers.
+
+
+## Purchase-vs-pay-per-use: verified third live report archetype
+
+The separate `/decision` screen uses free Monid discovery and page text fetching followed by human confirmation and a distinct OpenUI Decision program. Avoid presenting extracted page prices as current checkout prices. In the browser rehearsal, a retailer page mentioned a historical $54.99 Moka pot price; using this as a hypothetical upfront price, with $4 per outside coffee, $0.75 per home coffee, no monthly maintenance, and six months of use, the report flipped between 3 uses/month (buying costs $3.51 less) and 2 uses/month (pay-per-use costs $15.99 less). Both TinyFish receipts reported $0.00 and the gateway generated a valid OpenUI decision. Historical and unrelated prices are now explicitly differentiated/filtered; the user can also enter their own assumption. The paid LiteScrape experiment is disarmed after unverified billing telemetry and is not part of the submission claim.
+
+For the Monid award, lead with the verified subscription demo, then show purchase-vs-pay-per-use as a second everyday decision interface, then (if time) the football reversal. Do not claim the paid provider has been successfully integrated live. No second paid run was performed.
+
+Latest regression verification: 151 backend tests passed, including the new historical-price and paid-mode safety tests. All seven frontend Node test suites passed, including 4,356 ownership scenarios, plus TypeScript and touched-file ESLint. Latest production build and public deploy remain unverified.
+
+
+## Submission opening (latest build)
+
+Begin on the new homepage: "Don't just get an answer. Find what changes it." Drag or click the illustrative coffee example from 3 uses/month to 2 and show the decision reverse without an API call. Explicitly call this an illustrative scenario. Then click **Monthly or yearly?** and show a live Monid source review, not an old football report. Confirm the source and show the AI-generated OpenUI report flip to annual at the 8-month breakpoint. In the latest browser rehearsal both Monid receipts reported USD 0.00, and the source review returned the official Nintendo pricing table. End by showing the evidence audit and a different question-specific interface.
+
+Latest automated checks: 153 backend tests, eight frontend suites, TypeScript and touched-file ESLint passed. The public demo mode now restricts backend routes/paid shopping and imposes process-local API quotas. Configure an external reverse proxy and provider budgets before publishing.

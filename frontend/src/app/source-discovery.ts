@@ -3,7 +3,7 @@ import type sample from "./sample.json";
 
 export type Comparison = Omit<typeof sample.comparison,"crossing"> & {crossing:number|null;segment_label?:string;metric?:string};
 export type Source = {title?:string;url:string;snippet?:string;site_name?:string;date?:string};
-export type Candidate = {comparison?:Comparison;plan?:PlanSet;url:string;title?:string;table:number;score:number;match:string;rows:string[][]};
+export type Candidate = {comparison?:Comparison;plan?:PlanSet;url:string;title?:string;table:number;score:number;match:string;rows:string[][]; corroborating?:{url:string;title?:string;table:number}[]};
 export type DocumentResult = Source & {truncated:boolean;tables:{rows:string[][];comparison?:Comparison;plans?:PlanSet[]}[]};
 export type SourceCheck = {url:string;status:"matched"|"no-match"|"unreadable";detail:string};
 export type FetchError = {url:string;error?:string};
@@ -15,7 +15,7 @@ const planQuestion=(s:string)=>/\b(subscription|membership|monthly|annual|quarte
 function host(url:string){try{return new URL(url).hostname}catch{return ""}}
 function canonical(url:string){try{const u=new URL(url);u.hash="";for(const k of [...u.searchParams.keys()])if(k.startsWith("utm_"))u.searchParams.delete(k);return u.href.replace(/\/$/,"")}catch{return url}}
 function coverage(q:string,content:string){const keys=terms(q), words=new Set(tokenize(content));return keys.filter(k=>words.has(k)).length/Math.max(keys.length,1)}
-function candidateKey(candidate:Candidate):string{
+export function candidateKey(candidate:Candidate):string{
   if(candidate.plan)return ["plan",candidate.plan.region,candidate.plan.tier,candidate.plan.currency,...candidate.plan.plans.map(p=>`${p.months}:${p.cents}`)].join("|");
   if(!candidate.comparison)return "";
   const c=candidate.comparison;
@@ -88,7 +88,35 @@ export function inspectCandidates(claim:string,sources:Source[],docs:DocumentRes
   }
   // The same table can appear on several pages or twice on one page; keep the
   // best-scoring copy of each distinct comparison or price list.
+  return {checks,candidates:mergeCandidates(collected)};
+}
+export function mergeCandidates(collected:Candidate[]):Candidate[]{
   const distinct=new Map<string,Candidate>();
-  for(const candidate of collected){const key=candidateKey(candidate);const prior=distinct.get(key);if(!prior||candidate.score>prior.score)distinct.set(key,candidate);}
-  return {checks,candidates:[...distinct.values()].sort((a,b)=>b.score-a.score)};
+  for(const candidate of collected){
+    const key=candidateKey(candidate), prior=distinct.get(key);
+    if(!prior){distinct.set(key,candidate);continue}
+    const best=candidate.score>prior.score?candidate:prior;
+    const other=best===candidate?prior:candidate;
+    const copies=[...(prior.corroborating??[]),...(candidate.corroborating??[]),{url:other.url,title:other.title,table:other.table}];
+    distinct.set(key,{...best,corroborating:copies.filter((copy,i)=>copy.url!==best.url&&copies.findIndex(c=>c.url===copy.url)===i)});
+  }
+  return [...distinct.values()].sort((a,b)=>b.score-a.score);
+}
+
+// Flag differences only for matching table dimensions; this isn't proof two
+// publishers describe the same population/product. The user confirms scope.
+export function sameShape(a:Candidate,b:Candidate):boolean{
+  if(a.plan&&b.plan){
+    return a.plan.region===b.plan.region&&a.plan.tier===b.plan.tier&&a.plan.currency===b.plan.currency&&
+      a.plan.plans.map(p=>p.months).join(",")===b.plan.plans.map(p=>p.months).join(",");
+  }
+  if(a.comparison&&b.comparison){
+    const x=a.comparison,y=b.comparison;
+    return x.metric===y.metric&&x.segment_label===y.segment_label&&
+      x.groups.join("|")===y.groups.join("|")&&x.periods.map(p=>p.label).join("|")===y.periods.map(p=>p.label).join("|");
+  }
+  return false;
+}
+export function sourceDifferences(selected:Candidate,items:Candidate[]):Candidate[]{
+  return items.filter(c=>c.url!==selected.url&&sameShape(selected,c)&&candidateKey(c)!==candidateKey(selected));
 }

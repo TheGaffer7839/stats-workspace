@@ -6,6 +6,9 @@ export const descriptions = {
   Weighting: "Interactive sensitivity chart and slider showing how a different segment weighting changes the answer.",
   Records: "Original evidence counts for every segment and pooled total.",
   Exposure:"Compare the mix of attempts across segments for each group, showing why aggregate rates can differ.",
+  EvidenceAudit:"Evidence review with selected source, checked alternatives, matching/differing tables, Monid costs and execution trace. Include in live investigations.",
+  PriceStress:"Sensitivity to a hypothetical price of the longest subscription term. Shows an exact price breakpoint for current duration; never changes source prices.",
+  PlanBudget:"Interactive budget ceiling; shows how many months of access the user can afford at verified prices.",
   PlanVerdict:"Lowest total subscription cost and savings, calculated for the chosen access duration.",
   Duration:"Interactive months-of-access slider and quick duration buttons.",
   CostCurve:"Interactive cost versus duration chart comparing the cheapest purchase schedule and monthly-only purchases.",
@@ -25,18 +28,23 @@ const leaf = (name:keyof typeof descriptions) => defineComponent({
 const V=leaf("Verdict"), W=leaf("Weighting"), R=leaf("Records"), B=leaf("SeasonBars"), E=leaf("Exposure");
 const P=leaf("PlanVerdict"),D=leaf("Duration"),C=leaf("CostCurve"),F=leaf("PlanPrices"),S=leaf("Schedule");
 const FV=leaf("FootballVerdict"), CC=leaf("CutoffCurve"), AC=leaf("AdjustmentControl"), TT=leaf("TierTable"), OM=leaf("OpponentMix");
+const A=leaf("EvidenceAudit"), PB=leaf("PlanBudget"), PS=leaf("PriceStress");
+const instruments=z.union([V.ref,W.ref,R.ref,B.ref,E.ref,P.ref,D.ref,C.ref,F.ref,S.ref,FV.ref,CC.ref,AC.ref,TT.ref,OM.ref,A.ref,PB.ref,PS.ref]);
+const Pair=defineComponent({name:"Pair",description:"Place two complementary instruments beside each other on larger screens. Stack on mobile. Use for verdict + primary control, or two evidence views.",props:z.object({children:z.array(instruments).length(2)}),component:()=>null});
 const Report=defineComponent({name:"Report", description:"Investigation screen. Split places the first two cards in columns on wide screens.",
-  props:z.object({children:z.array(z.union([V.ref,W.ref,R.ref,B.ref,E.ref,P.ref,D.ref,C.ref,F.ref,S.ref,FV.ref,CC.ref,AC.ref,TT.ref,OM.ref])), layout:layoutSchema.optional()}),component:()=>null});
-const specLibrary=createLibrary({root:"Report",components:[Report,V,W,R,B,E,P,D,C,F,S,FV,CC,AC,TT,OM]});
+  props:z.object({children:z.array(z.union([instruments,Pair.ref])), layout:layoutSchema.optional()}),component:()=>null});
+const specLibrary=createLibrary({root:"Report",components:[Report,Pair,V,W,R,B,E,P,D,C,F,S,FV,CC,AC,TT,OM,A,PB,PS]});
 export const reportSpec=specLibrary.toSpec();
 export const defaultProgram='root = Report([Verdict(), Weighting(), Records()], "split")';
 export const planProgram='root = Report([PlanVerdict(), Duration(), CostCurve(), Schedule(), PlanPrices()], "split")';
+export const liveRateProgram='root = Report([Pair([Verdict(), Weighting()]), SeasonBars(), Records(), EvidenceAudit()])';
+export const livePlanProgram='root = Report([Pair([PlanVerdict(), Duration()]), CostCurve(), PriceStress(), Pair([PlanBudget(), Schedule()]), PlanPrices(), EvidenceAudit()])';
 export const footballProgram='root = Report([FootballVerdict(), AdjustmentControl(), CutoffCurve(), TierTable(), OpponentMix()], "split")';
 
 type ReportKind = "rates"|"plans"|"football";
 const allowedByKind: Record<ReportKind,string[]> = {
-  rates:["Verdict","Weighting","Records","Exposure","SeasonBars"],
-  plans:["PlanVerdict","Duration","CostCurve","PlanPrices","Schedule"],
+  rates:["Verdict","Weighting","Records","Exposure","SeasonBars","EvidenceAudit"],
+  plans:["PlanVerdict","Duration","CostCurve","PlanPrices","Schedule","PlanBudget","PriceStress","EvidenceAudit"],
   football:["FootballVerdict","CutoffCurve","AdjustmentControl","TierTable","OpponentMix"],
 };
 const requiredByKind: Record<ReportKind,string[]> = {
@@ -45,13 +53,20 @@ const requiredByKind: Record<ReportKind,string[]> = {
   football:["FootballVerdict","CutoffCurve","AdjustmentControl"],
 };
 
-// Only our argument-free instruments and the two built-in layouts are
-// accepted at completion. The renderer's component schemas protect live rendering.
-export function validReport(text:string,kind:ReportKind="rates") {
+// Validate leaf identity, required instruments and explicit two-item Pair groups.
+// The renderer’s component schemas protect live rendering.
+export function validReport(text:string,kind:ReportKind="rates",requireAudit=false) {
   const parsed=createParser(specLibrary.toJSONSchema(),"Report").parse(parseMessage(text).content);
   const children=parsed.root?.props.children;
   if(parsed.root?.typeName!=="Report"||!Array.isArray(children)||parsed.meta.incomplete||parsed.meta.errors.length||parsed.meta.unresolved.length||parsed.queryStatements.length||parsed.mutationStatements.length||Object.keys(parsed.stateDeclarations).length)return false;
-  const names=children.map(c=>isElementNode(c)?c.typeName:null);
+  if(parsed.root.props.layout==="split"&&children.some(c=>isElementNode(c)&&c.typeName==="Pair"))return false;
+  const names=children.flatMap(c=>{
+    if(!isElementNode(c))return [null];
+    if(c.typeName!=="Pair")return [c.typeName];
+    const nested=c.props.children;
+    if(!Array.isArray(nested)||nested.length!==2)return [null];
+    return nested.map(n=>isElementNode(n)?n.typeName:null);
+  });
   const allowed=allowedByKind[kind], required=requiredByKind[kind];
-  return names.every(n=>n!==null&&allowed.includes(n))&&new Set(names).size===names.length&&required.every(n=>names.includes(n));
+  return names.every(n=>n!==null&&allowed.includes(n))&&new Set(names).size===names.length&&required.every(n=>names.includes(n))&&(!requireAudit||names.includes("EvidenceAudit"));
 }

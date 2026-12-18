@@ -1,10 +1,10 @@
 "use client";
 import { createContext,useContext } from "react";
 import { CalendarDays, ReceiptText, CheckCircle2 } from "lucide-react";
-import { optimize,money,fixedCost,type PlanSet } from "./plan-math";
+import { optimize,money,fixedCost,longestTermCeiling,type PlanSet } from "./plan-math";
 import styles from "./investigation.module.css";
 
-export const PlanContext=createContext<{data:PlanSet;months:number;change:(n:number)=>void}>({data:{region:"",tier:"",currency:"USD",plans:[{months:1,cents:1,source_label:"1 month"}]},months:6,change:()=>{}});
+export const PlanContext=createContext<{data:PlanSet;months:number;change:(n:number)=>void;budget:number;changeBudget:(n:number)=>void;hypotheticalPrice:number|null;changeHypotheticalPrice:(n:number|null)=>void}>({data:{region:"",tier:"",currency:"USD",plans:[{months:1,cents:1,source_label:"1 month"}]},months:6,change:()=>{},budget:2000,changeBudget:()=>{},hypotheticalPrice:null,changeHypotheticalPrice:()=>{}});
 const title=(n:number)=>n===1?"Monthly":n===3?"Quarterly":n===12?"Annual":n+"-month";
 export function DurationView(){
   const {months,change}=useContext(PlanContext);
@@ -56,5 +56,41 @@ export function ScheduleView(){
   return <section className={styles.schedule}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Purchase schedule</span><h2>How to cover your usage</h2></div><CheckCircle2 size={20}/></div>
     {best.counts.map((n,i)=>n>0&&<div className={styles.scheduleRow} key={i}><span>{n} × {title(data.plans[i].months)} membership</span><strong>{money(n*data.plans[i].cents)}</strong></div>)}
     <div className={styles.scheduleRow}><strong>Total subscription payments</strong><strong>{money(best.cents)}</strong></div><p>Assumes continuous access, unchanged prices, same membership tier and repeat purchases. Excludes taxes, promotions and auto-renewal. {best.covered>months?`${best.covered-months} month(s) of prepaid access are unused.`:"No unused access."} Verify terms before purchase.</p>
+  </section>
+}
+
+export function PlanBudgetView(){
+  const {data,change,budget,changeBudget}=useContext(PlanContext);
+  const costs=Array.from({length:24},(_,i)=>optimize(data.plans,i+1).cents);
+  const affordable=costs.reduce((last,c,i)=>c<=budget?i+1:last,0);
+  const max=Math.max(5000,Math.ceil(costs[23]/500)*500);
+  const spend=affordable?costs[affordable-1]:0;
+  return <section className={styles.weight}>
+    <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Budget planner</span><h2>How much access can you afford?</h2></div><span className={styles.number}>{money(budget)}</span></div>
+    <p>Set your maximum spend. We’ll find the longest continuous coverage within your budget, up to 24 months.</p>
+    <label className={styles.rangeLabel}>Maximum spend<input type="range" min={0} max={max} step={100} value={Math.min(budget,max)} onChange={e=>changeBudget(e.target.valueAsNumber)}/></label>
+    <div className={styles.budgetResult}><strong>{affordable} <small>months</small></strong><span>{money(spend)} used · {money(budget-spend)} left</span></div>
+    <button disabled={!affordable} onClick={()=>change(affordable||1)}>Explore this duration</button>
+  </section>
+}
+
+export function PriceStressView(){
+  const {data,months,hypotheticalPrice:override,changeHypotheticalPrice:setOverride}=useContext(PlanContext);
+  const longest=data.plans.reduce((a,b)=>a.months>b.months?a:b);
+  const short=data.plans.filter(p=>p.months!==longest.months);
+  if(!short.length)return null;
+  const ceiling=longestTermCeiling(data.plans,months);
+  const price=override??longest.cents;
+  const alternative=optimize(short,months).cents;
+  const scenario=optimize(data.plans.map(p=>p.months===longest.months?{...p,cents:price}:p),months);
+  const max=Math.max(500,Math.ceil(Math.max(longest.cents,optimize(short,24).cents)*1.5/100)*100);
+  return <section className={styles.weight}>
+    <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Price stress test</span><h2>How high can the {title(longest.months).toLowerCase()} price go?</h2></div><span className={styles.number}>{ceiling===null?"—":money(ceiling)}</span></div>
+    <p>For {months} months of access, this is the maximum price where the longest term strictly beats every shorter-term schedule.</p>
+    <div className={styles.stressPrices}><div><small>Verified price</small><strong>{money(longest.cents)}</strong></div><div><small>Hypothetical price</small><strong>{money(price)}</strong></div></div>
+    <label className={styles.rangeLabel}>Hypothetical {title(longest.months).toLowerCase()} price<input type="range" min={1} max={max} step={1} value={price} onChange={e=>setOverride(e.target.valueAsNumber)}/></label>
+    <div className={styles.presets}><button onClick={()=>setOverride(null)}>Reset to source price</button>{ceiling!==null&&<button onClick={()=>setOverride(ceiling)}>At last winning cent</button>}{ceiling!==null&&<button onClick={()=>setOverride(ceiling+1)}>One cent higher</button>}</div>
+    <div className={styles.budgetResult}><strong>{money(scenario.cents)}</strong><span>{scenario.cents<alternative?"Longer term reduces the total cost":scenario.cents===alternative?"No advantage over shorter terms":"Compare shorter terms"} · {money(alternative)} using shorter terms only</span></div>
+    <p className={styles.tableNote}>This is a hypothetical scenario, not a new source price. The original report remains unchanged.</p>
   </section>
 }

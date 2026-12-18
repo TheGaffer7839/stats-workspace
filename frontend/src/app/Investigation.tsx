@@ -4,21 +4,25 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { createLibrary, defineComponent, Renderer } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import Link from "next/link";
-import { ArrowUpRight, ArrowRight, Search, Link2, Layers3, Plane, ChartNoAxesCombined, Database, CheckCircle2, LoaderCircle, RotateCcw, ChevronDown, ExternalLink, Wallet, Goal } from "lucide-react";
+import Brand from "./Brand";
+import {readEntry} from "./entry-routing";
+import { ArrowUpRight, ArrowRight, Search, Link2, Layers3, Plane, ChartNoAxesCombined, Database, CheckCircle2, LoaderCircle, RotateCcw, ChevronDown, ExternalLink, Wallet, Goal, Copy, Download, Bookmark, Trash2 } from "lucide-react";
 import { parseMessage } from "@openuidev/lang-core";
 import sample from "./sample.json";
 import styles from "./investigation.module.css";
-import { descriptions, layoutSchema, defaultProgram, planProgram, footballProgram, validReport } from "./investigation-spec";
+import { descriptions, layoutSchema, defaultProgram, livePlanProgram, liveRateProgram, footballProgram, validReport } from "./investigation-spec";
 
-import { PlanContext, PlanVerdictView, DurationView, CostCurveView, PlanPricesView, ScheduleView } from "./PlanInstruments";
-import { firstLongTermSwitch, type PlanSet } from "./plan-math";
+import { PlanContext, PlanVerdictView, DurationView, CostCurveView, PlanPricesView, ScheduleView, PlanBudgetView, PriceStressView } from "./PlanInstruments";
+import { firstLongTermSwitch, optimize, money, type PlanSet } from "./plan-math";
 import { FootballContext, FootballVerdictView, CutoffCurveView, AdjustmentControlView, TierTableView, OpponentMixView } from "./FootballInstruments";
-import { blend, formatCutoff, formatPp, gridPoint, isFootballQuestion, weightLabel, type FootballEvidence } from "./football-math";
-import { rankSources, inspectCandidates, previewTable, discoveryQuery, type Comparison, type Candidate, type Source, type SourceCheck, type DocumentResult } from "./source-discovery";
+import { blend, formatCutoff, formatPp, gridPoint, weightLabel, type FootballEvidence } from "./football-math";
+import { rankSources, inspectCandidates, mergeCandidates, previewTable, discoveryQuery, type Comparison, type Candidate, type Source, type SourceCheck, type DocumentResult } from "./source-discovery";
 
-type Receipt = {provider:string; endpoint:string; reported_cost:{value:number}; completed_at?:string; run_id?:string; selection?:{discovery_rank:number|null; inspected_price:{amount:{value:number; currency:string}}}};
+import { AuditContext, EvidenceAuditView, ReceiptTrail, type Audit, type Receipt } from "./EvidenceInstruments";
 type Evidence = {comparison:Comparison; url:string; receipts:Receipt[]};
 type PlanEvidence = {data:PlanSet;url:string;receipts:Receipt[]};
+type Snapshot={id:string;savedAt:string;label:string;football:FootballEvidence|null;plan:PlanEvidence|null;report:Evidence;audit:Audit|null;program:string;cutoff:number;weight:number;months:number;t:number;budget?:number;hypotheticalPrice?:number|null};
+const HISTORY_KEY="breakpoint:investigations:v1";
 
 type ReportState = {c:Comparison;t:number;change:(value:number)=>void};
 const initial: ReportState = {c:sample.comparison as Comparison,t:0,change:()=>{}};
@@ -124,12 +128,17 @@ const CutoffCurve=defineComponent({name:"CutoffCurve",description:descriptions.C
 const AdjustmentControl=defineComponent({name:"AdjustmentControl",description:descriptions.AdjustmentControl,props:z.object({}),component:AdjustmentControlView});
 const TierTable=defineComponent({name:"TierTable",description:descriptions.TierTable,props:z.object({}),component:TierTableView});
 const OpponentMix=defineComponent({name:"OpponentMix",description:descriptions.OpponentMix,props:z.object({}),component:OpponentMixView});
+const EvidenceAudit=defineComponent({name:"EvidenceAudit",description:descriptions.EvidenceAudit,props:z.object({}),component:EvidenceAuditView});
+const PlanBudget=defineComponent({name:"PlanBudget",description:descriptions.PlanBudget,props:z.object({}),component:PlanBudgetView});
+const PriceStress=defineComponent({name:"PriceStress",description:descriptions.PriceStress,props:z.object({}),component:PriceStressView});
+const instruments=z.union([Verdict.ref,Weighting.ref,Records.ref,SeasonBars.ref,Exposure.ref,PlanVerdict.ref,Duration.ref,CostCurve.ref,PlanPrices.ref,Schedule.ref,FootballVerdict.ref,CutoffCurve.ref,AdjustmentControl.ref,TierTable.ref,OpponentMix.ref,EvidenceAudit.ref,PlanBudget.ref,PriceStress.ref]);
+const Pair=defineComponent({name:"Pair",description:"Two complementary instruments side by side",props:z.object({children:z.array(instruments).length(2)}),component:({props,renderNode})=><div className={styles.pair}>{renderNode(props.children)}</div>});
 const Report=defineComponent({
   name:"Report",description:"Comparison",
-  props:z.object({children:z.array(z.union([Verdict.ref,Weighting.ref,Records.ref,SeasonBars.ref,Exposure.ref,PlanVerdict.ref,Duration.ref,CostCurve.ref,PlanPrices.ref,Schedule.ref,FootballVerdict.ref,CutoffCurve.ref,AdjustmentControl.ref,TierTable.ref,OpponentMix.ref])),layout:layoutSchema.optional()}),
+  props:z.object({children:z.array(z.union([instruments,Pair.ref])),layout:layoutSchema.optional()}),
   component:({props,renderNode})=><div className={props.layout==="split"?styles.split:undefined}>{renderNode(props.children)}</div>
 });
-const library=createLibrary({root:"Report",components:[Report,Verdict,Weighting,Records,SeasonBars,Exposure,PlanVerdict,Duration,CostCurve,PlanPrices,Schedule,FootballVerdict,CutoffCurve,AdjustmentControl,TierTable,OpponentMix]});
+const library=createLibrary({root:"Report",components:[Report,Pair,Verdict,Weighting,Records,SeasonBars,Exposure,PlanVerdict,Duration,CostCurve,PlanPrices,Schedule,FootballVerdict,CutoffCurve,AdjustmentControl,TierTable,OpponentMix,EvidenceAudit,PlanBudget,PriceStress]});
 
 
 async function post(path:string,body:unknown){
@@ -157,9 +166,9 @@ const planQuestion="When is an annual Nintendo Switch Online membership cheaper 
 const airlineSource="https://anlane611.github.io/ids702-fall23/materials/unit1/miscMLR.html";
 const airlineQuestion="Historical airline data: which was more punctual, AA (Alaska Airlines) or AW (America West), across five cities?";
 const example="Who had the higher batting average, Derek Jeter or David Justice, 1995–1997?";
-const footballQuestion="Does having more possession make a football team more likely to win?";
+const footballQuestion="Do teams with higher completed-pass share win more often? (Premier League 2015/16)";
 export default function Investigation(){
-  const [claim,setClaim]=useState(footballQuestion);
+  const [claim,setClaim]=useState("");
   const [sourceUrl,setSourceUrl]=useState("");
   const [report,setReport]=useState<Evidence>(sample);
   const [plan,setPlan]=useState<PlanEvidence|null>(null);
@@ -167,10 +176,17 @@ export default function Investigation(){
   const [cutoff,setCutoff]=useState(50);
   const [weight,setWeight]=useState(0);
   const [months,setMonths]=useState(6);
-  const [choices,setChoices]=useState<{items:Candidate[];receipts:Receipt[];question:string}|null>(null);
+  const [budget,setBudget]=useState(2000);
+  const [hypotheticalPrice,setHypotheticalPrice]=useState<number|null>(null);
+  const [choices,setChoices]=useState<{items:Candidate[];receipts:Receipt[];question:string;checks:SourceCheck[]}|null>(null);
+  const [audit,setAudit]=useState<Audit|null>(null);
+  const [pending,setPending]=useState(false);
+  const [copyStatus,setCopyStatus]=useState("");
+  const [history,setHistory]=useState<Snapshot[]>([]);
+  const [savedAt,setSavedAt]=useState<string|null>(null);
   const [label,setLabel]=useState(footballQuestion);
   const [isLive,setIsLive]=useState(false);
-  const [search,setSearch]=useState<{sources:Source[];receipts:Receipt[];claim:string;query:string;checks:SourceCheck[]}|null>(null);
+  const [search,setSearch]=useState<{sources:Source[];receipts:Receipt[];claim:string;query:string;checks:SourceCheck[];candidates:Candidate[]}|null>(null);
   const [stage,setStage]=useState<"search"|"inspect"|"compose"|null>(null);
   const [flow,setFlow]=useState<"live"|"football">("football");
   const [t,change]=useState(0);
@@ -178,6 +194,7 @@ export default function Investigation(){
   const [streaming,setStreaming]=useState(false);
   const [busy,setBusy]=useState(false);
   const [booting,setBooting]=useState(true);
+  const [showReport,setShowReport]=useState(true);
   const bootRef=useRef(false);
   const [preview,setPreview]=useState<string[][]>([]);
   const [message,setMessage]=useState("");
@@ -185,7 +202,7 @@ export default function Investigation(){
   let footballInsight:ReactNode=null;
   if(footballPoint){
     const rawEnd=blend(footballPoint,0), adjustedEnd=blend(footballPoint,1);
-    const side=(leader:string)=>leader==="above"?"more possession":leader==="below"?"less possession":"neither side";
+    const side=(leader:string)=>leader==="above"?"higher pass share":leader==="below"?"lower pass share":"neither side";
     const size=(gap:number)=>(Math.abs(gap)*100).toFixed(1)+" pp";
     if(rawEnd.leader!=="tied"&&adjustedEnd.leader!=="tied"&&rawEnd.leader!==adjustedEnd.leader){
       footballInsight=<p>At ≥{formatCutoff(footballPoint.threshold)} completed-pass share, <strong>{side(rawEnd.leader)}</strong> leads by {size(rawEnd.gap)} as played. Weight opponent tiers equally and <strong>{side(adjustedEnd.leader)}</strong> leads by {size(adjustedEnd.gap)}.</p>;
@@ -196,6 +213,7 @@ export default function Investigation(){
     }
   }
   async function streamLayout(payload:Record<string,unknown>,kind:"rates"|"plans"|"football",fallback:string){
+    const requireAudit=payload.live===true;
     setStreaming(true);
     try{
       const response=await fetch("/api/investigation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(40000)});
@@ -207,27 +225,27 @@ export default function Investigation(){
         generated+=decoder.decode(value,{stream:!done});
         if(generated.length>4000){await reader.cancel();throw Error("Layout too long")}
         const content=parseMessage(generated,{streaming:!done}).content;
-        if(validReport(content,kind))setProgram(content);
+        if(validReport(content,kind,requireAudit))setProgram(content);
         if(done)break;
       }
-      if(!validReport(generated,kind))throw Error("Invalid generated layout");
+      if(!validReport(generated,kind,requireAudit))throw Error("Invalid generated layout");
       setProgram(parseMessage(generated).content);setMessage("AI-generated OpenUI report");
     }catch(error){setProgram(fallback);setMessage("Default OpenUI layout · "+(error instanceof Error?error.message:"generation unavailable"));}
     finally{setStreaming(false)}
   }
   async function openFootball(question:string,fallbackToSaved=false,onData?:()=>void){
-    setBusy(true);setFlow("football");setStage("inspect");setChoices(null);setSearch(null);setPreview([]);
+    setBusy(true);setPending(true);setFlow("football");setStage("inspect");setChoices(null);setSearch(null);setPreview([]);
     setMessage("Loading curated open football evidence…");
     try{
       const data=await loadFootballPack();
-      setFootball(data);setPlan(null);setCutoff(50);setWeight(0);setLabel(question);setIsLive(false);change(0);
+      setShowReport(true);setFootball(data);setPlan(null);setAudit(null);setPending(false);setSavedAt(null);setCutoff(50);setWeight(0);setLabel(question);setIsLive(false);change(0);
       setProgram(footballProgram);setMessage("Preparing the report…");onData?.();
       setStage("compose");
       const point=gridPoint(data.grid,50);
       await streamLayout({claim:question,kind:"football",reversal:point.crossing_weight!==null,periods:point.tiers.length,segment:"opponent tier",metric:"Win rate"},"football",footballProgram);
     }catch(error){
       if(fallbackToSaved){
-        setFootball(null);setPlan(null);setReport(sample);setProgram(defaultProgram);setLabel(example);setClaim(example);setIsLive(false);
+        setFootball(null);setPlan(null);setAudit(null);setPending(false);setReport(sample);setProgram(defaultProgram);setLabel(example);setClaim(example);setIsLive(false);
         setMessage("Football evidence pack unavailable. Showing the saved baseball example instead.");
       }else{
         setMessage((error instanceof Error?error.message.replace(/[.]+$/, ""):"Connection failed")+". Previous report retained.");
@@ -237,95 +255,150 @@ export default function Investigation(){
   useEffect(()=>{
     if(bootRef.current)return;
     bootRef.current=true;
-    void openFootball(footballQuestion,true,()=>setBooting(false)).finally(()=>setBooting(false));
+    queueMicrotask(()=>{
+      try{
+        const items:unknown=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");
+        if(Array.isArray(items))setHistory(items.filter(x=>x&&typeof x.id==="string"&&typeof x.label==="string"&&typeof x.program==="string"&&typeof x.savedAt==="string").slice(0,8));
+      }catch{/* Storage is optional. */}
+    });
+    queueMicrotask(()=>{
+    const entry=readEntry(window.location.search);
+    if(entry.kind==="football")void openFootball(footballQuestion,true,()=>setBooting(false)).finally(()=>setBooting(false));
+    else if(entry.kind==="baseball"){reset();setBooting(false);}
+    else{
+      setShowReport(false);setBooting(false);setClaim(entry.question);
+      void run(entry.kind==="airline"?airlineSource:undefined,entry.question);
+    }
+    });
     // Run once on mount; the boot ref guards React strict-mode double effects.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
-  async function checkSources(sources:Source[],question:string,prior:Receipt[],previousChecks:SourceCheck[],requireReview:boolean){
+  async function checkSources(sources:Source[],question:string,prior:Receipt[],previousChecks:SourceCheck[],requireReview:boolean,priorCandidates:Candidate[]=[]){
     setStage("inspect");
     setMessage(`Checking ${sources.length} source${sources.length===1?"":"s"} for usable data…`);
     const result=await post("backend/evidence/fetch",{urls:sources.map(s=>s.url)});
     const docs=result.documents as DocumentResult[];
-    const {checks,candidates}=inspectCandidates(question,sources,docs,result.errors??[]);
+    const inspected=inspectCandidates(question,sources,docs,result.errors??[]);
+    const checks=inspected.checks;
+    const checkedUrls=new Set(checks.map(c=>c.url));
+    const candidates=mergeCandidates([...priorCandidates.filter(c=>!checkedUrls.has(c.url)),...inspected.candidates]);
     const receipts=[...prior,result.receipt as Receipt];
     const allChecks=[...previousChecks.filter(p=>!checks.some(c=>c.url===p.url)),...checks];
-    setSearch(current=>current&&current.claim===question?{...current,receipts,checks:allChecks}:current);
+    setSearch(current=>current&&current.claim===question?{...current,receipts,checks:allChecks,candidates}:current);
     if(!candidates.length){
       setPreview(previewTable(docs));
-      setMessage("No compatible data in these sources. Try another source or a more specific question. Previous report retained.");
+      setMessage("No compatible data in these sources. Try another source or a more specific question.");
       return;
     }
     if(requireReview||candidates.length>1){
-      setChoices({items:candidates,receipts,question});
+      setChoices({items:candidates,receipts,question,checks:allChecks});
       setMessage("Review the extracted comparison before generating your report.");
       return;
     }
-    await compose(candidates[0],receipts,question);
+    await compose(candidates[0],receipts,question,candidates,allChecks);
   }
   async function run(url?:string,questionOverride?:string,batch?:Source[]){
-    if(!url&&!batch&&isFootballQuestion(claim)){
-      setSearch(null);setChoices(null);setPreview([]);
-      await openFootball(claim.trim());
-      return;
-    }
-    setBusy(true);setPreview([]);setChoices(null);
+    setPending(true);setFlow("live");setBusy(true);setPreview([]);setChoices(null);
     try{
       if(!url&&!batch){
         setSearch(null);setFlow("live");setStage("search");
         setMessage("Searching via Monid…");
-        const question=claim.trim();
+        const question=(questionOverride??claim).trim();
         const query=discoveryQuery(question);
         const result=await post("backend/evidence/search",{claim:query});
         const sources=rankSources(question,result.sources);
         const receipts=[result.receipt as Receipt];
-        setSearch({sources,receipts,claim:question,query,checks:[]});
+        setSearch({sources,receipts,claim:question,query,checks:[],candidates:[]});
         if(!sources.length){setMessage("No readable HTML sources found. Try a specific source URL.");return;}
         await checkSources(sources.slice(0,3),question,receipts,[],true);
         return;
       }
       const question=questionOverride??search?.claim??claim;
       const sources=batch??[search?.sources.find(s=>s.url===url)??{url:url!}];
-      await checkSources(sources,question,questionOverride?[]:search?.receipts??[],questionOverride?[]:search?.checks??[],!questionOverride);
+      await checkSources(sources,question,questionOverride?[]:search?.receipts??[],questionOverride?[]:search?.checks??[],true,questionOverride?[]:search?.candidates??[]);
     }catch(error){
       setMessage((error instanceof Error?error.message.replace(/[.]+$/, ""):"Connection failed")+". Previous report retained.");
     }finally{setBusy(false);setStage(null)}
   }
-  async function compose(selected:Candidate,receipts:Receipt[],question:string){
+  async function compose(selected:Candidate,receipts:Receipt[],question:string,candidates:Candidate[],checks:SourceCheck[]){
       setStage("compose");
       const kind=selected.plan?"plans":"rates";
-      setFootball(null);
-      if(selected.plan){setPlan({data:selected.plan,url:selected.url,receipts});setMonths(6);}
+      setShowReport(true);setFootball(null);
+      if(selected.plan){setPlan({data:selected.plan,url:selected.url,receipts});setMonths(6);setBudget(2000);setHypotheticalPrice(null);}
       else if(selected.comparison){setPlan(null);setReport({comparison:selected.comparison,url:selected.url,receipts});}
       else return;
-      setChoices(null);setSearch(null);setLabel(question);setIsLive(true);
-      change(0);setProgram(kind==="plans"?planProgram:defaultProgram);
+      setChoices(null);setSearch(null);setLabel(question);setIsLive(true);setPending(false);setSavedAt(null);setAudit({selected,candidates,checks,receipts});
+      change(0);setProgram(kind==="plans"?livePlanProgram:liveRateProgram);
       setMessage("Preparing the report…");
-      const payload=selected.plan?{claim:question,kind,periods:selected.plan.plans.length,segment:selected.plan.region,metric:"Subscription cost"}:
-        {claim:question,kind,reversal:selected.comparison!.crossing!==null,periods:selected.comparison!.periods.length,segment:segment(selected.comparison!),metric:metric(selected.comparison!)};
-      try{await streamLayout(payload,kind,kind==="plans"?planProgram:defaultProgram);}finally{setStage(null)}
+      const payload=selected.plan?{claim:question,kind,live:true,sources:checks.length,periods:selected.plan.plans.length,segment:selected.plan.region,metric:"Subscription cost"}:
+        {claim:question,kind,live:true,sources:checks.length,reversal:selected.comparison!.crossing!==null,periods:selected.comparison!.periods.length,segment:segment(selected.comparison!),metric:metric(selected.comparison!)};
+      try{await streamLayout(payload,kind,kind==="plans"?livePlanProgram:liveRateProgram);}finally{setStage(null)}
   }
 
-  const reset=()=>{setFootball(null);setPlan(null);setChoices(null);setSearch(null);setClaim(example);setPreview([]);setReport(sample);setProgram(defaultProgram);change(0);setMessage("");setLabel(example);setIsLive(false);setCutoff(50);setWeight(0)};
+  const reset=()=>{setShowReport(true);setFootball(null);setPlan(null);setAudit(null);setPending(false);setSavedAt(null);setChoices(null);setSearch(null);setClaim(example);setPreview([]);setReport(sample);setProgram(defaultProgram);change(0);setMessage("");setCopyStatus("");setLabel(example);setIsLive(false);setCutoff(50);setWeight(0)};
   const runPreset=(url:string,question:string)=>{setClaim(question);setSearch(null);void run(url,question)};
   const remaining=search?.sources.filter(s=>!search.checks.some(c=>c.url===s.url))??[];
   const longTermSwitch=plan?firstLongTermSwitch(plan.data.plans):null;
   const crossing=report.comparison.crossing;
   const initialLeader=report.comparison.pooled[0]>=report.comparison.pooled[1]?report.comparison.groups[0]:report.comparison.groups[1];
   const adjustedLeader=report.comparison.equal[0]>=report.comparison.equal[1]?report.comparison.groups[0]:report.comparison.groups[1];
+  function persistHistory(items:Snapshot[]){
+    try{localStorage.setItem(HISTORY_KEY,JSON.stringify(items));setHistory(items);return true;}
+    catch{setCopyStatus("Browser storage is full or disabled. Export the finding instead.");return false;}
+  }
+  function saveFinding(){
+    const item:Snapshot={id:crypto.randomUUID(),savedAt:new Date().toISOString(),label,football,plan,report,audit,program,cutoff,weight,months,t,budget,hypotheticalPrice};
+    if(persistHistory([item,...history].slice(0,8)))setCopyStatus("Investigation saved on this device");
+  }
+  function reopen(item:Snapshot){
+    const kind=item.football?"football":item.plan?"plans":"rates";
+    if(!validReport(item.program,kind,!!item.audit)){setCopyStatus("Saved investigation is incompatible with this version.");return;}
+    setShowReport(true);setFootball(item.football);setPlan(item.plan);setReport(item.report);setAudit(item.audit);setProgram(item.program);
+    setLabel(item.label);setClaim(item.label);setSavedAt(item.savedAt);setIsLive(false);
+    setCutoff(item.cutoff);setWeight(item.weight);setMonths(item.months);change(item.t);setBudget(item.budget??2000);setHypotheticalPrice(item.hypotheticalPrice??null);
+    setPending(false);setSearch(null);setChoices(null);setPreview([]);setMessage("Reopened saved investigation · no new Monid calls");setCopyStatus("");
+  }
+  function finding(){
+    if(football&&footballPoint){
+      const v=blend(footballPoint,weight);
+      return [label, "Completed-pass share cutoff: "+formatCutoff(cutoff)+"; opponent tier adjustment: "+weightLabel(weight),
+        "Higher share: "+rate(v.above)+"; lower share: "+rate(v.below)+"; gap: "+formatPp(v.gap),
+        "Descriptive association, not causation. "+football.dataset.competition+" "+football.dataset.season+"; "+football.dataset.source_repo+"/tree/"+football.dataset.source_commit].join("\n");
+    }
+    if(plan){
+      const best=optimize(plan.data.plans,months);
+      return [label,months+" months of "+plan.data.tier+" access in "+plan.data.region+": "+money(best.cents),
+        "Purchase schedule: "+best.counts.flatMap((count,i)=>count?[count+" × "+plan.data.plans[i].months+"-month term"]:[]).join(", "),
+        "Assumes unchanged prices, same tier, continuous access; excludes taxes and promotions.",plan.url].join("\n");
+    }
+    const c=report.comparison, scores=c.pooled.map((v,i)=>v+(c.equal[i]-v)*t);
+    return [label,metric(c)+" · "+weightLabel(t)+" equal-segment reweighting",c.groups.map((g,i)=>g+": "+rate(scores[i])).join("; "),
+      "Descriptive comparison; verify source scope.",report.url].join("\n");
+  }
+  async function copyFinding(){
+    try{await navigator.clipboard.writeText(finding());setCopyStatus("Copied finding and source");}
+    catch{setCopyStatus("Clipboard unavailable; use Export instead.");}
+  }
+  function exportFinding(){
+    const blob=new Blob([finding()+"\n\n"+JSON.stringify({schema:"breakpoint-investigation-v1",label,mode:savedAt?"saved":football?"curated":isLive?"live":"saved",settings:{cutoff,weight,months,t,budget,hypotheticalPrice},evidence:football??plan??report,audit,openui:program},null,2)],{type:"text/plain"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download="breakpoint-investigation.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
   const steps=flow==="football"?["Evidence pack","Cutoff grid","Compose report"]:["Find sources","Inspect data","Build report"];
   return <main className={styles.page}>
     <header className={styles.topbar}>
-      <Link className={styles.brand} href="/"><span className={styles.logo}><span/><span/></span>Breakpoint<span className={styles.brandDot}>.</span></Link>
-      <div className={styles.topActions}><span className={styles.connection}><span/> Investigation workspace</span><Link href="/lab">Analysis lab <ArrowUpRight size={15}/></Link></div>
+      <Brand/>
+      <div className={styles.topActions}><Link href="/">New question</Link><Link href="/decision">Buy vs pay per use <ArrowUpRight size={15}/></Link><Link href="/lab">Analysis lab <ArrowUpRight size={15}/></Link></div>
     </header>
     <div className={styles.shell}>
       <aside className={styles.sidebar}>
         <div className={styles.sideHeading}>Explore</div>
+        <Link className={styles.decisionLink} href="/decision"><span className={styles.caseIcon}><Wallet size={18}/></span><span><strong>Buy or keep paying?</strong><small>Live product prices · usage crossover</small></span><ArrowUpRight size={13}/></Link>
         <button className={styles.caseButton} disabled={busy} onClick={()=>{setClaim(footballQuestion);void openFootball(footballQuestion)}}>
-          <span className={styles.caseIcon}><Goal size={18}/></span><span><strong>Football possession</strong><small>Premier League 2015/16 · 380 matches</small></span>
+          <span className={styles.caseIcon}><Goal size={18}/></span><span><strong>Football possession</strong><small>Saved case · 380 matches</small></span>
         </button>
-        <button className={styles.caseButton} disabled={busy} onClick={()=>runPreset(planSource,planQuestion)}>
-          <span className={styles.caseIcon}><Wallet size={18}/></span><span><strong>Subscription costs</strong><small>Monthly vs annual</small></span>
+        <button className={styles.caseButton} disabled={busy} onClick={()=>{setClaim(planQuestion);void run(undefined,planQuestion)}}>
+          <span className={styles.caseIcon}><Wallet size={18}/></span><span><strong>Subscription costs</strong><small>Live search · monthly vs annual</small></span>
         </button>
         <button className={styles.caseButton} disabled={busy} onClick={()=>runPreset(sample.url,example)}>
           <span className={styles.caseIcon}><ChartNoAxesCombined size={18}/></span><span><strong>Baseball</strong><small>Batting averages</small></span>
@@ -334,14 +407,15 @@ export default function Investigation(){
           <span className={styles.caseIcon}><Plane size={18}/></span><span><strong>Airline punctuality</strong><small>Historical flight data</small></span>
         </button>
         <button className={styles.reset} onClick={reset} disabled={busy}><RotateCcw size={15}/> Load saved example</button>
+        {!!history.length&&<div className={styles.history}><div className={styles.sideHeading}>Saved investigations</div>{history.map(item=><div key={item.id} className={styles.historyRow}><button title={item.label} disabled={busy} onClick={()=>reopen(item)}><Bookmark size={14}/><span>{item.label}</span></button><button aria-label={"Remove "+item.label} onClick={()=>persistHistory(history.filter(x=>x.id!==item.id))}><Trash2 size={13}/></button></div>)}</div>}
         <div className={styles.sideBottom}><Layers3 size={18}/><strong>Evidence first.</strong><p>Monid retrieves live sources and pinned open-data packs cover match-level evidence. Tested calculations power the result. OpenUI composes your workspace.</p><a href="/breakpoint.html">Offline example <ArrowUpRight size={13}/></a></div>
       </aside>
       <div className={styles.workspace}>
-        <div className={styles.intro}><div><h1>Find what changes the answer.</h1><p>Investigate a comparison and explore which assumptions change the conclusion.</p></div></div>
+        <div className={styles.intro}><div><span className={styles.heroKicker}><span/> Live evidence, tested calculations</span><h1>Investigate a comparison.</h1><p>Find the evidence, then change the assumptions to see if the answer still holds.</p></div></div>
         <div className={styles.composer}>
           <form onSubmit={e=>{e.preventDefault();void run()}} className={styles.claimForm}>
-            <Search size={20}/><textarea aria-label="Claim" placeholder="Ask a comparison question..." required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
-              onChange={e=>{setClaim(e.target.value);setPreview([]);setChoices(null);setSearch(null);setMessage("")}}/>
+            <Search size={20}/><textarea aria-label="Claim" placeholder="When does a Nintendo Switch Online annual membership become cheaper?" required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
+              onChange={e=>{setClaim(e.target.value);setPreview([]);setChoices(null);setSearch(null);setMessage("");setCopyStatus("")}}/>
             <button className={styles.primary} disabled={busy||claim.trim().length<3}>{busy?<LoaderCircle className={styles.spin} size={17}/>:<ArrowRight size={17}/>} Investigate</button>
           </form>
           <details className={styles.urlDetails}><summary><Link2 size={14}/> Use a specific source <ChevronDown size={14}/></summary>
@@ -350,6 +424,7 @@ export default function Investigation(){
               <button disabled={busy||!sourceUrl.trim()}>Analyze URL</button>
             </form>
           </details>
+          <div className={styles.composerFoot}><span><span className={styles.onlineDot}/> Monid live discovery · free endpoints only</span><button type="button" disabled={busy} onClick={()=>{setClaim(planQuestion);void run(undefined,planQuestion)}}>Try a live investigation <ArrowUpRight size={12}/></button></div>
         </div>
         {busy&&<div className={styles.pipeline} aria-label="Investigation progress">{(["search","inspect","compose"] as const).map((step,i)=><span key={step} className={stage===step?styles.pipelineActive:""}>{stage===step?<LoaderCircle className={styles.spin} size={14}/>:<span className={styles.stageDot}/>} {steps[i]}</span>)}</div>}
         <div className={styles.status} role="status">{busy&&<LoaderCircle className={styles.spin} size={15}/>} {message||null}</div>
@@ -357,40 +432,52 @@ export default function Investigation(){
           <table><tbody>{preview.map((row,i)=><tr key={i}>{row.slice(0,12).map((cell,j)=>
             <td key={j}>{cell.slice(0,100)}</td>)}</tr>)}</tbody></table></details>}
         {choices&&<div className={styles.sources}>
-          <div className={styles.cardHeader}><div><h2>Review the evidence</h2><p className={styles.sourceHint}>Select the data that answers your question. Nothing is calculated from an unrecognized table.</p></div><Database size={20}/></div>
+          <div className={styles.cardHeader}><div><h2>Review the evidence</h2><p className={styles.sourceHint}>Select the data that matches your question. Verify the source, scope and prices or counts before proceeding.</p></div><Database size={20}/></div>
           {choices.items.map((item,i)=><div className={styles.candidate} key={item.url+":"+item.table+":"+i}>
-            <div className={styles.cardHeader}><div><strong>{item.plan?item.plan.region+" · "+item.plan.tier+" membership":item.comparison?.groups.join(" vs ")}</strong><small>{item.plan?item.plan.plans.length+" subscription terms":item.comparison?.periods.length+" "+segments(item.comparison!)} · {item.match}</small></div><button disabled={busy} onClick={async()=>{setBusy(true);try{await compose(item,choices.receipts,choices.question)}finally{setBusy(false)}}}>Use data <ArrowRight size={14}/></button></div>
+            <div className={styles.cardHeader}><div><strong>{item.plan?item.plan.region+" · "+item.plan.tier+" membership":item.comparison?.groups.join(" vs ")}</strong><small>{item.plan?item.plan.plans.length+" subscription terms":item.comparison?.periods.length+" "+segments(item.comparison!)} · {item.match}</small></div><button disabled={busy} onClick={async()=>{setBusy(true);try{await compose(item,choices.receipts,choices.question,choices.items,choices.checks)}finally{setBusy(false)}}}>Use data <ArrowRight size={14}/></button></div>
+            <div className={styles.candidateStats}>{item.plan?item.plan.plans.map(p=><div key={p.months}><small>{p.months} mo</small><strong>{money(p.cents)}</strong></div>):item.comparison?.groups.map((g,j)=><div key={g}><small>{g}</small><strong>{rate(item.comparison!.pooled[j])}</strong></div>)}</div>
             <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title||new URL(item.url).hostname} <ExternalLink size={12}/></a>
             <details><summary>Preview source table {item.table}</summary><div className={styles.previewTable}><table><tbody>{item.rows.slice(0,5).map((row,j)=><tr key={j}>{row.slice(0,10).map((cell,k)=><td key={k}>{cell.slice(0,100)}</td>)}</tr>)}</tbody></table></div></details>
           </div>)}
+          {!!remaining.length&&<button disabled={busy} onClick={()=>run(undefined,undefined,remaining.slice(0,3))}><Search size={14}/> Check {Math.min(remaining.length,3)} more sources</button>}
         </div>}
         {search&&<details className={styles.sources} open={!choices&&(!busy||stage==="inspect")}>
           <summary className={styles.searchSummary}><strong>Source discovery</strong><span>{search.checks.length}/{search.sources.length} checked · USD {search.receipts.reduce((sum,r)=>sum+r.reported_cost.value,0).toFixed(2)}</span></summary>
           <p className={styles.sourceHint}>Search: {search.query}</p>
           {search.sources.map(s=>{const checked=search.checks.find(c=>c.url===s.url);return <div className={styles.sourceRow} key={s.url}><Database size={17}/><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title||s.url}{s.snippet&&<p>{s.snippet}</p>}<small>{new URL(s.url).hostname}</small>{checked&&<small className={checked.status==="matched"?styles.matchGood:styles.matchBad}>{checked.detail}</small>}</a><button disabled={busy} onClick={()=>run(s.url)}>{checked?"Retry":"Inspect"} <ArrowRight size={13}/></button></div>})}
+          {search.claim===planQuestion&&!busy&&<button onClick={()=>runPreset(planSource,planQuestion)}>Use the official pricing page directly <ArrowUpRight size={13}/></button>}
           {!!remaining.length&&!busy&&<button className={styles.primary} onClick={()=>run(undefined,undefined,remaining.slice(0,3))}>Inspect next {Math.min(3,remaining.length)} sources <ArrowRight size={14}/></button>}
-          <details className={styles.discoveryReceipt}><summary>Monid operations</summary>{search.receipts.map((r,i)=><div className={styles.receipt} key={i}><span>{r.provider} {r.endpoint}</span><strong>USD {r.reported_cost.value}</strong><small>{r.run_id}</small></div>)}</details>
+          <details className={styles.discoveryReceipt}><summary>Monid operations</summary><ReceiptTrail receipts={search.receipts}/></details>
         </details>}
-        {!booting&&(search||choices||busy)&&stage!=="compose"&&<p className={styles.previousReport}>Previous report · Results below are not an answer to the new investigation.</p>}
-        {booting?<div className={styles.bootCard}><LoaderCircle className={styles.spin} size={18}/> Loading curated football evidence…</div>:<>
+        {!booting&&showReport&&pending&&stage!=="compose"&&<p className={styles.previousReport}>Previous report · Results below are not an answer to the new investigation.</p>}
+        {booting?<div className={styles.bootCard}><LoaderCircle className={styles.spin} size={18}/> Loading curated football evidence…</div>:showReport?<>
         {football?<>
           <div className={styles.reportHeader}>
             <div>
-              <div className={styles.sourceState}><CheckCircle2 size={15}/>Curated open data<span>·</span>{football.dataset.source} · {football.dataset.competition} {football.dataset.season}<span>·</span>{football.dataset.match_count} matches</div>
+              <div className={styles.sourceState}><CheckCircle2 size={15}/>Saved case study <span>·</span>{football.dataset.source} · {football.dataset.competition} {football.dataset.season}<span>·</span>{football.dataset.match_count} matches</div>
               <h2>{label}</h2><p>{football.dataset.metric} as a possession proxy · win rate above vs below the cutoff</p>
             </div>
-            {footballPoint&&<div className={styles.breakpoint}><span>{footballPoint.crossing_weight!==null?"Tier adjustment flips it at":"No tier-adjustment tie here"}</span><strong>{footballPoint.crossing_weight!==null?weightLabel(footballPoint.crossing_weight):"—"}</strong></div>}
+            {footballPoint&&<div className={styles.breakpoint}><span>{footballPoint.crossing_weight!==null?"Equal-tier reweighting ties at":"No tier-adjustment tie here"}</span><strong>{footballPoint.crossing_weight!==null?weightLabel(footballPoint.crossing_weight):"—"}</strong></div>}
           </div>
           <div className={styles.insight}><span className={styles.insightIcon}>↗</span>{footballInsight}</div>
-        </>:plan?<div className={styles.reportHeader}><div><div className={styles.sourceState}><CheckCircle2 size={15}/>Live evidence · {plan.data.plans.length} subscription terms</div><h2>{label}</h2><p>{plan.data.region} · {plan.data.tier} membership · USD</p></div>{longTermSwitch!==null&&<div className={styles.breakpoint}><span>First longest-term win</span><button className={styles.breakpointButton} onClick={()=>setMonths(longTermSwitch)}>{longTermSwitch} mo <ArrowUpRight size={14}/></button></div>}</div>:<>
+        </>:plan?<div className={styles.reportHeader}><div><div className={styles.sourceState}><CheckCircle2 size={15}/>{savedAt?"Saved investigation":"Live evidence"} · {plan.data.plans.length} subscription terms</div><h2>{label}</h2><p>{plan.data.region} · {plan.data.tier} membership · USD</p></div>{longTermSwitch!==null&&<div className={styles.breakpoint}><span>First longest-term win</span><button className={styles.breakpointButton} onClick={()=>setMonths(longTermSwitch)}>{longTermSwitch} mo <ArrowUpRight size={14}/></button></div>}</div>:<>
           <div className={styles.reportHeader}><div><div className={styles.sourceState}><CheckCircle2 size={15}/>{isLive?"Live evidence":"Saved evidence"}<span>·</span>{report.comparison.periods.length} {segments(report.comparison)}</div><h2>{label}</h2><p>{report.comparison.groups.join(" vs ")} · {metric(report.comparison)}</p></div>
             {crossing!==null&&<div className={styles.breakpoint}><span>Ranking flips at</span><strong>{(100*crossing).toFixed(2)}%</strong></div>}
           </div>
           {crossing!==null&&<div className={styles.insight}><span className={styles.insightIcon}>↗</span><p><strong>{initialLeader}</strong> leads overall, but <strong>{adjustedLeader}</strong> leads when each {segment(report.comparison).toLowerCase()} is weighted equally.</p></div>}
         </>}
-        {football?<FootballContext.Provider value={{data:football,threshold:cutoff,weight,changeThreshold:setCutoff,changeWeight:setWeight}}><Renderer library={library} response={program} isStreaming={streaming}/></FootballContext.Provider>:plan?<PlanContext.Provider value={{data:plan.data,months,change:setMonths}}><Renderer library={library} response={program} isStreaming={streaming}/></PlanContext.Provider>:<Context.Provider value={{c:report.comparison,t,change}}>
+        <div className={styles.reportActions}>{savedAt&&<small>Saved {new Date(savedAt).toLocaleDateString()}</small>}<span role="status" className={styles.sourceHint}>{copyStatus}</span><button onClick={saveFinding} disabled={busy}><Bookmark size={14}/> Save</button><button onClick={copyFinding}><Copy size={14}/> Copy finding</button><button onClick={exportFinding}><Download size={14}/> Export evidence</button></div>
+        <AuditContext.Provider value={{audit,select:(candidate)=>{
+          if(!audit||busy)return;
+          // Same report kind and dimensions, chosen explicitly by the user.
+          if(candidate.plan){setPlan({data:candidate.plan,url:candidate.url,receipts:audit.receipts});setHypotheticalPrice(null);setBudget(2000);}
+          else if(candidate.comparison)setReport({comparison:candidate.comparison,url:candidate.url,receipts:audit.receipts});
+          setAudit({...audit,selected:candidate});setCopyStatus("");
+        }}}>
+        {football?<FootballContext.Provider value={{data:football,threshold:cutoff,weight,changeThreshold:setCutoff,changeWeight:setWeight}}><Renderer library={library} response={program} isStreaming={streaming}/></FootballContext.Provider>:plan?<PlanContext.Provider value={{data:plan.data,months,change:setMonths,budget,changeBudget:setBudget,hypotheticalPrice,changeHypotheticalPrice:setHypotheticalPrice}}><Renderer library={library} response={program} isStreaming={streaming}/></PlanContext.Provider>:<Context.Provider value={{c:report.comparison,t,change}}>
           <Renderer library={library} response={program} isStreaming={streaming}/>
         </Context.Provider>}
+        </AuditContext.Provider>
         {football?<details className={styles.evidence}>
           <summary><Database size={17}/> Dataset, method and limits <ChevronDown size={15}/></summary>
           <div className={styles.provenance}><dl>
@@ -403,12 +490,12 @@ export default function Investigation(){
             <dt>Limits</dt><dd>One season, descriptive not causal. Completed-pass share is a proxy for possession. Final-table tiers are season-long and partly reflect these matches; venue, red cards, game state and score effects are not adjusted. No confidence intervals are shown. Verify definitions before reusing the conclusion.</dd>
             <dt>Built</dt><dd><code>{football.dataset.builder}</code> · {football.dataset.built_at}</dd>
           </dl></div>
-        </details>:<details className={styles.evidence}><summary><Database size={17}/> Evidence and Monid costs <ChevronDown size={15}/></summary>
+        </details>:!audit&&<details className={styles.evidence}><summary><Database size={17}/> Evidence and Monid costs <ChevronDown size={15}/></summary>
           <a href={plan?.url??report.url} target="_blank" rel="noopener noreferrer">{plan?.url??report.url} <ExternalLink size={13}/></a>
           {(plan?.receipts??report.receipts).map((r,i)=><div className={styles.receipt} key={i}><span>{r.provider} {r.endpoint}</span><strong>USD {r.reported_cost.value}</strong><small>{r.completed_at}</small>{r.selection&&<div className={styles.toolSteps}><span>Discover · {r.selection.discovery_rank===null?"approved endpoint fallback":"rank "+r.selection.discovery_rank}</span><span>Inspect · USD {r.selection.inspected_price.amount.value}</span><span>Run · verified USD {r.reported_cost.value}</span>{r.run_id&&<small>Run {r.run_id}</small>}</div>}</div>)}
           <p>Verify that the source and extracted values match your question before using the conclusion.</p>
         </details>}
-        </>}
+        </>:null}
       </div>
     </div>
   </main>;

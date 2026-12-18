@@ -1,11 +1,10 @@
-import Investigation from "./Investigation";
+import Start from "./Start";
 
 export const metadata = {
   title: "Breakpoint · Find what changes the answer",
-  description:
-    "OpenUI-composed evidence investigations: move the cutoff and the weighting to see where a claim weakens, disappears or reverses.",
+  description: "Compare real evidence and see when your decisions change.",
 };
 
 export default function HomePage() {
-  return <Investigation />;
+  return <Start />;
 }

@@ -35,3 +35,21 @@ export function firstLongTermSwitch(plans:Plan[]):number|null {
   for(let m=1;m<=24;m++)if(optimize(plans,m).cents<optimize(short,m).cents)return m;
   return null;
 }
+
+// Highest integer-cent price for the longest term at which it is strictly
+// beneficial compared with every schedule of shorter terms, for this duration.
+// Monotonicity: increasing one term price cannot decrease the optimum.
+export function longestTermCeiling(plans:Plan[],months:number):number|null{
+  if(plans.length<2)return null;
+  const longest=Math.max(...plans.map(p=>p.months));
+  const short=plans.filter(p=>p.months!==longest);
+  if(!short.length)return null;
+  const reference=optimize(short,months).cents;
+  const beats=(price:number)=>optimize(plans.map(p=>p.months===longest?{...p,cents:price}:p),months).cents<reference;
+  let low=0,high=reference;
+  while(low+1<high){
+    const mid=Math.floor((low+high)/2);
+    if(beats(mid))low=mid;else high=mid;
+  }
+  return low>0?low:null;
+}

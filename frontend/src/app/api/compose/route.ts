@@ -84,12 +84,14 @@ function buildSystemPrompt(method: string): string {
 }
 
 export async function GET() {
+  if (process.env.BREAKPOINT_PUBLIC_DEMO === "1") return Response.json({ configured: false }, { status: 403 });
   return Response.json({
     configured: Boolean(process.env.THESYS_API_KEY),
   });
 }
 
 export async function POST(req: Request) {
+  if (process.env.BREAKPOINT_PUBLIC_DEMO === "1") return Response.json({ error: "Analysis lab is disabled in the public demo." }, { status: 403 });
   const apiKey = process.env.THESYS_API_KEY;
   if (!apiKey) {
     return Response.json(

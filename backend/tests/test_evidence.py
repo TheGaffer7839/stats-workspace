@@ -40,6 +40,20 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(MonidError):
             client.search("example")
 
+    def test_cache_preserves_original_receipt(self):
+        client, calls = self.make_client("queryParams", {"results":[{"url":"https://example.com","title":"Example"}]})
+        client._cache_enabled = True
+        first = client.search("test")
+        second = client.search("test")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(first["receipt"]["run_id"], second["receipt"]["run_id"])
+        self.assertTrue(second["receipt"]["cache_hit"])
+        self.assertNotIn("cache_hit", first["receipt"])
+        self.assertIn("test", first["receipt"]["selection"]["query"])
+        self.assertEqual(first["receipt"]["selection"]["considered"][0]["provider"], "serpapi")
+        client.search("different test")
+        self.assertEqual(len(calls), 6)
+
     def test_search(self):
         client, calls = self.make_client("queryParams", {"results": [{"title": "Source", "url": "https://example.com/data", "snippet": "Evidence"}, {"url": "http://127.0.0.1"}]})
         result = client.search("Test claim")

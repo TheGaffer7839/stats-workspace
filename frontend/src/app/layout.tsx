@@ -4,9 +4,9 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Breakpoint — Under what conditions does a claim stop being true?",
+  title: "Breakpoint — Every answer has a breaking point",
   description:
-    "An adversarial statistical workbench: retrieve evidence, calculate independently and compose an interactive OpenUI workspace where assumptions are sliders.",
+    "Investigate real claims, review live evidence, and discover exactly when changing your assumptions changes the answer.",
 };
 
 export default function RootLayout({

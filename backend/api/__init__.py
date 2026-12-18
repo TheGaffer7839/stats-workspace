@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, JsonValue
 
 from api.sweeps import sweep
+from api.demo_limits import DemoQuota, positive_limit
 from contract import Design, Model, Result
 from contract.experiments import Sweep, SweepHistory, SweepRequest
 from evidence import MonidClient, MonidError, football_evidence
@@ -27,10 +28,17 @@ from store import Store
 
 class EvidenceSearch(Model):
     claim: str = Field(min_length=3, max_length=400)
+    purpose: str = Field(default="tables", pattern="^(tables|prices)$")
 
 
 class EvidenceFetch(Model):
     urls: list[str] = Field(min_length=1, max_length=3)
+
+
+class ShoppingSearch(Model):
+    query: str = Field(min_length=3, max_length=250)
+    country: str = Field(default="us", pattern="^(us|in|gb)$")
+    confirm: bool = False
 
 
 class Changes(Model):
@@ -101,17 +109,52 @@ def create_app(path=None, llm_client=None, monid_client=None):
     app.state.llm = llm_client if llm_client is not None else Client()
     app.state.monid = monid_client if monid_client is not None else MonidClient()
 
+    @app.get("/healthz")
+    def healthz():
+        return {"ok": True}
+
+    if os.environ.get("BREAKPOINT_PUBLIC_DEMO") == "1":
+        quota = DemoQuota(positive_limit(os.getenv("BREAKPOINT_EVIDENCE_HOURLY"), 80))
+        read = {"/healthz", "/evidence/football"}
+        live = {"/evidence/search", "/evidence/fetch", "/evidence/prices"}
+
+        @app.middleware("http")
+        async def public_demo_guard(request, call_next):
+            path = request.url.path
+            method = request.method
+            if method == "GET" and path in read:
+                return await call_next(request)
+            if method != "POST" or path not in live:
+                return JSONResponse({"detail": "This route is disabled in the public demo."}, 403)
+            try:
+                length = int(request.headers.get("content-length", "0"))
+            except ValueError:
+                return JSONResponse({"detail": "Invalid request length."}, 400)
+            if length > 16384:
+                return JSONResponse({"detail": "Request too large for the demo."}, 413)
+            if not quota.allow():
+                return JSONResponse({"detail": "Live evidence allowance is exhausted for this hour. Try a saved investigation."}, 429, headers={"Retry-After": "60"})
+            return await call_next(request)
+
     @app.exception_handler(MonidError)
     def evidence_unavailable(request, exc):
         return JSONResponse({"detail": str(exc)}, 502)
 
     @app.post("/evidence/search")
     def search_evidence(body: EvidenceSearch):
-        return app.state.monid.search(body.claim)
+        return app.state.monid.search(body.claim, purpose="prices") if body.purpose == "prices" else app.state.monid.search(body.claim)
 
     @app.post("/evidence/fetch")
     def fetch_evidence(body: EvidenceFetch):
         return app.state.monid.fetch(body.urls)
+
+    @app.post("/evidence/prices")
+    def fetch_prices(body: EvidenceFetch):
+        return app.state.monid.fetch_prices(body.urls)
+
+    @app.post("/evidence/shopping")
+    def shopping(body: ShoppingSearch):
+        return app.state.monid.shopping(body.query, body.country, body.confirm)
 
     @app.get("/evidence/football")
     def football_pack():

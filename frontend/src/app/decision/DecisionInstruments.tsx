@@ -1,0 +1,65 @@
+"use client";
+import { createContext,useContext } from "react";
+import { CheckCircle2, ExternalLink, SlidersHorizontal } from "lucide-react";
+import { calculate,currencyText,type Inputs,type Currency,type Quote } from "./math";
+import { ReceiptTrail,type Receipt } from "../EvidenceInstruments";
+import styles from "./decision.module.css";
+
+type DecisionState={inputs:Inputs;change:(value:Partial<Inputs>)=>void;currency:Currency;quote:Quote;receipts:Receipt[]};
+export const DecisionContext=createContext<DecisionState|null>(null);
+function useDecision(){const value=useContext(DecisionContext);if(!value)throw Error("No decision evidence");return value}
+export function OutcomeView(){
+ const {inputs,currency}=useDecision(),r=calculate(inputs),f=(n:number)=>currencyText(n,currency);
+ return <section className={styles.outcome} aria-live="polite">
+  <span className={styles.kicker}>At {inputs.months} months</span>
+  <h2>{r.leader==="buy"?"Buying costs less":r.leader==="repeat"?"Paying per use costs less":"Both cost the same"}</h2>
+  <div className={styles.big}>{f(Math.abs(r.gap))}</div><p>{r.leader==="tie"?"Difference":"Potential cost difference"}</p>
+  <div className={styles.outcomeRow}><span>Buy & operate</span><strong>{f(r.buy)}</strong></div>
+  <div className={styles.outcomeRow}><span>Continue paying per use</span><strong>{f(r.repeat)}</strong></div>
+  <div className={styles.outcomeFoot}>{r.firstWin===null?"No crossover under these assumptions":r.firstWin===1?"Buying wins in the first month":`Buying first wins in month ${r.firstWin}`}</div>
+ </section>
+}
+export function AssumptionsView(){
+ const {inputs,change,currency}=useDecision();
+ const fields=[{key:"outside",label:"Pay-per-use price"},{key:"own",label:"Cost per use after buying"},{key:"maintenance",label:"Monthly fixed cost"}] as const;
+ return <section className={styles.panel}>
+  <div className={styles.panelHeader}><div><span className={styles.kicker}>Your assumptions</span><h2>Make it your decision</h2></div><SlidersHorizontal size={19}/></div>
+  <p>Adjust what you actually pay. The upfront price is the selected quote or your own assumption.</p>
+  <div className={styles.control}><label htmlFor="uses">Uses per month</label><strong>{inputs.uses}</strong></div>
+  <input id="uses" type="range" min={0} max={120} value={inputs.uses} onChange={e=>change({uses:e.target.valueAsNumber})}/>
+  <div className={styles.control}><label htmlFor="months">Months of use</label><strong>{inputs.months}</strong></div>
+  <input id="months" type="range" min={1} max={36} value={inputs.months} onChange={e=>change({months:e.target.valueAsNumber})}/>
+  <div className={styles.smallFields}>{fields.map(x=><label key={x.key}>{x.label}<div><span>{currency}</span><input type="number" min={0} max={1000000} step=".01" value={inputs[x.key]/100} onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))change({[x.key]:Math.max(0,Math.min(100000000,Math.round(n*100)))})}}/></div></label>)}</div>
+ </section>
+}
+export function CostLinesView(){
+ const {inputs,change,currency}=useDecision(),result=calculate(inputs);
+ const horizon=Math.max(12,inputs.months,Math.min(36,result.firstWin??12));
+ const values=Array.from({length:horizon+1},(_,m)=>({buy:inputs.upfront+m*(inputs.own*inputs.uses+inputs.maintenance),repeat:m*inputs.outside*inputs.uses}));
+ const max=Math.max(1,...values.flatMap(v=>[v.buy,v.repeat]));
+ const X=(m:number)=>55+m/horizon*460,Y=(n:number)=>156-n/max*132;
+ const path=(key:"buy"|"repeat")=>values.map((v,i)=>(i?"L":"M")+X(i)+" "+Y(v[key])).join(" ");
+ return <section className={styles.panel}>
+  <div className={styles.panelHeader}><div><span className={styles.kicker}>Sensitivity</span><h2>When do the costs cross?</h2></div><strong>{result.firstWin===null?"Never":result.firstWin+" mo"}</strong></div>
+  <div className={styles.legend}><span><i style={{background:"#5b4fe9"}}/>Buy & operate</span><span><i style={{background:"#d28b38"}}/>Pay per use</span></div>
+  <svg viewBox="0 0 545 183" className={styles.chart} role="img" aria-label="Total projected costs by month, including purchase cost">
+   {[0,.25,.5,.75,1].map(t=><g key={t}><path d={`M55 ${Y(max*t)}H515`} stroke="#e6e7ed"/><text x="48" y={Y(max*t)+3} textAnchor="end" fontSize="9" fill="#6b7280">{currencyText(Math.round(max*t),currency)}</text></g>)}
+   {result.firstWin!==null&&result.firstWin<=horizon&&<path d={`M${X(result.firstWin)} 16V156`} stroke="#5b4fe9" strokeDasharray="3 4"/>}
+   <path d={path("buy")} fill="none" stroke="#5b4fe9" strokeWidth="3"/>
+   <path d={path("repeat")} fill="none" stroke="#d28b38" strokeWidth="3"/>
+   <path d={`M${X(inputs.months)} 15V156`} stroke="#4b5563" opacity=".4"/>
+   <circle cx={X(inputs.months)} cy={Y(result.buy)} r="5" fill="#5b4fe9" stroke="white"/>
+   <circle cx={X(inputs.months)} cy={Y(result.repeat)} r="5" fill="#d28b38" stroke="white"/>
+   <text x="55" y="177" fontSize="10" fill="#6b7280">Today</text><text x="515" y="177" fontSize="10" textAnchor="end" fill="#6b7280">{horizon} months</text>
+  </svg>
+  <div className={styles.quick}>{[3,6,12,24,36].map(n=><button className={n===inputs.months?styles.active:""} key={n} onClick={()=>change({months:n})}>{n} mo</button>)}</div>
+ </section>
+}
+export function LimitsView(){
+ const {inputs,currency,change}=useDecision(),result=calculate(inputs);
+ return <section className={styles.panel}><span className={styles.kicker}>Break-even usage</span><h2>How often would you need to use it?</h2><div className={styles.limit}>{result.minimumUses===null?"No switch":result.minimumUses+" uses/mo"}</div><p>Minimum usage for the purchase to cost strictly less within {inputs.months} months. {currencyText(result.saving,currency)} monthly savings at your current usage.</p>{result.minimumUses!==null&&result.minimumUses<=120&&<button onClick={()=>change({uses:result.minimumUses!})}>Try that usage</button>}</section>
+}
+export function SourcesView(){
+ const {quote,receipts,currency}=useDecision();
+ return <section className={styles.panel}><span className={styles.kicker}>Evidence & cost</span><h2>Where the number came from</h2><div className={styles.selected}><CheckCircle2 size={18}/><div><strong>{currencyText(quote.cents,currency)} · chosen by you</strong><p>{quote.context}</p>{quote.url&&<a href={quote.url} target="_blank" rel="noopener noreferrer">Open source <ExternalLink size={12}/></a>}<small>{quote.provenance==="manual"?"User assumption, no source verification":quote.provenance==="shopping"?"Shopping result, not a checkout quote":quote.historical?"Historical/list price mention, not a current offer":"Literal page price mention, not a checkout quote"}</small></div></div><ReceiptTrail receipts={receipts}/><p>Simple cost comparison assumes constant prices and usage; excludes resale value, financing, taxes and unentered costs. Confirm the product, currency, variant and final price.</p></section>
+}

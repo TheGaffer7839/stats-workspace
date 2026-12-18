@@ -8,7 +8,7 @@ Breakpoint is an adversarial statistical workbench built for the OpenUI **Burn t
 
 ### 1. Football possession — flagship investigation
 
-The default screen investigates: *“Does having more possession make a football team more likely to win?”*
+The football investigation at `/investigate` investigates: *“Does having more possession make a football team more likely to win?”*
 
 - **Evidence.** A curated, versioned **StatsBomb Open Data** pack for the Premier League 2015/16: 380 matches, 760 team-match rows, built from a pinned `hudl/open-data` commit (`4b73468fc5b0f1950f9f66fada70ad3a4f9327cb`). The pack records SHA-256 digests of the matches file and all 380 event files. Data source: StatsBomb; the repository terms require attribution and a link to the [media pack](https://statsbomb.com/media-pack/), both shown in the report's *Dataset, method and limits* panel.
 - **Metric.** **Completed-pass share**: a team's completed passes divided by both teams' completed passes in a match, expressed in percent and labelled as a **possession proxy**. A completed pass is a StatsBomb `Pass` event with no `pass.outcome` (282,379 of 368,619 pass events).
@@ -28,7 +28,7 @@ The same workspace handles two other families, with evidence fetched live throug
 - **Simpson's-paradox rate comparisons.** Segment-level count tables (for example Derek Jeter vs David Justice batting averages 1995–1997) become a pooled → equal-weight slider. The saved example shows the lead flipping at 8.78% equal weighting. A live airline punctuality table (AA vs AW across cities) shows a flip at 26.55%.
 - **Question routing.** A question about football possession opens the curated pack with its provenance. A source URL supplied through *Use a specific source* goes straight to inspection; a free-text question searches through Monid, ranks sources, fetches a batch, shows every compatible table for review (deduplicating identical comparisons), and only then composes a report `POST /api/investigation` with non-statistical metadata. An unrecognized table is never turned into numbers; the UI may show its first rows for inspection.
 
-Monid credentials stay in the backend environment. The adapter only permits known free endpoints, re-checks price before running, rejects unexpected costs, and never falls back to a paid endpoint. The UI shows the display → inspect → run receipt chain.
+Monid credentials stay in the backend environment. The default adapter permits only known free endpoints, re-checks price before running, rejects unexpected costs, and never automatically falls back to a paid endpoint. The UI shows the display → inspect → run receipt chain.
 
 ### 3. Existing analysis lab
 
@@ -77,7 +77,7 @@ Open http://127.0.0.1:3000. API docs: http://127.0.0.1:8000/docs.
 ## Tests
 
 ```bash
-# backend: 146 tests
+# backend: 153 tests
 cd backend && .venv/bin/python -m pytest -q
 
 # frontend typecheck + lint
@@ -138,3 +138,72 @@ Separation of responsibilities is deliberate: the LLM sees non-statistical metad
 - **Frontend:** build with `npm run build` and run `npm start` (or Vercel). Set `BACKEND_URL` to the reachable backend URL before building/starting so `/api/backend/*` rewrites resolve, and set `THESYS_API_KEY` server-side. No Monid key belongs in the frontend.
 - **Secrets:** `.env*` files are ignored; only `.env.example` templates belong in version control.
 - **Submission:** see `SUBMISSION.md` for the judge-facing pitch, demo script and checklist.
+
+### Live decision investigation (current product)
+
+Start in the investigation workspace and choose **Subscription costs**, or enter a
+comparison question. The free Monid search tool discovers candidate sources and
+the fetch tool extracts supported table formats. Before the report is generated, the
+user selects the actual dataset and can inspect more sources. Different matching
+table shapes are flagged for review rather than silently merged.
+
+OpenUI composes a question-specific report from the allowed instruments, including
+explicit two-column Pair groups, price/usage sensitivity, and the evidence audit.
+All calculation inputs come from validated source tables, not the model. The
+budget planner and integer-cent price-stress test are separate from the verified
+source prices. The original statistical lab remains available at /lab.
+
+- Live flow: discover → inspect free pricing and input schema → run → review evidence
+  → generate OpenUI → modify assumptions locally.
+- Monid catalog candidates, selected tool price, run ID and reported cost remain
+  visible. Successful free evidence responses are cached for five minutes (32
+  entries in memory); cached receipts are explicitly labelled.
+- Saved investigations are local to the browser (up to eight). Reopen without
+  external calls, copy a finding with its source, or export the evidence and
+  validated OpenUI program. A saved report is not a fresh price quote.
+- The football dataset is a labelled saved case, not a substitute for arbitrary
+  football questions. Typed questions initiate source discovery.
+- Supported live evidence is deliberately limited to compatible HTML tables:
+  same-tier USD subscription periods and two-group segmented count comparisons.
+  Arbitrary webpages, sports leagues or product pricing are not guaranteed.
+
+**Verified live demo:** US Nintendo Switch Online Individual membership. Official
+source returned $3.99 monthly, $7.99 quarterly, $19.99 annual. At six months,
+the cheapest schedule is two quarterly purchases ($15.98); at eight months,
+the annual term wins ($19.99). The six-month hypothetical annual price ceiling
+is $15.97 (one cent higher is a tie). A $20 budget covers 12 months. Monid search
+and fetch reported $0.00. Prices may change on future fetches.
+
+
+### Purchase vs pay-per-use workspace
+
+Open `/decision` to find price mentions through the free TinyFish search and markdown fetch tools, review the literal source context, or enter an explicitly labelled user assumption. Historical prices and current price mentions are distinguished where identifiable; recommendations sections and obvious shipping thresholds are filtered. These are not guaranteed checkout prices. The confirmed scenario drives exact integer-cent ownership and recurring-cost calculations, an interactive timeline, and the minimum monthly usage needed to change the outcome. The separate OpenUI `Decision` specification enables a layout selected for this decision type, with validated fallback and local scenario saving.
+
+The experimental LiteScrape structured-shopping adapter is disabled by default and requires both an operator-created one-use marker and explicit UI confirmation. Its quoted price was $0.00015 in one live inspection, but the live execution's billing telemetry did not verify. Do not market it as a working live paid provider; no second charge was attempted. Automated tests use a fake transport only.
+
+### Production rehearsal
+
+Stop the development launcher before running:
+
+```bash
+./start-breakpoint.sh --production
+```
+
+This builds the Next.js frontend, starts FastAPI without reload, and runs the production frontend bound to localhost. Keep the same server-only environment files. The latest production build has not been verified in the restricted execution environment; run this locally before recording or shipping. Do not expose the unrestricted backend rewrite publicly without authentication, request limits, and a Monid workspace budget. Paid shopping must remain disarmed. Deploying and submitting are separate steps.
+
+Additional check: `cd frontend && node scripts/test-decision.mjs` (4,356 ownership scenarios plus OpenUI validation checks).
+
+
+### Public demo mode (single instance)
+
+The homepage is now a zero-network introductory screen: two explicit question types, a deterministic illustrative crossover, and one-click examples. `/investigate` is the full comparison workspace; `/decision` is the ownership workspace. The subscription shortcut opens live Monid discovery without first loading a football report. The offline baseball shortcut performs no Monid call.
+
+To rehearse deployment without exposing the advanced lab:
+
+```bash
+BREAKPOINT_PUBLIC_DEMO=1 ./start-breakpoint.sh --production
+```
+
+Set the flag in **both** backend and frontend environments at build and run time. Public demo mode permits only `GET /healthz`, `GET /evidence/football` and POST search/fetch/prices on the backend; all other backend routes (including data uploads, private lab data and paid shopping) are denied. The Next gateway blocks the lab composition endpoint. The evidence API is capped globally at 80 requests/hour and the investigation OpenUI endpoint at 60/hour; override using `BREAKPOINT_EVIDENCE_HOURLY` and `BREAKPOINT_COMPOSE_HOURLY` respectively. These are in-memory, process-local quotas, not distributed protection: use a single instance and a reverse proxy with HTTPS, request size/IP rate limits, and configure provider workspace-level budgets before public deployment. Limits reset when the process restarts. The server remains bound to loopback and is not publicly deployed.
+
+`node frontend/scripts/test-entry.mjs` tests question routing and quota behaviour. Backend tests cover the public-mode route allowlist and exhausted quota. Paid shopping is explicitly unavailable in this mode.

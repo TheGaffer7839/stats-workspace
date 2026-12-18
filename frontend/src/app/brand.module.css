@@ -1,0 +1,4 @@
+.brand{display:inline-flex;flex:none;align-items:center;gap:8px;font-size:23px;font-weight:760;letter-spacing:-1.35px;color:#202334;text-decoration:none;line-height:1;white-space:nowrap}
+.icon{display:flex;width:33px;height:33px;align-items:center;justify-content:center;gap:4px;background:#24263b;border-radius:9px;margin-right:1px}
+.icon i{width:4px;height:17px;background:white;transform:skew(-24deg);border-radius:1px}.icon i+i{background:#b5afff;height:11px}
+.dot{color:#5548ce;margin-left:-8px}@media(max-width:500px){.brand{font-size:20px;gap:6px}.dot{margin-left:-6px}.icon{width:29px;height:29px}}
