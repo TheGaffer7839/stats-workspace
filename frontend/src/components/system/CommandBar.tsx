@@ -10,6 +10,8 @@ interface CommandBarProps {
   statusNotice?: string | null;
   onSubmit: (text: string, file?: File) => void;
   onUploadFile?: (file: File) => void;
+  /** Prefill (e.g. "Edit" on a text-data preview). Remount via key to apply. */
+  initialText?: string;
 }
 
 export function CommandBar({
@@ -19,8 +21,9 @@ export function CommandBar({
   statusNotice,
   onSubmit,
   onUploadFile,
+  initialText = "",
 }: CommandBarProps) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -54,7 +57,7 @@ export function CommandBar({
           placeholder={
             isMock
               ? "Mock mode active — switch to LIVE API or attach CSV with FastAPI running"
-              : "Ask or describe an investigation… (or attach a CSV to profile & run)"
+              : "Ask a question, type or paste data (\"monday 2 hours, tuesday 1h30…\"), or attach a CSV"
           }
           className="flex-1 bg-transparent text-[13px] text-text-hi placeholder:text-text-lo focus:outline-none disabled:opacity-60"
         />

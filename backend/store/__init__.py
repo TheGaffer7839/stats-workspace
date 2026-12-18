@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS interpretations(
 CREATE TABLE IF NOT EXISTS hypotheses(
  session_id TEXT REFERENCES sessions, hypothesis_id TEXT, run_id TEXT REFERENCES runs,
  p REAL NOT NULL, PRIMARY KEY(session_id,hypothesis_id));
+CREATE TABLE IF NOT EXISTS text_previews(
+ id TEXT PRIMARY KEY, payload TEXT NOT NULL, dataset_id TEXT REFERENCES datasets);
+CREATE TABLE IF NOT EXISTS dataset_units(
+ dataset_id TEXT PRIMARY KEY REFERENCES datasets, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS snapshots(
  session_id TEXT REFERENCES sessions, revision INTEGER, payload TEXT NOT NULL,
  PRIMARY KEY(session_id,revision));
@@ -64,16 +68,66 @@ class Store:
             return row
 
     def upload(self, raw, sid):
+        with self.connect() as db:
+            return self.insert_dataset(db, raw, sid)
+
+    def insert_dataset(self, db, raw, sid):
         key = uuid4().hex
         digest = sha256(raw).hexdigest()
-        with self.connect() as db:
-            if sid is None:
-                sid = uuid4().hex
-                db.execute("INSERT INTO sessions VALUES(?)", (sid,))
-            elif not db.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone():
-                raise LookupError("Unknown session")
-            db.execute("INSERT INTO datasets VALUES(?,?,?,?)", (key, sid, digest, raw))
+        if sid is None:
+            sid = uuid4().hex
+            db.execute("INSERT INTO sessions VALUES(?)", (sid,))
+        elif not db.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone():
+            raise LookupError("Unknown session")
+        db.execute("INSERT INTO datasets VALUES(?,?,?,?)", (key, sid, digest, raw))
         return {"dataset_id": key, "session_id": sid, "dataset_hash": digest}
+
+    def session_exists(self, sid):
+        self.one("SELECT id FROM sessions WHERE id=?", sid)
+
+    def save_preview(self, preview):
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO text_previews VALUES(?,?,NULL)",
+                (preview["preview_id"], json.dumps(preview)),
+            )
+
+    def preview(self, key):
+        row = self.one("SELECT payload,dataset_id FROM text_previews WHERE id=?", key)
+        return json.loads(row["payload"]), row["dataset_id"]
+
+    def confirm_preview(self, key, raw, sid, units):
+        """Create the dataset once; a repeated confirm returns the same one."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT dataset_id FROM text_previews WHERE id=?", (key,)
+            ).fetchone()
+            if row is None:
+                raise LookupError("Resource not found")
+            if row["dataset_id"]:
+                ds = db.execute(
+                    "SELECT id,session_id,hash FROM datasets WHERE id=?",
+                    (row["dataset_id"],),
+                ).fetchone()
+                return {"dataset_id": ds["id"], "session_id": ds["session_id"],
+                        "dataset_hash": ds["hash"]}, False
+            info = self.insert_dataset(db, raw, sid)
+            db.execute(
+                "INSERT INTO dataset_units VALUES(?,?)",
+                (info["dataset_id"], json.dumps(units)),
+            )
+            db.execute(
+                "UPDATE text_previews SET dataset_id=? WHERE id=?",
+                (info["dataset_id"], key),
+            )
+            return info, True
+
+    def units(self, key):
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT payload FROM dataset_units WHERE dataset_id=?", (key,)
+            ).fetchone()
+            return json.loads(row[0]) if row else {}
 
     def dataset(self, key):
         row = self.one("SELECT * FROM datasets WHERE id=?", key)

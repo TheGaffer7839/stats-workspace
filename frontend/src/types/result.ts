@@ -275,6 +275,48 @@ export interface DatasetUploadResponse {
   profile: DatasetProfile;
 }
 
+/** POST /datasets/from-text: a table read from plain text, not yet a dataset. */
+export interface TextPreviewColumn {
+  name: string;
+  source: string;
+  kind: "category" | "quantity" | "text";
+  unit: string | null;
+  n_readable?: number;
+}
+
+export interface TextPreviewConversion {
+  row: number;
+  column: string;
+  raw: string;
+  value: number;
+  unit: string | null;
+  text: string;
+}
+
+export interface TextPreviewIssue {
+  row?: number;
+  column?: string;
+  raw?: string | null;
+  reason: string;
+}
+
+export interface TextPreview {
+  preview_id: string;
+  text: string;
+  session_id: string | null;
+  status: "ok" | "needs_review" | "unreadable";
+  columns: TextPreviewColumn[];
+  rows: Record<string, string | number | null>[];
+  conversions: TextPreviewConversion[];
+  issues: TextPreviewIssue[];
+}
+
+export interface TextDatasetResponse extends DatasetUploadResponse {
+  units: Record<string, string>;
+  source: "text";
+  created: boolean;
+}
+
 export type ComponentName =
   | "insight.card"
   | "compare.groups"

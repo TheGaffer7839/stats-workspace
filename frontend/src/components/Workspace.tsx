@@ -30,6 +30,7 @@ import type {
   Result,
   Scalar,
   SweepResponse,
+  TextPreview,
 } from "@/types/result";
 import type {
   InterpretationState,
@@ -45,6 +46,8 @@ import { ProvenanceDrawer } from "./system/ProvenanceDrawer";
 import { CommandBar } from "./system/CommandBar";
 import { COMPOSE_STAGES, ProgressLabel } from "./system/ProgressLabel";
 import { DataPreviewCard } from "./instruments/DataPreviewCard";
+import { TextPreviewCard } from "./instruments/TextPreviewCard";
+import { looksLikeData, previewSample, previewToCsv } from "@/lib/textData";
 import { DesignConfirmCard } from "./instruments/DesignConfirmCard";
 import { InsightCard } from "./instruments/InsightCard";
 import { CompareGroups } from "./instruments/CompareGroups";
@@ -173,6 +176,10 @@ export function Workspace() {
   const mainRef = useRef<HTMLElement | null>(null);
 
   const [isUploading, setIsUploading] = useState(false);
+  // Plain-text data entry: a preview waits for Confirm before it is a dataset.
+  const [textPreview, setTextPreview] = useState<TextPreview | null>(null);
+  const [textBusy, setTextBusy] = useState(false);
+  const [commandDraft, setCommandDraft] = useState({ text: "", key: 0 });
   const [isRunning, setIsRunning] = useState(false);
   const [isRerunning, setIsRerunning] = useState(false);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
@@ -610,6 +617,47 @@ export function Workspace() {
     }
   }, [isMock]);
 
+  const adoptDataset = useCallback(
+    async (
+      uploaded: DatasetUploadResponse,
+      filename: string,
+      preview: { headers: string[]; rows: string[][] } | null,
+      csvText: string
+    ) => {
+      // Parse the CSV client-side so the preprocessing simulator can run
+      // over the exact attached rows while the backend contract is absent.
+      let parsedSim: SimDataset | null = null;
+      if (csvText) {
+        try {
+          parsedSim = parseSimCsv(csvText);
+        } catch {
+          parsedSim = null;
+        }
+      }
+      setSimDataset(parsedSim);
+      setPreprocessing(emptyPreprocessing());
+      setPreprocessingErrors({});
+      setDataset(uploaded);
+      setSessionId(uploaded.session_id);
+      setDatasetFilename(filename);
+      setSampleRows(preview);
+      setConfirmedDesign(null);
+      setPlan(null);
+      setPlanRejection(null);
+      setPlanError(null);
+      setPlanKey((k) => k + 1);
+      const freshIntegrity = await api.getSessionIntegrity(
+        uploaded.session_id,
+        false
+      );
+      setIntegrity(freshIntegrity);
+      setNotice(
+        `Dataset "${filename}" profiled (${uploaded.profile.n} rows, ${uploaded.profile.columns.length} columns). Ask a question below to plan an analysis.`
+      );
+    },
+    []
+  );
+
   const handleUploadFile = useCallback(
     async (file: File) => {
       if (isMock) {
@@ -627,36 +675,7 @@ export function Workspace() {
           parseCsvSample(file),
           file.text().catch(() => ""),
         ]);
-        // Parse the CSV client-side so the preprocessing simulator can run
-        // over the exact attached rows while the backend contract is absent.
-        let parsedSim: SimDataset | null = null;
-        if (csvText) {
-          try {
-            parsedSim = parseSimCsv(csvText);
-          } catch {
-            parsedSim = null;
-          }
-        }
-        setSimDataset(parsedSim);
-        setPreprocessing(emptyPreprocessing());
-        setPreprocessingErrors({});
-        setDataset(uploaded);
-        setSessionId(uploaded.session_id);
-        setDatasetFilename(file.name);
-        setSampleRows(preview);
-        setConfirmedDesign(null);
-        setPlan(null);
-        setPlanRejection(null);
-        setPlanError(null);
-        setPlanKey((k) => k + 1);
-        const freshIntegrity = await api.getSessionIntegrity(
-          uploaded.session_id,
-          false
-        );
-        setIntegrity(freshIntegrity);
-        setNotice(
-          `Dataset "${file.name}" profiled (${uploaded.profile.n} rows, ${uploaded.profile.columns.length} columns). Ask a question below to plan an analysis.`
-        );
+        await adoptDataset(uploaded, file.name, preview, csvText);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "CSV upload failed";
         setNotice(`Upload failed: ${msg}`);
@@ -664,8 +683,61 @@ export function Workspace() {
         setIsUploading(false);
       }
     },
-    [isMock, sessionId]
+    [adoptDataset, isMock, sessionId]
   );
+
+  const handleTextData = useCallback(
+    async (text: string) => {
+      setTextBusy(true);
+      setNotice("Reading your text into a table…");
+      try {
+        const preview = await api.previewTextDataset(text, sessionId ?? undefined);
+        setTextPreview(preview);
+        setNotice(
+          preview.status === "unreadable"
+            ? "No measurable values found in that text. Edit it and try again."
+            : `Read ${preview.rows.length} rows. Check the conversions, then confirm the table.`
+        );
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Text preview failed";
+        setNotice(`Could not read that text: ${msg}`);
+      } finally {
+        setTextBusy(false);
+      }
+    },
+    [sessionId]
+  );
+
+  const handleConfirmText = useCallback(async () => {
+    if (!textPreview) return;
+    setTextBusy(true);
+    try {
+      const created = await api.confirmTextDataset(
+        textPreview.preview_id,
+        sessionId ?? undefined
+      );
+      await adoptDataset(
+        created,
+        "typed data",
+        previewSample(textPreview),
+        previewToCsv(textPreview)
+      );
+      setTextPreview(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Confirm failed";
+      setNotice(`Could not save the table: ${msg}`);
+    } finally {
+      setTextBusy(false);
+    }
+  }, [adoptDataset, sessionId, textPreview]);
+
+  const handleEditText = useCallback(() => {
+    if (!textPreview) return;
+    setCommandDraft((d) => ({ text: textPreview.text, key: d.key + 1 }));
+    setTextPreview(null);
+    setNotice("Edit the text below and press enter to read it again.");
+    commandInputRef.current?.focus();
+  }, [textPreview]);
 
   const handleConfirmAndRun = useCallback(
     async (payload: ManualRunPayload) => {
@@ -919,6 +991,10 @@ export function Workspace() {
         mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
+      if (!isMock && (!dataset || looksLikeData(text))) {
+        void handleTextData(text);
+        return;
+      }
       if (!isMock && dataset) {
         void handleAskQuestion(text);
         return;
@@ -931,7 +1007,15 @@ export function Workspace() {
         `Upload a CSV first to ask "${text}", or try "explore a sigmoid function".`
       );
     },
-    [activeRun, composeWithOpenUI, dataset, handleAskQuestion, handleUploadFile, isMock]
+    [
+      activeRun,
+      composeWithOpenUI,
+      dataset,
+      handleAskQuestion,
+      handleTextData,
+      handleUploadFile,
+      isMock,
+    ]
   );
 
   // --- Sensitivity sweep ------------------------------------------------------
@@ -1189,6 +1273,19 @@ export function Workspace() {
               </div>
             )}
 
+            {/* Live mode: plain-text data waiting for confirmation */}
+            {!isMock && textPreview && (
+              <div className="col-span-12">
+                <TextPreviewCard
+                  key={textPreview.preview_id}
+                  preview={textPreview}
+                  confirming={textBusy}
+                  onConfirm={() => void handleConfirmText()}
+                  onEdit={handleEditText}
+                />
+              </div>
+            )}
+
             {/* Live mode: CSV upload / data.preview & design.confirm */}
             {!isMock && (
               <div className="col-span-12">
@@ -1407,8 +1504,10 @@ export function Workspace() {
       </div>
 
       <CommandBar
+        key={commandDraft.key}
+        initialText={commandDraft.text}
         inputRef={commandInputRef}
-        pending={isUploading || isRunning || planning}
+        pending={isUploading || isRunning || planning || textBusy}
         isMock={isMock}
         statusNotice={notice}
         onSubmit={handleCommandSubmit}

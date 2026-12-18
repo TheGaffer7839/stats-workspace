@@ -143,6 +143,7 @@ class Method:
     inferential: bool = False
     binary_roles: frozenset = frozenset()
     categorical_roles: frozenset = frozenset()
+    offer_group_comparison: bool = True
 
     def __init_subclass__(cls):
         if cls.id in METHODS:
@@ -286,7 +287,11 @@ class Method:
                     compatible_with_design=True,
                 )
             )
-        elif design.sampling == "independent" and design.confirmed:
+        elif (
+            self.offer_group_comparison
+            and design.sampling == "independent"
+            and design.confirmed
+        ):
             alternatives.append(
                 Alternative(
                     method="welch_t",
@@ -1435,3 +1440,6 @@ class Shapiro(Method):
                 f.to_dict("records"),
             ),
         )
+
+
+from registry import probability  # noqa: E402,F401  (registers probability methods)

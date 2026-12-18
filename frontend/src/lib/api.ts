@@ -8,6 +8,8 @@ import type {
   CompareMetricRow,
   CompareResponse,
   DatasetUploadResponse,
+  TextDatasetResponse,
+  TextPreview,
   Design,
   IntegritySnapshot,
   Preprocessing,
@@ -469,6 +471,29 @@ export const api = {
       method: "POST",
       body: form,
     });
+  },
+
+  async previewTextDataset(
+    text: string,
+    sessionId?: string
+  ): Promise<TextPreview> {
+    return requestJson<TextPreview>("/datasets/from-text", {
+      method: "POST",
+      body: JSON.stringify({ text, session_id: sessionId ?? null }),
+    });
+  },
+
+  async confirmTextDataset(
+    previewId: string,
+    sessionId?: string
+  ): Promise<TextDatasetResponse> {
+    return requestJson<TextDatasetResponse>(
+      `/datasets/from-text/${encodeURIComponent(previewId)}/confirm`,
+      {
+        method: "POST",
+        body: JSON.stringify({ session_id: sessionId ?? null }),
+      }
+    );
   },
 
   async createRun(
