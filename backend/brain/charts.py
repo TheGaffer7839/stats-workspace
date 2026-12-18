@@ -46,16 +46,24 @@ def card(kind, title, label, value, details, **extra):
     )
 
 
-def series(df, column, unit):
-    t = quick.time_column(df)
+def series(df, column, unit, *, ordered_by=None):
+    t = ordered_by or quick.time_column(df)
     if not t or t == column or df[t].duplicated().any():
         return None
-    data = df[[t, column]].replace([np.inf, -np.inf], np.nan).dropna().sort_values(t)
+    data = df[[t, column]].replace([np.inf, -np.inf], np.nan).dropna()
+    if not ordered_by:
+        data = data.sort_values(t)
     if len(data) < 2:
         return None
     line = views.line(
         data, [{"name": t, "type": "date/time", "levels": len(data)}], column
     )
+    if ordered_by:
+        # The caller has parsed calendar labels such as Jan, Feb, Mar.
+        line["points"] = [
+            dict(t=str(k), y=float(v), n=1)
+            for k, v in data.itertuples(index=False, name=None)
+        ]
     first, last = line["points"][0], line["points"][-1]
     change = last["y"] - first["y"]
     line.update(dataset_id="quick-line", summary="", shape="over time", unit=unit)
@@ -171,6 +179,10 @@ def decorate(fact, units, item):
                     summary="",
                     shape="entities with attributes",
                 )
+        if "iso3" in rows and not pair:
+            from .recommend import geography
+
+            chart["geo"] = geography(rows, label, col)
         fact["chart"] = chart
     else:
         row = rows.iloc[-1]
@@ -303,9 +315,7 @@ def statistics(df, columns, labels, key, scope):
         )
         first, second = [label.split(" (")[0] for label in labels]
         line = f"{first[:1].upper() + first[1:]} and {second} show {direction} across {n} paired observations (r = {r:+.3f})."
-        notes = [
-            "Correlation describes association, not cause. The line is a least-squares fit."
-        ]
+        notes = ["Correlation describes association, not cause."]
     else:
         quartiles = np.percentile(x, [25, 50, 75])
         counts, edges = np.histogram(
@@ -339,9 +349,7 @@ def statistics(df, columns, labels, key, scope):
             high=number(edges[-1]),
         )
         line = f"Across {n} observations, median {labels[0]} was {number(quartiles[1])}. The middle half ranged from {number(quartiles[0])} to {number(quartiles[2])}."
-        notes = [
-            "The highlighted interval contains the median. Each bar counts observations."
-        ]
+        notes = ["The median splits the ordered observations in half."]
     data.columns = [key, *labels]
     chart["table"] = table(data)
     return {
@@ -439,5 +447,11 @@ def analyse(question, item, client, http):
             }
         ]
     result = statistics(frame, columns, labels, key, scope)
+    if "iso3" in frame and count == 1:
+        from .recommend import geography
+
+        result["chart"]["geo"] = geography(
+            frame.dropna(subset=columns), key, columns[0]
+        )
     result.update(source=refs[0], references=refs[1:])
     return result

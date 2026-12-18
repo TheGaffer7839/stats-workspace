@@ -23,7 +23,7 @@ from evidence.discovery import csv_bytes
 from llm.client import ProviderError
 from sources import SourceFetchError, fetch_entry, get_entry, public, _today
 
-from . import quick, decision, research, charts
+from . import quick, decision, research, charts, recommend
 from .interpret import Depth, Interpretation, blocking, interpret
 from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
 
@@ -271,10 +271,13 @@ def register(app, *, store, discovery, parse):
         try:
             decision_id = None
             if body.answer_first:
+                supplied = recommend.supplied(body.question)
+                if supplied:
+                    return {"answer": supplied}
                 plan, answer = decision.decide(client(), body)
                 if answer:
                     if plan.path=="compute":
-                        answer["chart"]=charts.calculation(plan,answer.get("table"))
+                        answer["chart"]=recommend.recommend(charts.calculation(plan,answer.get("table")),body.question)
                     return {"answer": answer}
                 decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,
@@ -308,7 +311,7 @@ def register(app, *, store, discovery, parse):
                         "tried":["Catalogue"],"options":plan.deeper if plan else [],
                         "need":need(item)["summary"],"caveats":[]}
                 route="missing"
-            token=sources_cache.put(uuid4().hex,{"analytic":result})
+            token=sources_cache.put(uuid4().hex,{"analytic":result,"question":body.question})
             return {"source_id":token,"route":route,"depth":item.depth,"need":need(item),"tried":["Catalogue"]}
         if plan and not blocking(item):
             estimate = research.derived(plan, body.question, item, client(), app.state.http, component)
@@ -362,6 +365,9 @@ def register(app, *, store, discovery, parse):
                 f"No data for the current season yet, so this is last season ({params['season']}).")
             pick["params"] = params
         df = pd.DataFrame(fetched.rows, columns=fetched.columns)
+        if entry.id == "fx-frankfurter" and {"start","end"} <= params.keys():
+            # The ECB may return the previous business day for a weekend start.
+            df = df[df.date.between(str(params["start"]),str(params["end"]))]
         if df.empty:
             return None, None, None
         if entry.id == "world-bank":
@@ -382,7 +388,7 @@ def register(app, *, store, discovery, parse):
                 fact.update(kind="lookup", line=f"{row.country} ({row.year}) — {row.indicator}: {quick.fmt(row['value'])} {row.unit}.")
             else:
                 fact["line"] = f"{df.year.iloc[0]} — " + fact["line"]
-        if item.comparison=="over time" and column in df and fact and fact["kind"] in ("series","lookup","rank","mean"):
+        if item.comparison=="over time" and column in df and (entry.id=="fx-frankfurter" or (fact and fact["kind"] in ("series","lookup","rank","mean"))):
             fact=charts.series(df,column,fetched.units.get(column)) or fact
         fact=charts.decorate(fact,fetched.units,item)
         has_time = bool(entry.params and {"start", "season", "year"} & set(entry.params.model_fields))
@@ -420,6 +426,12 @@ def register(app, *, store, discovery, parse):
         saved = sources_cache.get(body.source_id)
         if saved is None:
             raise HTTPException(404, "This search expired; ask again.")
+        answer = get_answer(saved)
+        if answer.get("chart"):
+            return dict(answer, chart=recommend.recommend(answer["chart"], saved.get("question","")))
+        return answer
+
+    def get_answer(saved):
         if "analytic" in saved:
             return saved["analytic"]
         question, item, result = saved["question"], saved["item"], saved["result"]

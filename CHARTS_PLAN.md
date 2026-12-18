@@ -50,3 +50,41 @@ All ten questions rendered the intended family in Chromium through Start on port
 | 10-inflation | Signed bars, Afghanistan lowest among 177 reporting rows |
 
 I independently recomputed both correlations with Python's statistics.correlation on the evidence rows delivered to the browser. The headline values matched. The live test covers these examples only. Relationships and distributions need a matching catalogue source, with cross-table pairing currently limited to World Bank indicators. The prototype does not infer a relationship from unrelated web snippets.
+
+## Python chart recommendations
+
+Start asks Python for one recommended display, a one-line reason and the valid alternatives. Changing the menu redraws the same evidence locally. The headline, statistics and rows stay put. A qualitative answer or an unverified snippet stays text-only. A lone observation has no artificial comparison.
+
+| Evidence and intent | First display | Other ways to inspect it |
+|---|---|---|
+| Nonnegative named shares of one whole, summing to 100% within floating-point tolerance | Donut. For more than six positive shares, show the largest five and combine the rest as Other. | Bars and dots expose individual categories, including those grouped in Other. |
+| Partial shares, independent rates, categories or a ranking | Sorted bars, starting with the requested extreme. Never rescale incomplete shares to 100%. | Dot plot. The table retains all ranks beyond the six previewed. |
+| Two comparable entities | Paired bars | Sorted bars or dots |
+| One dated series | Line | Chronological bars through 31 periods, area for nonnegative values |
+| Two series over time, or three or more | Shared lines for two, small multiples for three or more. Panels share a scale. | Switch between shared lines and panels. |
+| Composition over time | Stack nonnegative components. Percentage rows must each total 100%. | Separate panels or lines. Incomplete percentage mixes use unstacked trends. |
+| Two quantitative measures on the same observations | Scatter with least-squares fit and Pearson r | Hide the fit to inspect raw pairs. |
+| Spread | Histogram, or a box plot when the user asks for quartiles or median | Switch between bins and min, quartiles, median and max for varying data. |
+| Geographic pattern | Map when unique ISO3 codes match at least eight countries and 75% of rows, with at least three distinct values. Otherwise use bars. Explicit rankings prefer bars. | Shading shows fifths by rank. Gray means no matched value. Coverage is printed and all rows stay inspectable. |
+| Single measurement or one arithmetic step | Big number with source fields or calculation detail | Longer calculations default to steps and offer a number view. |
+
+The bundled outlines in `backend/brain/world.json` are rounded equirectangular SVG paths from [Natural Earth 1:110m admin-0 countries](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_admin_0_countries.geojson), public domain. Unmatched territories are never assigned another country's data.
+
+For a small supplied table, put a question mark before the header and separate rows with semicolons or newlines. Use commas or tabs between columns. The first column identifies observations or periods. Supply comparable series in the same unit. Short lists of labeled percentages are supported too. This parser works within Start's existing 400-character limit.
+
+### Recommender browser checks
+
+The following ten Start questions used the isolated ports 3200 and 8200. Screenshots in `/opt/stats-workspace/.e2e/charts-shots/` start with the listed stem. Additional files append the selected chart name. All 15 switches and ten row checks ran without another brain call.
+
+| Stem | Question |
+|---|---|
+| rec-01-donut | What is the breakdown of our event budget? Venue 33%, catering 24%, audio 16%, staff 11%, security 8%, printing 5%, travel 3% |
+| rec-02-bars | How do these response shares compare? Email 41%, phone 25%, chat 19% |
+| rec-03-line | How did the euro change against the Japanese yen over the last 20 days? |
+| rec-04-multiples | How did monthly orders change by channel? Month,Web,Shop,App,Partner; Jan,42,32,10,18; Feb,51,28,16,21; Mar,49,35,22,17; Apr,66,39,31,25 |
+| rec-05-stacked | How did our revenue mix shift by year? Year,Service,Product,Training; 2022,30%,60%,10%; 2023,40%,45%,15%; 2024,45%,34%,21% |
+| rec-06-pair | Compare the population of Greece and Sweden in 2022. |
+| rec-07-scatter | Across countries in 2021, was life expectancy related to internet use? |
+| rec-08-histogram | What is the spread of delivery times in minutes? Trip,Minutes; A,12; B,17; C,14; D,13; E,28; F,18; G,20; H,16; I,22 |
+| rec-09-map | Map urban population share across countries in 2023. |
+| rec-10-figure | What was the GDP per capita of Uruguay in 2022? |
