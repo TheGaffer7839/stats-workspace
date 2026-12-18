@@ -15,7 +15,9 @@ class ProviderError(RuntimeError):
 
 
 class Chat(Protocol):
-    def complete(self, messages: list[dict[str, str]]) -> str: ...
+    def complete(
+        self, messages: list[dict[str, str]], max_tokens: int | None = None
+    ) -> str: ...
 
 
 class Client:
@@ -24,23 +26,43 @@ class Client:
         self.url = os.getenv("LLM_BASE_URL", "").rstrip("/")
         self.key = os.getenv("LLM_API_KEY", "")
         self.model = os.getenv("LLM_MODEL", "")
+        # Reasoning models think before answering unless told not to. Opt in,
+        # because some providers reject reasoning_effort "none".
+        self.no_thinking = os.getenv("LLM_DISABLE_THINKING", "").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
 
-    def complete(self, messages):
+    def body(self, messages, max_tokens=None):
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+        }
+        if self.no_thinking:
+            body["reasoning_effort"] = "none"
+            # Hidden reasoning tokens count against max_tokens, so only cap
+            # output when reasoning is off.
+            if max_tokens:
+                body["max_tokens"] = max_tokens
+        return body
+
+    def complete(self, messages, max_tokens=None):
         if not all((self.url, self.key, self.model)):
             raise ProviderError("Configure LLM_BASE_URL, LLM_API_KEY and LLM_MODEL.")
         try:
             response = httpx2.post(
                 self.url + "/chat/completions",
                 headers={"Authorization": "Bearer " + self.key},
-                json={
-                    "model": self.model,
-                    "messages": messages,
-                    "response_format": {"type": "json_object"},
-                },
+                json=self.body(messages, max_tokens),
                 timeout=45,
             )
             response.raise_for_status()
-            text = response.json()["choices"][0]["message"]["content"]
+            choice = response.json()["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise ProviderError("Provider output hit the length cap.")
+            text = choice["message"]["content"]
             if isinstance(text, str):
                 return text
         except httpx2.HTTPStatusError as exc:
@@ -61,7 +83,13 @@ class Client:
         raise ProviderError("Provider returned no text.")
 
 
-def structured(client: Chat, model: type[T], instruction: str, payload: dict) -> T:
+def structured(
+    client: Chat,
+    model: type[T],
+    instruction: str,
+    payload: dict,
+    max_tokens: int | None = None,
+) -> T:
     messages = [
         {
             "role": "system",
@@ -72,7 +100,7 @@ def structured(client: Chat, model: type[T], instruction: str, payload: dict) ->
         {"role": "user", "content": json.dumps(payload, allow_nan=False)},
     ]
     for attempt in range(2):
-        text = client.complete(messages)
+        text = client.complete(messages, max_tokens)
         try:
             return model.model_validate_json(text)
         except ValidationError as exc:

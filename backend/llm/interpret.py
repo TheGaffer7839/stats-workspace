@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from pydantic import Field
 
 from contract import Model
-from llm.client import structured
+from llm.client import ProviderError, structured
 
 
 class Explanation(Model):
@@ -66,15 +66,21 @@ def matches(token, values):
     return any(abs(x - value) <= tolerance for x in values[max(0, i - 1) : i + 1])
 
 
+# "p < 0.001" is a bound, not a value: allowed only when the test p is below it.
+BELOW_FLOOR = re.compile(r"[<≤]\s*0?\.001\b")
+
+
 def screen(draft, result, values):
     bad = []
     violations = []
+    below_floor = bool(result.test and result.test.p < 0.001)
 
     def clean(text):
         kept = []
         for sentence in BOUNDARY.split(text.strip()):
+            scanned = BELOW_FLOOR.sub(" ", sentence) if below_floor else sentence
             unsupported = [
-                t for t in NUMBER.findall(sentence) if not matches(t, values)
+                t for t in NUMBER.findall(scanned) if not matches(t, values)
             ]
             if unsupported:
                 bad.extend(unsupported)
@@ -94,17 +100,127 @@ def screen(draft, result, values):
     return tldr, technical, caveats, bad, violations
 
 
+P_FLOOR = 0.001
+INTERPRET_MAX_TOKENS = 700
+
+
+def display(x):
+    """Round a measured value for prose: 2 decimals from 1 up, else 3 significant figures."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return x
+    if isinstance(x, int) or x == 0:
+        return x
+    if abs(x) >= 1:
+        return round(x, 2)
+    return float(f"{x:.3g}")
+
+
+def display_p(p):
+    if p < P_FLOOR:
+        return "< 0.001"
+    return round(p, 3) if p >= 0.01 else round(p, 4)
+
+
+def ci(c):
+    return None if c is None else [display(c.lower), display(c.upper), c.level]
+
+
+def facts(result, snapshot):
+    """Only what the text needs, rounded for display. The full Result stays the grounding source."""
+    d = result.design
+    out = {
+        "question": result.question,
+        "method": result.method,
+        "status": result.status,
+        "design": {
+            "sampling": d.sampling,
+            "unit": d.unit,
+            "variables": {v.role: v.name for v in d.variables},
+            "groups": {g.label: g.n for g in d.groups or []},
+        },
+        "params": {
+            k: display(p.value)
+            for k, p in result.params.items()
+            if not isinstance(p.value, str) or len(p.value) < 40
+        },
+        "stats": [
+            {
+                k: v
+                for k, v in {
+                    "name": st.name,
+                    "value": display(st.value),
+                    "ci": ci(st.ci),
+                    "unit": st.unit,
+                }.items()
+                if v is not None
+            }
+            for st in result.stats
+        ],
+        "tests_in_session": snapshot.get("session_test_count"),
+    }
+    if result.error:
+        out["error"] = result.error
+    if result.effect:
+        e = result.effect
+        out["effect"] = {
+            "name": e.name,
+            "value": display(e.value),
+            "ci": ci(e.ci),
+            "magnitude": e.magnitude,
+        }
+    if result.test:
+        t = result.test
+        out["test"] = {
+            "statistic": display(t.statistic),
+            "df": display(t.df),
+            "p": display_p(t.p),
+            "alternative": t.alternative,
+            "null_hypothesis": t.null_hypothesis,
+        }
+    if result.assumptions:
+        out["assumptions"] = {a.check: a.passed for a in result.assumptions}
+    if result.data_issues:
+        out["rows"] = {
+            "used": result.data_issues.n_used,
+            "dropped": result.data_issues.n_dropped,
+        }
+    return out
+
+
+def grounded_values(result, snapshot, payload):
+    values = set(numbers(result.model_dump(mode="json")))
+    values |= set(numbers(snapshot))
+    # Rounded display forms are derived from the Result, so they count too.
+    values |= set(numbers(payload))
+    # Prose often moves a sign into words ("6.54 points lower"); magnitudes stay grounded.
+    values |= {abs(v) for v in values}
+    return sorted(values)
+
+
+def fmt_p(p):
+    shown = display_p(p)
+    return shown if isinstance(shown, str) else f"{shown:g}"
+
+
 def interpret(client, result, snapshot):
-    payload = {"result": result.model_dump(mode="json"), "integrity": snapshot}
-    values = sorted(set(numbers(payload)))
+    payload = {"result": facts(result, snapshot)}
+    values = grounded_values(result, snapshot, payload)
     instruction = (
-        "Explain the stored result in plain language. Give one or two TLDR sentences, a short technical paragraph and caveats including failed assumptions. "
-        "Only quote existing numeric values. Never infer significance without a test p-value. "
-        "The server adds the adjusted p-values separately. Do not write adjustment sentences. "
-        "Do not describe a blocked run as completed."
+        "Explain this statistical result in plain language. "
+        "tldr: one or two short sentences. technical: at most three sentences. caveats: at most three short items. "
+        "Numbers are already rounded: quote them exactly as given, and write p as given (e.g. p < 0.001). Never compute or invent numbers. "
+        "Never claim significance without a test p. Do not mention adjusted p-values. Do not describe a blocked run as completed."
     )
     for attempt in range(2):
-        draft = structured(client, Explanation, instruction, payload)
+        try:
+            draft = structured(
+                client, Explanation, instruction, payload, INTERPRET_MAX_TOKENS
+            )
+        except ProviderError:
+            if not attempt:
+                raise
+            # Keep the screened first draft; unsupported sentences are already removed.
+            break
         tldr, technical, caveats, bad, violations = screen(draft, result, values)
         if not bad and not violations:
             break
@@ -130,7 +246,7 @@ def interpret(client, result, snapshot):
         if row:
             technical = (
                 technical
-                + f" Adjusted p-values are {row['bonferroni']:.6g} (Bonferroni) and {row['bh']:.6g} (BH)."
+                + f" Adjusted p-values are {fmt_p(row['bonferroni'])} (Bonferroni) and {fmt_p(row['bh'])} (BH)."
             ).strip()
     for assumption in result.assumptions:
         if assumption.passed is False:

@@ -77,6 +77,67 @@ def profile(df):
     }
 
 
+PLAN_MAX_TOKENS = 1000
+
+
+def column_kinds(df):
+    """Which role kinds each column can fill, using the same rules as validate_candidate."""
+    kinds = {}
+    for name in df:
+        x = df[name].dropna()
+        if x.empty:
+            continue
+        numeric = x.dtype.kind in "iuf" and bool(np.isfinite(x).all())
+        k = set()
+        if numeric:
+            k.add("numeric")
+            if set(x) <= {0, 1}:
+                k.add("binary")
+        if not numeric or x.nunique() <= 2 or not x.is_unique:
+            k.add("categorical")
+        kinds[name] = k
+    return kinds
+
+
+def feasible(required, kinds):
+    # Fill the most constrained roles first with distinct columns.
+    order = {"binary": 0, "numeric": 1, "categorical": 2}
+    used = set()
+    for kind in sorted(required.values(), key=order.get):
+        options = [c for c, k in kinds.items() if kind in k and c not in used]
+        # Prefer the least flexible column so flexible ones stay free.
+        pick = min(options, key=lambda c: len(kinds[c]), default=None)
+        if pick is None:
+            return False
+        used.add(pick)
+    return True
+
+
+def compact_catalogue(df):
+    """Short catalogue of methods whose roles the dataset's columns can fill."""
+    kinds = column_kinds(df)
+    items = []
+    for m in catalogue():
+        if not feasible(m["required_roles"], kinds):
+            continue
+        required = {
+            k: p["type"]
+            for k, p in m["params_schema"].items()
+            if p["required"] and p["default"] is None
+        }
+        about = (m["description"] or "").strip().split("\n")[0].split(". ")[0]
+        item = {
+            "id": m["id"],
+            "roles": m["required_roles"],
+            "designs": m["compatible_designs"],
+            "about": about[:110],
+        }
+        if required:
+            item["required_params"] = required
+        items.append(item)
+    return items
+
+
 def validate_candidate(candidate, sampling, df):
     method = METHODS.get(candidate.method)
     if method is None:
@@ -120,19 +181,17 @@ def validate_candidate(candidate, sampling, df):
             raise ValueError("expected two matching group labels")
 
 
-def make_plan(client, question, df):
-    key = uuid4().hex
-    plan = structured(
-        client,
-        Plan,
-        "Plan a statistical analysis. Copy plan_id and question. Interpret the question in one sentence. Rank compatible methods from the catalogue starting at 1. Use exact role and column names. Never invent a reference mean or population SD. Ask for clarification where needed. Use an empty params object for defaults.",
-        {
-            "plan_id": key,
-            "question": question,
-            "profile": profile(df),
-            "catalogue": catalogue(),
-        },
-    )
+PLAN_INSTRUCTION = (
+    "Plan a statistical analysis. Copy plan_id and question. interpretation: one sentence. "
+    "Rank at most 3 catalogue methods that fit, starting at 1; each why at most 20 words. "
+    "Map every role of a method to an exact column name. "
+    "sampling must be one of each method's designs; reasoning: one sentence. "
+    "At most 2 clarifying questions, only if needed; at most 3 short assumptions. "
+    "Never invent a reference mean or population SD. params must be {} unless the method lists required_params; then give only those."
+)
+
+
+def check_plan(plan, df):
     valid = {}
     reasons = []
     for candidate in plan.candidates:
@@ -143,6 +202,28 @@ def make_plan(client, question, df):
             valid[candidate.rank] = candidate
         except ValueError as exc:
             reasons.append(f"Rank {candidate.rank} ({candidate.method}): {exc}")
+    return valid, reasons
+
+
+def make_plan(client, question, df):
+    key = uuid4().hex
+    payload = {
+        "plan_id": key,
+        "question": question,
+        "profile": profile(df),
+        "catalogue": compact_catalogue(df),
+    }
+    for attempt in range(2):
+        plan = structured(client, Plan, PLAN_INSTRUCTION, payload, PLAN_MAX_TOKENS)
+        valid, reasons = check_plan(plan, df)
+        if valid:
+            break
+        # One retry with the server's reasons. Validation is unchanged.
+        payload = {
+            **payload,
+            "rejected": reasons or ["No candidates proposed"],
+            "request": "Every candidate was rejected. Propose valid candidates.",
+        }
     if not valid:
         raise InvalidPlan(reasons or ["No candidates proposed"])
     return plan.model_copy(

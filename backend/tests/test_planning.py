@@ -3,17 +3,25 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+import pandas as pd
+
 from api import create_app
+from contract import Result
+from llm.interpret import INTERPRET_MAX_TOKENS, Explanation, display, display_p
+from llm.interpret import grounded_values, screen
+from llm.planning import PLAN_MAX_TOKENS, compact_catalogue
 from registry import METHODS
 
 
 class Fake:
     def __init__(self):
         self.calls = []
+        self.caps = []
         self.responses = []
 
-    def complete(self, messages):
+    def complete(self, messages, max_tokens=None):
         self.calls.append(messages)
+        self.caps.append(max_tokens)
         response = self.responses.pop(0)
         return response if isinstance(response, str) else json.dumps(response)
 
@@ -127,7 +135,10 @@ def test_filter(workspace, change):
     assert item["candidates"] == [candidate(2)]
     assert item["question"] == req["question"] and item["plan_id"] != "ignored"
     sent = json.loads(f.calls[0][-1]["content"])
-    assert sent["catalogue"] == c.get("/methods").json()
+    ids = [m["id"] for m in sent["catalogue"]]
+    assert {"welch_t", "pearson", "logistic"} <= set(ids) <= set(METHODS)
+    assert all("params_schema" not in m for m in sent["catalogue"])
+    assert f.caps[0] == PLAN_MAX_TOKENS
     assert sent["profile"]["samples"]["score"] == [1, 2, 4]
 
 
@@ -135,9 +146,19 @@ def test_reject(workspace):
     c, f, req = workspace
     assert c.post("/plan", json=req | {"session_id": "wrong"}).status_code == 404
     assert not f.calls
-    f.responses.append(plan(candidate(method="imaginary")))
+    f.responses.extend([plan(candidate(method="imaginary"))] * 2)
     r = c.post("/plan", json=req)
     assert r.status_code == 422 and "unknown method" in r.text
+    assert len(f.calls) == 2
+
+
+def test_plan_retry_with_reasons(workspace):
+    c, f, req = workspace
+    f.responses.extend([plan(candidate(method="imaginary")), plan(candidate())])
+    item = c.post("/plan", json=req).json()
+    assert [x["method"] for x in item["candidates"]] == ["welch_t"]
+    retry = json.loads(f.calls[1][-1]["content"])
+    assert "unknown method" in retry["rejected"][0]
 
 
 def test_reopen_confirm(workspace):
@@ -188,6 +209,83 @@ def test_confirm_column_roles(workspace):
     }
 
 
+def test_compact_catalogue():
+    numeric = pd.DataFrame({"a": [1.5, 2.5, 3.5], "b": [2.1, 3.2, 4.3]})
+    items = {m["id"]: m for m in compact_catalogue(numeric)}
+    assert "pearson" in items and "welch_t" not in items and "logistic" not in items
+    assert items["z_test"]["required_params"].keys() == {"mu_0", "sigma"}
+    assert all("optional_params" not in m for m in items.values())
+    assert all(len(m["about"]) <= 110 for m in items.values())
+
+
+def stat(result, name):
+    return next(s["value"] for s in result["stats"] if s["name"] == name)
+
+
+def test_interpret_rounded(workspace):
+    c, f, _ = workspace
+    r = run(workspace)
+    f.responses.append(draft())
+    c.post("/runs/" + r["id"] + "/interpret")
+    assert f.caps[-1] == INTERPRET_MAX_TOKENS
+    sent = json.loads(f.calls[-1][-1]["content"])["result"]
+    floats = []
+
+    def walk(x):
+        if isinstance(x, float):
+            floats.append(x)
+        elif isinstance(x, dict):
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(sent)
+    assert floats and all(len(repr(x).split(".")[-1]) <= 4 for x in floats)
+    assert sent["test"]["p"] == display_p(r["test"]["p"])
+
+
+def test_interpret_accepts_rounded_rejects_invented(workspace):
+    c, f, _ = workspace
+    r = run(workspace)
+    diff, p = stat(r, "mean_difference"), r["test"]["p"]
+    good = (
+        f"The difference was {display(diff)} with p = {display_p(p)}. "
+        f"Group B scored {abs(display(diff))} points lower."
+    )
+    f.responses.append(draft(tldr=good))
+    calls = len(f.calls)
+    item = c.post("/runs/" + r["id"] + "/interpret").json()
+    assert not item["warning"] and item["tldr"] == good and len(f.calls) == calls + 1
+    invented = f"The difference was {abs(display(diff)) + 0.5}. Scores differ."
+    # A second test changes the correction revision, so the cache refreshes.
+    run(workspace, method="pearson", column_roles={"x": "x", "y": "score"})
+    f.responses.extend([draft(tldr=invented)] * 2)
+    item = c.post("/runs/" + r["id"] + "/interpret").json()
+    assert item["warning"] and item["tldr"] == "Scores differ."
+
+
+def test_retry_failure_keeps_screened_draft(workspace):
+    c, f, _ = workspace
+    r = run(workspace)
+    f.responses.extend(
+        [draft(tldr="Scores differ. Invented 9999."), "not json", "not json"]
+    )
+    item = c.post("/runs/" + r["id"] + "/interpret").json()
+    assert item["warning"] and item["tldr"] == "Scores differ."
+
+
+def test_p_floor_bound(workspace):
+    r = Result.model_validate_json(json.dumps(run(workspace)))
+    text = Explanation(tldr="Means differ (p < 0.001).", technical="t.", caveats=[])
+    for p, ok in [(0.0002, True), (0.02, False)]:
+        res = r.model_copy(update={"test": r.test.model_copy(update={"p": p})})
+        values = grounded_values(res, {}, {})
+        tldr, _, _, bad, _ = screen(text, res, values)
+        assert (tldr == text.tldr and not bad) if ok else (bad == ["0.001"])
+
+
 def test_schema_failure(workspace):
     c, f, req = workspace
     f.responses.extend([{}, {}])
@@ -216,8 +314,9 @@ def test_grounding_cache(workspace):
     f.responses.append(draft())
     assert not c.post(path).json()["warning"]
     assert len(f.calls) == 5
-    payload = json.loads(f.calls[-1][-1]["content"])
-    assert payload["integrity"]["session_test_count"] == 2 and payload["result"] == r
+    payload = json.loads(f.calls[-1][-1]["content"])["result"]
+    assert payload["tests_in_session"] == 2 and payload["method"] == r["method"]
+    assert "observations" not in json.dumps(payload)
 
 
 def test_descriptive_significance(workspace):
@@ -279,3 +378,37 @@ def test_transport(monkeypatch):
 
     monkeypatch.setattr(client.httpx2, "post", post)
     assert client.Client().complete([]) == "{}"
+
+
+def test_reasoning_switch_and_cap(monkeypatch):
+    from llm import client
+
+    monkeypatch.setenv("LLM_API_KEY", "fake")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("LLM_BASE_URL", "https://provider.example/v1")
+    sent = []
+
+    def post(url, headers, json, timeout):
+        sent.append(json)
+        return client.httpx2.Response(
+            200,
+            request=client.httpx2.Request("POST", url),
+            json={
+                "choices": [
+                    {"finish_reason": post.finish, "message": {"content": "{}"}}
+                ]
+            },
+        )
+
+    post.finish = "stop"
+    monkeypatch.setattr(client, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(client.httpx2, "post", post)
+    monkeypatch.delenv("LLM_DISABLE_THINKING", raising=False)
+    client.Client().complete([], 500)
+    assert "reasoning_effort" not in sent[-1] and "max_tokens" not in sent[-1]
+    monkeypatch.setenv("LLM_DISABLE_THINKING", "1")
+    assert client.Client().complete([], 500) == "{}"
+    assert sent[-1]["reasoning_effort"] == "none" and sent[-1]["max_tokens"] == 500
+    post.finish = "length"
+    with pytest.raises(client.ProviderError, match="length cap"):
+        client.Client().complete([], 500)
