@@ -5,16 +5,15 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   CircleAlert,
+  ChevronDown,
   Database,
   Info,
   LoaderCircle,
-  Pin,
-  Radio,
 } from "lucide-react";
 import Brand from "./Brand";
-import { SourceInstrument } from "./SourceInstrument";
+import { SourceWorkbench } from "./SourceWorkbench";
 import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
-import { loadSourceSnapshot, type SourceSnapshot } from "@/lib/catalogue";
+import { loadSourceSnapshot, sourceEndpoint, type SourceSnapshot } from "@/lib/catalogue";
 import styles from "./source.module.css";
 
 /**
@@ -22,24 +21,24 @@ import styles from "./source.module.css";
  * from, and the exact grid the server computed. The workbench below only
  * looks the slider's value up in that grid — it never recomputes statistics.
  */
-function Provenance({ snap }: { snap: SourceSnapshot }) {
+export function Provenance({ snap }: { snap: SourceSnapshot }) {
   const e = snap.entry;
+  const endpoint = sourceEndpoint(snap.meta?.url)??sourceEndpoint(e?.provenance?.url);
   return (
-    <section className={styles.card} aria-label="Source">
-      <h2 className={styles.cardTitle}>
-        <Database size={14} /> Source
-      </h2>
+    <details className={styles.card} aria-label="Source">
+      <summary className={styles.sourceSummary}><Database size={16}/> <strong>Source &amp; evidence</strong><span>{e?.provenance.publisher??(snap.origin==="demo"?"Synthetic offline data":"Your pasted table")}</span><ChevronDown size={16}/></summary>
       {e ? (
         <dl className={styles.prov}>
           <dt>Publisher</dt>
           <dd>{e.provenance.publisher}</dd>
-          <dt>Endpoint</dt>
-          <dd>
-            <a href={e.provenance.url} target="_blank" rel="noopener noreferrer">
-              {e.provenance.url.split("/").slice(0, 3).join("/")}
-              <ArrowUpRight size={11} />
-            </a>
-          </dd>
+          {endpoint && <>
+            <dt>Source link</dt>
+            <dd>
+              <a href={endpoint.href} target="_blank" rel="noopener noreferrer">
+                {endpoint.label} <ArrowUpRight size={11} />
+              </a>
+            </dd>
+          </>}
           <dt>Refresh</dt>
           <dd>{e.provenance.refresh}</dd>
           <dt>License</dt>
@@ -70,22 +69,20 @@ function Provenance({ snap }: { snap: SourceSnapshot }) {
           filled in.
         </p>
       )}
-    </section>
+    </details>
   );
 }
 
 export default function SourcePage() {
   const [snap, setSnap] = useState<SourceSnapshot | "missing" | null>(null);
-  const [dsId, setDsId] = useState("");
-
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("ds") ?? "";
-    setDsId(id);
-    if (!id) {
-      setSnap("missing");
-      return;
-    }
-    setSnap(loadSourceSnapshot(id) ?? "missing");
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      const id = new URLSearchParams(window.location.search).get("ds") ?? "";
+      setSnap(id ? loadSourceSnapshot(id) ?? "missing" : "missing");
+    });
+    return () => { active = false; };
   }, []);
 
   let body: React.ReactNode;
@@ -135,7 +132,7 @@ export default function SourcePage() {
           <span>·</span>
           <span>
             {snap.profile.n.toLocaleString("en-US")} rows · dataset{" "}
-            {dsId.slice(0, 8)}
+            {snap.dataset_id.slice(0, 8)}
           </span>
         </div>
         <h1 className={styles.questTitle}>
@@ -154,7 +151,7 @@ export default function SourcePage() {
           </div>
         )}
 
-        <Provenance snap={snap} />
+        {snap.analysis && !snap.analysis.outcome && <p className={styles.why}>Explore the distribution of observed values. The cutoff starts near the median; this is not a trend or causal test.</p>}
 
         {snap.analysis_error && (
           <div className={styles.errorCard}>
@@ -171,18 +168,26 @@ export default function SourcePage() {
           </div>
         )}
 
-        {snap.analysis && !snap.analysis_error && (
-          <SourceInstrument grid={snap.analysis} units={snap.units} />
-        )}
-
-        <AdvancedPanel
+        {!snap.analysis?.outcome && <AdvancedPanel
           datasetId={snap.dataset_id}
           sessionId={snap.session_id}
           entryId={e?.id ?? null}
           numeric={snap.analysis?.numeric ?? null}
           defaultOpen={snap.origin === "demo"}
-        />
+        />}
 
+        {snap.analysis && !snap.analysis_error && (
+          <SourceWorkbench snap={snap} grid={snap.analysis} />
+        )}
+
+        {snap.analysis?.outcome && <AdvancedPanel
+          datasetId={snap.dataset_id}
+          sessionId={snap.session_id}
+          entryId={e?.id ?? null}
+          numeric={snap.analysis?.numeric ?? null}
+          defaultOpen={snap.origin === "demo"}
+        />}
+        <Provenance snap={snap} />
         <div className={styles.links}>
           <Link href="/">← New question</Link>
           {e?.id === "football-pl-2015-16" && (
@@ -197,8 +202,8 @@ export default function SourcePage() {
         <p className={styles.fineprint}>
           Every number on this page was computed by the server for all{" "}
           {snap.analysis?.points.length ?? 0} cutoffs at once; moving the slider
-          only looks up and blends the two exact points around it. Nothing here
-          is estimated, rounded for effect, or fetched on the fly.
+          selects an actual calculated cutoff. A reversal between samples is a bracket, not an exact observed tie. Nothing here
+          is fetched on slider movement.
         </p>
       </>
     );

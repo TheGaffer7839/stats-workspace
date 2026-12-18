@@ -116,4 +116,72 @@
   .headRow{flex-direction:column}
   .prov{grid-template-columns:1fr;row-gap:2px}
   .prov dd{margin-bottom:6px}
+}/* OpenUI chooses the instrument order; all instruments share one cutoff state. */
+.composedReport{display:grid;gap:14px;margin-top:16px;min-width:0}
+.composedReport .instrument{margin-top:0;min-width:0}
+.composedReport[data-layout="answer-first"]>[aria-label="Current answer"]{order:-2}
+.composedReport[data-layout="chart-first"]>[aria-label="Threshold control"]{order:-2}
+.composedReport .instrument>[class*="verdict"]{margin-top:8px}
+.composedReport .instrument>[class*="groups"]{margin-top:0;padding-top:0;border-top:0}
+.composedReport .chartBar{background:none;border:0;padding:0;cursor:pointer}
+.composedReport .gapBox{grid-row:1;grid-column:2}
+.composedReport .face{grid-row:1}
+@media(min-width:720px){
+  .composedReport[data-layout="answer-first"]{grid-template-columns:1fr 1fr}
+  .composedReport[data-layout="answer-first"]>[aria-label="Current answer"]{grid-column:1/-1}
+  .composedReport[data-layout="answer-first"]>[aria-label="Threshold control"]{grid-column:1/-1}
+  .composedReport[data-layout="answer-first"]>[aria-label="Group breakdown"]{grid-column:1/-1}
 }
+@media(max-width:640px){
+  .composedReport .face,.composedReport .gapBox{grid-column:1!important;grid-row:auto}
+}
+.composedReport .face:first-child{grid-column:1}
+.composedReport .faceRight{grid-column:3}
+.followup{padding:15px 18px;margin-top:18px;border:1px solid var(--line);background:var(--paper);border-radius:12px}
+.followupHead{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.followupHead button{margin-left:auto;display:flex;gap:5px;align-items:center;background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;font-size:12px}
+.followupFields{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.followupFields label{display:grid;gap:4px;font-size:12px;color:var(--muted);flex:1;min-width:140px}
+.followupFields select{height:36px;color:var(--ink);background:white;border:1px solid var(--line);border-radius:7px;padding:0 10px;font:inherit;max-width:100%}
+.applyFilter{height:36px;background:var(--accent);border:0;color:white;padding:0 18px;border-radius:7px;font:inherit;font-weight:600;cursor:pointer}
+.applyFilter:disabled{opacity:.5;cursor:default}
+.followup small{display:block;color:var(--muted);font-size:12px;margin-top:10px}
+.followup p{color:#a02a21;font-size:12px}
+/* Different composition modes also change the wide-screen layout. */
+.workspace{max-width:1080px}
+.composedReport .legend i{position:static}
+@media(min-width:900px){
+  .composedReport:is([data-layout="answer-first"],[data-layout="chart-first"]):has(>[aria-label="Group breakdown"]){
+    grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);
+  }
+  .composedReport:is([data-layout="answer-first"],[data-layout="chart-first"]):has(>[aria-label="Group breakdown"])>[aria-label="Threshold control"]{grid-column:1}
+  .composedReport:is([data-layout="answer-first"],[data-layout="chart-first"])>[aria-label="Group breakdown"]{grid-column:2}
+  .composedReport:is([data-layout="answer-first"],[data-layout="chart-first"])>[aria-label="Current answer"]{grid-column:1/-1}
+  .composedReport[data-layout="chart-first"]>[aria-label="Current answer"]{order:2}
+  .composedReport:is([data-layout="answer-first"],[data-layout="chart-first"])>[aria-label="Group breakdown"] .groupRow{grid-template-columns:minmax(80px,1fr) minmax(50px,1fr)}
+  .composedReport:is([data-layout="answer-first"],[data-layout="chart-first"])>[aria-label="Group breakdown"] .groupValue{grid-column:1/-1}
+}
+/* Answer first, evidence on demand, and directly comparable reversal samples. */
+.questTitle{font-size:clamp(25px,3vw,35px);letter-spacing:-.045em;margin:13px 0 8px;text-wrap:balance}
+.workspace{padding-top:28px}
+.sourceSummary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;color:var(--ink);min-height:30px}
+.sourceSummary::-webkit-details-marker{display:none}
+.sourceSummary span{margin-left:auto;color:var(--muted);font-size:12px;text-align:right}
+.sourceSummary svg{flex:none;color:var(--accent)}
+.card[open] .sourceSummary{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.card[open] .sourceSummary svg:last-child{transform:rotate(180deg)}
+.why+.composedReport{margin-top:18px}
+.workspace>details:first-of-type{margin-top:19px}
+.crossPanel{margin-top:18px;padding-top:15px;border-top:1px solid var(--line)}
+.crossPanel>div:first-child strong{font-size:13px}
+.crossPanel p{font-size:12px;color:var(--muted);margin:3px 0 12px}
+.crossChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.crossChoices button{display:grid;gap:4px;min-width:0;text-align:left;border:1px solid var(--line);background:#fafafb;padding:12px;border-radius:9px;cursor:pointer;color:var(--ink);font:inherit}
+.crossChoices button:hover,.crossChoices button[aria-pressed=true]{border-color:var(--accent);background:#f0effb}
+.crossChoices button span,.crossChoices button small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.crossChoices button strong{font-size:21px;letter-spacing:-.04em}
+.activeFilter{display:flex;gap:12px;justify-content:space-between;align-items:center;margin:16px 0 8px;padding:10px 13px;background:#eeedfb;border:1px solid #dcd9f7;border-radius:9px;font-size:12px;color:var(--ink)}
+.activeFilter button{border:0;background:none;color:var(--accent);font:inherit;font-weight:650;cursor:pointer}
+.chartBar[aria-pressed=true]{background:#5148bd0d}
+.page :is(button,select,a,summary,input):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:640px){.topbar{padding:0 15px;height:56px}.topActions{gap:10px}.topActions a:last-child{display:none}.workspace{padding:22px 14px 48px}.followupFields label{min-width:0;flex-basis:100%}.applyFilter{width:100%;min-height:42px}.sourceSummary span{max-width:42%;overflow-wrap:anywhere}.activeFilter{flex-wrap:wrap}.composedReport .faceTitle{overflow-wrap:anywhere}.sliderMarks{margin-top:8px}.sliderMarks .nowMark{display:none}}

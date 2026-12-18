@@ -347,6 +347,7 @@ def fetch_football(params: dict, http: Callable) -> FetchResult:
         meta={},
         provenance={
             "publisher": "StatsBomb free dataset, Premier League 2015/16",
+            "url": "https://github.com/hudl/open-data/tree/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
             "snapshot": "pinned upstream commit 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb, imported into this repository",
             "refresh": "pinned snapshot; never re-fetched",
             "definitions": "share = a team's completed passes over both teams' completed passes, in percent; won = goals for > goals against; opponent tier = opponent's final-table tier (top 6 / middle 8 / bottom 6).",
@@ -475,6 +476,7 @@ PROVENANCE = {
     },
     "football-pl-2015-16": {
         "publisher": "StatsBomb free dataset, Premier League 2015/16",
+        "url": "https://github.com/hudl/open-data/tree/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
         "snapshot": "pinned upstream commit 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb, imported into this repository",
         "refresh": "pinned snapshot; never re-fetched",
         "definitions": "share = a team's completed passes over both teams' completed passes, in percent; won = goals for > goals against; opponent tier = opponent's final-table tier (top 6 / middle 8 / bottom 6).",
@@ -560,8 +562,8 @@ def sufficiency(entry: Entry, df: pd.DataFrame) -> dict:
 # ---------------------------------------------------------------------------
 # The Breakpoint grid, generalized: a threshold on a numeric column splits
 # the rows, and every split is scored exactly (Fraction counts, Wilson
-# intervals). The client only blends adjacent points, as in the football
-# workbench.
+# intervals). The client selects samples; a line crossing between samples
+# is only an illustrative interpolation.
 # ---------------------------------------------------------------------------
 
 GRID_POINTS = 49
@@ -662,15 +664,22 @@ def build_grid(df: pd.DataFrame, numeric: str, group: str | None = None,
 
     crossing = None
     if outcome_ok:
-        for pa, pb in zip(points, points[1:]):
-            ra, rb = pa["above"].get("rate"), pb["above"].get("rate")
-            sa, sb = pa["below"].get("rate"), pb["below"].get("rate")
-            if None in (ra, rb, sa, sb):
+        previous = None
+        for index, point in enumerate(points):
+            ra, rb = point["above"].get("rate"), point["below"].get("rate")
+            if ra is None or rb is None:
+                previous = None
                 continue
-            ga, gb = ra - sa, rb - sb
-            if ga * gb < 0:
-                crossing = round(ga / (ga - gb), 6)
-                break
+            gap = ra - rb
+            if abs(gap) < 1e-12:
+                continue
+            if previous is not None:
+                prev_index, prev_gap = previous
+                if prev_gap * gap < 0:
+                    fraction = prev_gap / (prev_gap - gap)
+                    crossing = round((prev_index + (index - prev_index) * fraction) / (len(points) - 1), 9)
+                    break
+            previous = (index, gap)
     return {
         "min": round(lo, 10),
         "max": round(hi, 10),

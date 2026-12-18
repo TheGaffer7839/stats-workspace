@@ -267,7 +267,7 @@ def test_grid_crossing_weight_matches_hand_computation():
     # and gap stays positive for t <= 23, so the first crossing is between
     # grid points 23 and 24 at weight (1/46) / (1/46 + 1/50) = 25/48.
     g = build_grid(_grid_df(WINS_MID), "x", outcome="won", lo=0, hi=48)
-    assert g["crossing_weight"] == pytest.approx(25 / 48, abs=1e-6)
+    assert g["crossing_weight"] == pytest.approx((23 + 25 / 48) / 48, abs=1e-6)
 
 
 def test_grid_monotone_has_no_crossing():
@@ -334,7 +334,7 @@ def test_football_grid_matches_pinned_workbench():
     # The famous flip sits inside the grid (raw +2.517pp, equal-mass -3.978pp).
     assert g["crossing_weight"] is not None
     t = g["min"] + g["crossing_weight"] * g["step"] * (len(g["points"]) - 1)
-    assert 50.0 < t < 60.0
+    assert t == pytest.approx(56.33133119486768, abs=1e-6)
 
 
 # ---------------------------------------------------------------------------
@@ -460,3 +460,48 @@ def test_suggest_degrades_when_provider_is_down():
     p = suggest(Down(), "what is the price of tickets tonight?")
     assert p.entry_id is None and p.matched == "none"
     assert "unavailable" in p.why
+
+@pytest.mark.parametrize("question", [
+    "What were the views on this YouTube video?",
+    "Who won the 2026 football World Cup?",
+    "Did possession increase win rates in the Premier League in 2024?",
+    "How does heat affect football wins?",
+    "Which IPL team has the strongest batting lineup?",
+    "Which is cheaper: JioHotstar or Netflix in India?",
+    "What is the cost of a EUR to USD subscription?",
+])
+def test_fast_path_does_not_silently_swap_scope(question):
+    assert fast_path(question) is None
+    assert suggest(None, question).entry_id is None
+
+
+def test_unprepared_judge_questions():
+    from datetime import date
+    assert fast_path("Did Barcelona win more with possession in 2015?") is None
+    assert fast_path("Predict EUR to USD next month") is None
+    assert fast_path("How many people experienced rain delays at Wimbledon?") is None
+    assert fast_path("Compare daily temperature in Mumbai and Chennai in 2025") is None
+    assert fast_path("What was average rainfall in Chennai in 2025?").params["place"] == "Chennai"
+    assert fast_path("How many Wikipedia pageviews did ChatGPT get in 2024?").params["article"] == "ChatGPT"
+    p = fast_path("How cold was Ooty last January?")
+    assert p.params["place"] == "Ooty"
+    assert p.params["start"].month == p.params["end"].month == 1
+    assert p.params["end"] <= date.today()
+
+
+def test_fx_relative_window_and_currency_pair():
+    from datetime import date
+    from sources.select import _dates
+    start, end = _dates("Compare exchange rates over the last 3 years")
+    assert end == date.today()
+    assert 1095 <= (end - start).days <= 1096
+    start, end = _dates("Compare the past 6 months")
+    assert 181 <= (end - start).days <= 184
+    p = fast_path("which is better between Chinese yuan and American dollar right now to buy")
+    assert p.entry_id == "fx-frankfurter"
+    assert p.params["base"] == "CNY" and p.params["quote"] == "USD"
+    assert fast_path("which is better between Chinese euro and American dollar right now to buy") is None
+
+    clarification = suggest(None, "which is better between Chinese euro and American dollar right now to buy")
+    assert clarification.entry_id is None and clarification.fallback == "none"
+    assert "Chinese yuan" in clarification.why

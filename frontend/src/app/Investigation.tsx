@@ -224,7 +224,7 @@ export default function Investigation(){
     setStreaming(true);
     try{
       const response=await fetch("/api/investigation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(40000)});
-      if(!response.ok||!response.body){const detail=await response.json().catch(()=>null);throw Error("Gateway unavailable"+(detail?.status?" (HTTP "+detail.status+")":""));}
+      if(!response.ok||!response.body){const detail=await response.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error+(detail.status?" (HTTP "+detail.status+")":""):"Gateway unavailable");}
       const reader=response.body.getReader(),decoder=new TextDecoder();
       let generated="";
       while(true){
@@ -435,8 +435,8 @@ export default function Investigation(){
         <div className={styles.sideBottom}><Layers3 size={18}/><strong>Evidence first.</strong><p>Monid retrieves live sources and pinned open-data packs cover match-level evidence. Tested calculations power the result. OpenUI composes your workspace.</p><a href="/breakpoint.html">Offline example <ArrowUpRight size={13}/></a></div>
       </aside>
       <div className={styles.workspace} id="investigation-content" tabIndex={-1}>
-        <div className={styles.intro}><div><h1>What do you want to compare?</h1><p>Ask a question, confirm the evidence, then explore what changes the answer.</p></div></div>
-        <div className={styles.composer}>
+        {(!showReport||pending||booting||choices)&&<div className={styles.intro}><div><h1>What do you want to compare?</h1><p>Ask a question, confirm the evidence, then explore what changes the answer.</p></div></div>}
+        <div className={styles.composer+(showReport&&!pending&&!choices&&!booting?" "+styles.compactComposer:"")}>
           <form onSubmit={e=>{e.preventDefault();void run()}} className={styles.claimForm}>
             <Search size={20}/><textarea aria-label="Claim" name="claim" autoComplete="off" placeholder="When does a Nintendo Switch Online annual membership become cheaper?" required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
               onChange={e=>{setClaim(e.target.value);setScopeNeeded(false);setPreview([]);setChoices(null);setSearch(null);setMessage("");setCopyStatus("")}}/>
@@ -451,7 +451,7 @@ export default function Investigation(){
           <div className={styles.composerFoot}><span><span className={styles.onlineDot}/> Monid live discovery · free endpoints only</span><button type="button" disabled={busy} onClick={()=>{setClaim(planQuestion);void run(undefined,planQuestion)}}>Try a live investigation <ArrowUpRight size={12}/></button></div>
         </div>
         {(busy||choices)&&<Trace steps={trace}/>}
-        <div className={styles.status} role="status">{busy&&<LoaderCircle className={styles.spin} size={15}/>} {message||null}</div>
+        <div className={styles.status+(showReport&&!pending&&!choices&&!booting?" "+styles.compactStatus:"")} role="status">{busy&&<LoaderCircle className={styles.spin} size={15}/>} {message||null}</div>
         {scopeNeeded&&<div className={styles.sources}><h2>Which teams should we compare?</h2><p className={styles.sourceHint}>Choose two teams, a competition or format, and a time range. Breakpoint compares matched win counts across periods; it does not yet produce a full league leaderboard.</p><button onClick={()=>{setClaim("India vs Australia Test cricket win rates by year");setScopeNeeded(false);void run(undefined,"India vs Australia Test cricket win rates by year")}}>Try India vs Australia <ArrowRight size={14}/></button> <button onClick={()=>{setScopeNeeded(false);document.querySelector<HTMLTextAreaElement>('textarea[name="claim"]')?.focus()}}>Refine question</button></div>}
         {preview.length>0&&<details className={styles.evidence}><summary>Inspect rejected source table</summary>
           <table><tbody>{preview.map((row,i)=><tr key={i}>{row.slice(0,12).map((cell,j)=>

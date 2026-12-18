@@ -71,6 +71,7 @@ class CatalogueFetch(Model):
     entry_id: str = Field(min_length=1, max_length=80)
     params: dict[str, JsonValue] = Field(default_factory=dict)
     session_id: str | None = None
+    numeric: str | None = Field(None, max_length=80)
 
 
 class CatalogueAnalyze(Model):
@@ -80,6 +81,8 @@ class CatalogueAnalyze(Model):
     outcome: str | None = Field(None, max_length=80)
     lo: float | None = None
     hi: float | None = None
+    filter_column: str | None = Field(None, max_length=80)
+    filter_value: str | None = Field(None, max_length=160)
 
 
 class CatalogueSuggest(Model):
@@ -243,6 +246,10 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         entry = get_entry(body.entry_id)
         if entry is None:
             raise HTTPException(404, "Unknown source entry")
+        if body.numeric is not None:
+            allowed = {c["name"] for c in entry.schema if c["kind"] == "quantity" and c["name"] != entry.primary.get("outcome")}
+            if body.numeric not in allowed:
+                raise HTTPException(422, "That measure is not available in this source.")
         try:
             result = fetch_entry(body.entry_id, body.params, app.state.http)
         except SourceFetchError as exc:
@@ -252,10 +259,15 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         store.set_units(info["dataset_id"], result.units)
         analysis, analysis_error = None, None
         try:
+            primary = dict(entry.primary)
+            if body.numeric is not None:
+                primary["numeric"] = body.numeric
+            if primary.get("group") and df[primary["group"]].nunique() < 2:
+                primary["group"] = None
             analysis = (
                 football_grid(df)
                 if entry.id == "football-pl-2015-16"
-                else build_grid(df, **entry.primary)
+                else build_grid(df, **primary)
             )
         except ValueError as exc:
             analysis_error = str(exc)
@@ -276,8 +288,22 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         ds = store.dataset(body.dataset_id)
         df = parse(ds["file"])
         try:
+            group = body.group
+            if (body.filter_column is None) != (body.filter_value is None):
+                raise ValueError("Provide both a filter column and value.")
+            if body.filter_column is not None:
+                if body.filter_column not in df.columns:
+                    raise ValueError("Unknown filter column.")
+                df = df[df[body.filter_column].notna() & (df[body.filter_column].astype(str) == body.filter_value)].copy()
+                if df.empty:
+                    raise ValueError("No rows match that filter.")
+                # A selected category no longer needs a between-category view.
+                if group == body.filter_column:
+                    group = None
+            if group in df.columns and df[group].nunique() < 2:
+                group = None
             return build_grid(
-                df, body.numeric, group=body.group, outcome=body.outcome,
+                df, body.numeric, group=group, outcome=body.outcome,
                 lo=body.lo, hi=body.hi,
             )
         except ValueError as exc:

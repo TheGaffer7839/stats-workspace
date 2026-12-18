@@ -59,11 +59,13 @@ def test_catalogue_lists_all_entries(tmp_path):
     assert {e["id"] for e in entries} == FOUR_IDS
     for e in entries:
         assert e["schema"] and e["provenance"]["publisher"] and e["sufficiency"]["min_rows"] >= 1
+        assert e["provenance"]["url"].startswith("https://")
         if e["params"]:
             assert e["params"][0]["type"]
     # The football entry is the pinned one and takes no parameters.
     foot = next(e for e in entries if e["id"] == "football-pl-2015-16")
     assert foot["kind"] == "pinned" and foot["params"] == []
+    assert "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb" in foot["provenance"]["url"]
 
 
 # ---------------------------------------------------------------------------
@@ -311,3 +313,41 @@ def test_guard_catalogue_reads_free_writes_quota_capped(tmp_path, monkeypatch):
     big = client.post("/catalogue/fetch",
                       json={"entry_id": "fx-frankfurter", "params": "x" * 20000})
     assert big.status_code == 413
+
+def test_followup_filter_reuses_pinned_dataset(tmp_path):
+    client = make_app(tmp_path, http=no_net)
+    fetched = client.post("/catalogue/fetch", json={"entry_id": "football-pl-2015-16", "params": {}}).json()
+    ds = fetched["dataset_id"]
+    body = {
+        "dataset_id": ds, "numeric": "share", "group": "opponent_tier", "outcome": "won",
+        "filter_column": "opponent_tier", "filter_value": "Top 6", "lo": 40, "hi": 64,
+    }
+    res = client.post("/catalogue/analyze", json=body)
+    assert res.status_code == 200, res.text
+    grid = res.json()
+    expected = next(g["n"] for g in fetched["analysis"]["points"][0]["groups"] if g["label"] == "Top 6")
+    assert grid["n"] == expected < 760
+    assert grid["group"] is None and len(grid["points"]) == 49
+    assert client.post("/catalogue/analyze", json={**body, "filter_value": "not a tier"}).status_code == 422
+    assert client.post("/catalogue/analyze", json={**body, "filter_column": "wrong"}).status_code == 422
+    assert client.post("/catalogue/analyze", json={**body, "filter_value": None}).status_code == 422
+
+
+def test_catalogue_weather_measure_is_selected_and_validated(tmp_path):
+    days = [f"2024-06-{i:02d}" for i in range(1, 7)]
+    def weather_http(url):
+        return 200, {"daily": {
+            "time": days,
+            "temperature_2m_mean": [18, 19, 20, 21, 22, 23],
+            "temperature_2m_max": [22, 23, 24, 25, 26, 27],
+            "temperature_2m_min": [12, 13, 14, 15, 16, 17],
+            "precipitation_sum": [0, 1, 2, 3, 4, 5],
+        }}
+    client = make_app(tmp_path, http=weather_http)
+    request = {"entry_id": "weather-open-meteo", "params": {
+        "latitude": 51.5, "longitude": 0, "start": "2024-06-01", "end": "2024-06-06",
+    }, "numeric": "precipitation_sum"}
+    response = client.post("/catalogue/fetch", json=request)
+    assert response.status_code == 200, response.text
+    assert response.json()["analysis"]["numeric"] == "precipitation_sum"
+    assert client.post("/catalogue/fetch", json={**request, "numeric": "date"}).status_code == 422
