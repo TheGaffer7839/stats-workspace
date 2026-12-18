@@ -14,6 +14,7 @@ import {
   ParamsPanelSchema,
   RunCompareCardSchema,
   SweepCardSchema,
+  ThinkingMazeSchema,
 } from "./schemas";
 
 const noop = () => null;
@@ -130,6 +131,13 @@ const EventRatesViewSpec = defineComponent({
   component: noop,
 });
 
+const ThinkingMazeSpec = defineComponent({
+  name: "ThinkingMaze",
+  description: COMPONENT_DESCRIPTIONS.ThinkingMaze,
+  props: ThinkingMazeSchema,
+  component: noop,
+});
+
 const LeafUnion = z.union([
   InsightCardSpec.ref,
   CompareGroupsSpec.ref,
@@ -147,6 +155,7 @@ const LeafUnion = z.union([
   CountBarsViewSpec.ref,
   LeaderboardViewSpec.ref,
   EventRatesViewSpec.ref,
+  ThinkingMazeSpec.ref,
 ]);
 
 const GridSpec = defineComponent({
@@ -183,6 +192,7 @@ const StackSpec = defineComponent({
           CountBarsViewSpec.ref,
           LeaderboardViewSpec.ref,
           EventRatesViewSpec.ref,
+          ThinkingMazeSpec.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -212,6 +222,7 @@ const serverSpecLibrary = createLibrary({
     CountBarsViewSpec,
     LeaderboardViewSpec,
     EventRatesViewSpec,
+    ThinkingMazeSpec,
   ],
 });
 

@@ -8,6 +8,7 @@ import Trace from "../Trace";
 import {ReceiptTrail,type Receipt} from "../EvidenceInstruments";
 import {API_BASE_URL} from "@/lib/api";
 import {saveSourceSnapshot,sourceEndpoint,type SourceSnapshot} from "@/lib/catalogue";
+import {ThinkingMaze, type ThinkingStepId, type ThinkingStatus} from "@/components/thinking";
 import styles from "./discovery.module.css";
 
 type Source={url:string;title?:string;snippet?:string};
@@ -23,6 +24,14 @@ async function call<T>(path:string,data:unknown):Promise<T>{
  if(!response.ok||!result)throw Error(typeof result?.detail==="string"?result.detail:`Request failed (${response.status})`);
  return result;
 }
+/** Which real step the labyrinth shows: the question arrives understood, so the work starts at finding a source. */
+function thinkingFor(busy:"search"|"preview"|"read"|"import"|null,error:string,searched:boolean):{step:ThinkingStepId;status:ThinkingStatus}|null{
+ if(busy==="search")return{step:"find",status:"active"};
+ if(busy==="preview"||busy==="read")return{step:"fetch",status:"active"};
+ if(busy==="import")return{step:"check",status:"active"};
+ if(error)return{step:searched?"fetch":"find",status:"failed"};
+ return null;
+}
 export default function DiscoveryPage({initial}:{initial:string}){
  const router=useRouter();
  const [question,setQuestion]=useState(initial),[search,setSearch]=useState<SearchResult|null>(null),[review,setReview]=useState<PreviewResult|null>(null),[reading,setReading]=useState<ReadResult|null>(null),[receipts,setReceipts]=useState<Receipt[]>([]),[index,setIndex]=useState<number|null>(null),[busy,setBusy]=useState<"search"|"preview"|"read"|"import"|null>(null),[error,setError]=useState(""),[scope,setScope]=useState<ScopeResult|null>(null);
@@ -30,11 +39,13 @@ export default function DiscoveryPage({initial}:{initial:string}){
  async function inspect(i:number){if(!search)return;setIndex(i);setReview(null);setReading(null);setError("");setBusy("preview");try{const result=await call<PreviewResult>("preview",{search_id:search.search_id,index:i});setReview(result);setReceipts(r=>[...r,result.receipt]);}catch(e){setError(e instanceof Error?e.message:"Source unavailable");}finally{setBusy(null);}}
  async function read(i:number){if(!search)return;setIndex(i);setReview(null);setReading(null);setError("");setBusy("read");try{const result=await call<ReadResult>("read",{search_id:search.search_id,index:i});setReading(result);setReceipts(r=>[...r,result.receipt]);}catch(e){setError(e instanceof Error?e.message:"Source unavailable");}finally{setBusy(null);}}
  async function importTable(preview:Preview){setError("");setBusy("import");try{const result=await call<Imported>("import",{preview_id:preview.preview_id});saveSourceSnapshot({...result,origin:"monid",why:"Source table selected by you. The answer is limited to the observations present in this dataset."});router.push("/source?ds="+result.dataset_id);}catch(e){setError(e instanceof Error?e.message:"Could not import this table");setBusy(null);}}
+ const think=thinkingFor(busy,error,!!search);
  return <main className={styles.page}>
   <header className={styles.header}><Brand/><Link href="/">New question <ArrowRight size={15}/></Link></header>
   <div className={styles.workspace}>
    <div className={styles.intro}><span><Database size={16}/> Evidence discovery</span><h1>Find the data behind your question.</h1><p>Search public sources with Monid, inspect the actual observations, then choose what to analyse.</p></div>
    <form className={styles.search} onSubmit={e=>{e.preventDefault();void find();}}><label htmlFor="discovery-question">Question</label><textarea id="discovery-question" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} rows={2} maxLength={400} value={question} disabled={!!busy} onChange={e=>{setQuestion(e.target.value);setSearch(null);setReview(null);setReading(null);setIndex(null);setReceipts([]);setError("");setScope(null)}}/><button disabled={!!busy||question.trim().length<3}>{busy==="search"?<LoaderCircle className={styles.spin} size={17}/>:<Search size={17}/>} Find sources</button></form>
+   {think&&<ThinkingMaze step={think.step} status={think.status} size="sm"/>}
    {scope?<section className={styles.scope} role="status"><h2>A question that needs a different approach</h2><p>{scope.message}</p><p>No sources were fetched and no calculation was run.</p><button onClick={()=>void find(true)}>Research this question <ArrowRight size={14}/></button><div className={styles.scopeExamples}><span>Try a measurable question:</span>{["How has global temperature changed over time?","How do LeBron and Wembanyama compare in points per game?"].map(q=><button key={q} onClick={()=>{setQuestion(q);setScope(null);}}>{q} <ArrowRight size={14}/></button>)}</div></section>:<Trace steps={[{label:"Discover sources",state:busy==="search"?"active":search?"done":"pending",description:search?`${search.sources.length} results`:undefined},{label:"Inspect source",state:busy==="preview"||busy==="read"?"active":review||reading?"done":search?"review":"pending"},{label:search?.research?"Review evidence":"Choose data",state:busy==="import"?"active":reading?"done":review?.previews.length?"review":"pending"},{label:search?.research?"Source review":"Calculate answer",state:search?.research&&reading?"done":"pending"}]}/>}
    {error&&<div role="alert" className={styles.notice}><strong>Could not complete this step</strong><p>{error}</p><Link href="/text">Bring your own data <ArrowUpRight size={13}/></Link></div>}
    {search&&<div className={styles.columns}>

@@ -5,6 +5,7 @@ import { ArrowRight, CornerDownRight, LoaderCircle, X } from "lucide-react";
 import { followUp, getAnswer, type Answer } from "@/lib/advanced";
 import { ResultView } from "./AdvancedPanel";
 import { DefaultView, LeaderboardView } from "./ShapeViews";
+import { ThinkingMaze } from "@/components/thinking";
 import styles from "./advanced.module.css";
 
 type Props = { datasetId: string; question: string; lab?: boolean };
@@ -39,7 +40,7 @@ function AnswerBody({ datasetId, question, lab }: Props) {
       <div className={styles.panel}>
         <div className={styles.eyebrow}>{current?.status === "missing" ? "What’s missing" : steps.length ? "Answer · after your follow-up" : "Answer"}</div>
         {!current ? (
-          <p className={styles.sub}>{error ? "Could not load the answer. Try again or choose a method in Advanced." : "Checking the observations…"}</p>
+          <ThinkingMaze step="compute" status={error ? "failed" : "active"} size="sm" message={error ? "Could not load the answer. Try again or choose a method in Advanced." : undefined} />
         ) : (
           <h2 className={[styles.lead, current.status === "missing" ? styles.missLead : ""].join(" ")}>{current.headline}</h2>
         )}

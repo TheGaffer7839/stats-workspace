@@ -8,6 +8,7 @@ import Brand from "./Brand";
 import {requestedMeasure} from "./entry-routing";
 import {catalogue, saveSourceSnapshot, type CatalogueEntry} from "@/lib/catalogue";
 import AskPanel, {useAsk} from "./brain/AskPanel";
+import {ThinkingMazeLive, emitThinking} from "@/components/thinking";
 import styles from "./start.module.css";
 
 const ENTRY_ICONS: Record<string, LucideIcon> = {
@@ -43,7 +44,7 @@ export default function Start() {
   const ask=question.trim();
 
   async function openEntry(entry:CatalogueEntry,next:Record<string,unknown>,q:string|null,why:string|null){
-    setFetching(true);setProposalErr("");
+    setFetching(true);setProposalErr("");emitThinking({step:"fetch",status:"active"});
     try{
       const resp=await catalogue.fetch(entry.id,next,null,requestedMeasure(entry.id,q??""));
       const scope=typeof next.start==="string"&&typeof next.end==="string"?`Requested window: ${next.start} to ${next.end}${next.base&&next.quote?` · ${next.base}/${next.quote}`:next.place?` · ${next.place}`:next.article?` · ${next.article}`:""}.`:why;
@@ -54,6 +55,7 @@ export default function Start() {
         sufficiency:resp.sufficiency,analysis:resp.analysis,
         analysis_error:resp.analysis_error,meta:resp.meta,
       });
+      emitThinking({step:resp.analysis?"compute":"check",status:"done"});
       router.push("/source?ds="+resp.dataset_id);
     }catch(e){
       setProposalErr(e instanceof Error?e.message:"Could not fetch that source.");
@@ -93,7 +95,7 @@ export default function Start() {
         <button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{flow.state.busy?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button>
        </div>
      </form>
-     {fetching&&<p className={styles.busyLine} role="status">Fetching the data…</p>}
+     {(fetching||flow.state.busy)&&<ThinkingMazeLive size="sm"/>}
      {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr} {ask.length>=3&&<Link href={monidHref}>Search via Monid instead <ArrowUpRight size={12}/></Link>}</p>}
      <div className={styles.trust}><span>Live evidence via Monid and public sources</span><span>Numbers calculated from evidence</span><span>Generative interfaces by OpenUI</span></div>
     </section>

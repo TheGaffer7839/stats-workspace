@@ -64,7 +64,9 @@ import {
   ParamsPanelSchema,
   RunCompareCardSchema,
   SweepCardSchema,
+  ThinkingMazeSchema,
 } from "./schemas";
+import { ThinkingMaze, ThinkingMazeLive } from "@/components/thinking";
 
 export interface OpenUIHostContextValue {
   source: ReturnType<typeof createBackendToolProvider>;
@@ -629,6 +631,21 @@ export const DesignConfirmCardComponent = defineComponent({
   component: (renderProps) => <OpenUIDesignConfirmCard {...renderProps} />,
 });
 
+export const ThinkingMazeComponent = defineComponent({
+  name: "ThinkingMaze",
+  description: COMPONENT_DESCRIPTIONS.ThinkingMaze,
+  props: ThinkingMazeSchema,
+  component: ({ props }) => (
+    <div className={spanClass(props.span, 12)}>
+      {props.step ? (
+        <ThinkingMaze step={props.step} status={props.status ?? "active"} label={props.label} message={props.message} />
+      ) : (
+        <ThinkingMazeLive label={props.label} message={props.message} />
+      )}
+    </div>
+  ),
+});
+
 const LeafUnion = z.union([
   InsightCardComponent.ref,
   CompareGroupsComponent.ref,
@@ -646,6 +663,7 @@ const LeafUnion = z.union([
   CountBarsViewComponent.ref,
   LeaderboardViewComponent.ref,
   EventRatesViewComponent.ref,
+  ThinkingMazeComponent.ref,
 ]);
 
 export const GridComponent = defineComponent({
@@ -686,6 +704,7 @@ export const StackComponent = defineComponent({
           CountBarsViewComponent.ref,
           LeaderboardViewComponent.ref,
           EventRatesViewComponent.ref,
+          ThinkingMazeComponent.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -718,5 +737,6 @@ export const statsOpenUILibrary = createLibrary({
     CountBarsViewComponent,
     LeaderboardViewComponent,
     EventRatesViewComponent,
+    ThinkingMazeComponent,
   ],
 });

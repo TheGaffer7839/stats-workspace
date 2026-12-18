@@ -129,6 +129,17 @@ export const FunctionExplorerSchema = z.object({
 
 export const AnswerCardSchema = z.object({ span: z.number().optional() });
 
+export const ThinkingMazeSchema = z.object({
+  step: z
+    .enum(["understand", "find", "fetch", "check", "compute", "compose"])
+    .optional()
+    .describe("Current real step. Omit to follow live progress reported by the app."),
+  status: z.enum(["active", "done", "failed"]).optional().describe("active = working on the step, done = finished it, failed = stopped here."),
+  label: z.string().optional().describe("Plain-words override for the line under the labyrinth."),
+  message: z.string().optional().describe("On failure: what went wrong and what would help, in plain words."),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
 export const AdvancedCardSchema = z.object({
   numeric: z
     .string()
@@ -174,6 +185,8 @@ export const COMPONENT_DESCRIPTIONS = {
     "Default view for rankings, e.g. every currency against a base: rank, change in value and volatility, with the 1 month / 6 months / 1 year window in an Adjust control. Not financial advice. Server-computed.",
   EventRatesView:
     "Default view for events: how often the event happened (share with a Wilson 95% interval) and under what conditions (rate per category, small groups marked). Server-computed.",
+  ThinkingMaze:
+    "Progress while the app works: a round labyrinth whose ball drops one ring inward per finished step (understand, find, fetch, check, compute, compose) and reaches the centre when the answer is ready. On failure the ball settles and the message says what is missing. Shows progress only, never numbers.",
   Grid: "12-column responsive CSS grid layout container. Children with span 8 and span 4 sit side-by-side on desktop.",
   Stack: "Vertical stack layout root organizing cards cleanly with Instrument Lab spacing.",
 } as const;
