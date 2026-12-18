@@ -1,15 +1,18 @@
 """One paid, explicitly selected Monid call; never used by the web application."""
 import argparse
 import json
+import re
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from time import perf_counter
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, build_opener
 
 from dotenv import dotenv_values
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from evidence.monid import MonidClient, MonidError
+from evidence.monid import BASE_URL, MAX_RESPONSE_BYTES, MonidClient, MonidError, NoRedirect
 
 PROBES = {
     "search": ("search1api", "/promo/search", "body",
@@ -27,7 +30,7 @@ PROBES = {
 }
 
 
-def usd(amount):
+def usd(amount, *, billing=False):
     if not isinstance(amount, dict) or amount.get("currency") != "USD":
         raise MonidError("Missing USD amount.")
     try:
@@ -36,6 +39,13 @@ def usd(amount):
         raise MonidError("Invalid price.") from None
     if not value.is_finite() or value < 0:
         raise MonidError("Invalid price.")
+    unit = amount.get("unit")
+    if billing and unit == "MICRO_DOLLAR":
+        if value != value.to_integral_value():
+            raise MonidError("Invalid fractional micro-dollar amount.")
+        return value / Decimal(1_000_000)
+    if unit is not None:
+        raise MonidError("Unknown monetary unit.")
     return value
 
 
@@ -102,31 +112,73 @@ def probe(client, name, execute=False):
     start = perf_counter()
     result = client.request("/v1/run", {**identity, "input": {location: params}})
     print(f"Run latency: {perf_counter() - start:.3f}s")
+    report(name, result)
+
+
+def report(name, result):
+    _, _, _, params, ceiling = PROBES[name]
     print(json.dumps(preview({k: result.get(k) for k in
                              ("runId", "status", "price", "billing", "cost", "output")}),
                      indent=2, ensure_ascii=False))
+    if result.get("status") in {"RUNNING", "PENDING", "QUEUED"}:
+        print("Still running. Check the same run with --run-id; do not execute again.")
+        return False
     if result.get("status") != "COMPLETED" or result.get("providerResponse", {}).get("httpStatus") != 200:
         raise MonidError("Provider did not complete successfully; no retry.")
+    if estimate(name, result.get("price"), params) > ceiling:
+        raise MonidError("Run price exceeds probe ceiling.")
     billing = result.get("billing") or {}
-    costs = [obj[k] for obj, k in ((billing, "reportedCost"), (result, "cost")) if k in obj]
-    if not costs or any(usd(c) > ceiling for c in costs):
+    if not isinstance(billing, dict):
+        raise MonidError("Invalid billing telemetry.")
+    costs = []
+    if "reportedCost" in billing:
+        costs.append(usd(billing["reportedCost"], billing=True))
+    if result.get("cost") is not None:
+        costs.append(usd(result["cost"], billing=True))
+    if not costs or any(c > ceiling or c != costs[0] for c in costs):
         raise MonidError("Missing or excessive reported cost; stop further probes.")
     if not isinstance(result.get("output"), dict):
         raise MonidError("Unexpected output shape; inspect preview manually.")
-    print("PASS: completed with bounded reported cost.")
+    print(f"PASS: completed; verified reported cost USD {costs[0]}.")
+    return True
+
+
+def read_run(key, run_id):
+    if not re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{26}", run_id):
+        raise MonidError("Invalid run ID.")
+    req = Request(f"{BASE_URL}/v1/runs/{run_id}",
+                  headers={"Authorization": "Bearer " + key}, method="GET")
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=40) as resp:
+            raw = resp.read(MAX_RESPONSE_BYTES + 1)
+        if len(raw) > MAX_RESPONSE_BYTES:
+            raise MonidError("Run response too large.")
+        result = json.loads(raw)
+    except HTTPError as exc:
+        raise MonidError(f"Monid HTTP {exc.code}.") from None
+    except (URLError, TimeoutError, ValueError):
+        raise MonidError("Monid status lookup failed.") from None
+    if not isinstance(result, dict) or result.get("runId") != run_id:
+        raise MonidError("Run identity mismatch.")
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("provider", choices=PROBES)
-    parser.add_argument("--execute", action="store_true")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--execute", action="store_true")
+    action.add_argument("--run-id", help="Read an existing run without executing a provider")
     args = parser.parse_args()
     key = dotenv_values(Path(__file__).resolve().parents[1] / ".env").get("MONID_API_KEY")
     if not key:
         print("Configure MONID_API_KEY in backend/.env.", file=sys.stderr)
         return 1
     try:
-        probe(MonidClient(key=key), args.provider, args.execute)
+        if args.run_id:
+            report(args.provider, read_run(key, args.run_id))
+        else:
+            probe(MonidClient(key=key), args.provider, args.execute)
     except MonidError as exc:
         print(str(exc), file=sys.stderr)
         return 1

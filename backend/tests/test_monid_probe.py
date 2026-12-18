@@ -37,6 +37,7 @@ class Fake:
         assert path == "/v1/run"
         assert payload == {"provider": provider, "endpoint": endpoint, "input": {location: params}}
         return {"status": "COMPLETED", "providerResponse": {"httpStatus": 200},
+                "price": self.pricing, "billing": {"reportedCost": {"value": 100, "currency": "USD", "unit": "MICRO_DOLLAR"}},
                 "cost": {"value": .0001, "currency": "USD"}, "output": {"rows": [1, 2]}}
 
 
@@ -62,3 +63,27 @@ def test_unexpected_prices_block_execution(name, pricing):
     with pytest.raises(module.MonidError):
         module.probe(client, name, True)
     assert client.calls == ["/v1/inspect"]
+
+
+def test_live_microdollar_costs_agree():
+    assert module.usd({"value": 1500, "currency": "USD", "unit": "MICRO_DOLLAR"},
+                      billing=True) == module.Decimal("0.0015")
+    assert module.usd({"value": 150, "currency": "USD", "unit": "MICRO_DOLLAR"},
+                      billing=True) == module.Decimal("0.00015")
+
+
+def test_pending_is_not_reexecuted():
+    assert module.report("weather", {"status": "RUNNING", "runId": "example"}) is False
+
+
+def test_unknown_units_fail():
+    with pytest.raises(module.MonidError):
+        module.usd({"value": 1, "currency": "USD", "unit": "UNKNOWN"}, billing=True)
+
+
+def test_disagreeing_receipt_fails():
+    with pytest.raises(module.MonidError):
+        module.report("weather", {"status": "COMPLETED", "providerResponse": {"httpStatus": 200},
+                      "price": price(.01), "cost": {"value": .01, "currency": "USD"},
+                      "billing": {"reportedCost": {"value": 9000, "currency": "USD", "unit": "MICRO_DOLLAR"}},
+                      "output": {"rows": [1]}})
