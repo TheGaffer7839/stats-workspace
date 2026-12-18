@@ -41,6 +41,7 @@ from sources import (
     to_csv_bytes,
 )
 from sources.select import suggest as suggest_source
+import advanced
 
 
 class EvidenceSearch(Model):
@@ -175,7 +176,8 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         write = re.compile(
             r"^/(evidence/(search|fetch|prices)|datasets/from-text(/[^/]+/confirm)?"
             r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
-            r"|catalogue/(fetch|analyze|suggest))$"
+            r"|catalogue/(fetch|analyze|suggest)"
+            r"|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
         )
 
         @app.middleware("http")
@@ -280,6 +282,63 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/datasets/{id}/advanced/suggest")
+    def advanced_suggest(id: str, body: advanced.SuggestRequest | None = None):
+        """Registry methods that fit this dataset, plus what is missing. Rules only."""
+        body = body or advanced.SuggestRequest()
+        ds = store.dataset(id)
+        entry = get_entry(body.entry_id) if body.entry_id else None
+        return {
+            "dataset_id": id,
+            **advanced.suggest(
+                parse(ds["file"]), store.units(id), entry, body.numeric,
+                body.threshold, body.direction, ds["hash"],
+            ),
+        }
+
+    @app.post("/datasets/{id}/advanced/plan")
+    def advanced_plan(id: str, body: advanced.PlanRequest):
+        """A one-candidate plan for a picked suggestion; run it via /plan/{id}/confirm."""
+        ds = store.dataset(id)
+        if ds["session_id"] != body.session_id:
+            raise HTTPException(404, "Dataset not found in session")
+        data, item = advanced.make_plan(parse(ds["file"]), body)
+        target = id
+        if body.derive:
+            target = store.upload(to_csv_bytes(data), body.session_id)["dataset_id"]
+        store.save_plan(target, item)
+        return {"plan": item.model_dump(mode="json"), "dataset_id": target}
+
+    @app.post("/demo/students")
+    def demo_students():
+        """The offline demo: synthetic students, stored and gridded locally."""
+        try:
+            raw = advanced.demo_bytes()
+        except OSError as exc:
+            raise HTTPException(503, "The demo file demo/students.csv is missing.") from exc
+        df = parse(raw)
+        info = store.upload(raw, None)
+        demo = advanced.DEMO
+        store.set_units(info["dataset_id"], demo["units"])
+        analysis, analysis_error = None, None
+        try:
+            analysis = build_grid(df, demo["numeric"], group=demo["group"])
+        except ValueError as exc:
+            analysis_error = str(exc)
+        return {
+            **info,
+            "source": "demo:students",
+            "entry": None,
+            "question": demo["question"],
+            "why": demo["why"],
+            "units": demo["units"],
+            "profile": headline(df),
+            "sufficiency": None,
+            "analysis": analysis,
+            "analysis_error": analysis_error,
+            "meta": {"offline": True},
+        }
 
     @app.exception_handler(LookupError)
     def missing(request, exc):

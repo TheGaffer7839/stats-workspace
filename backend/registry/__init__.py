@@ -1443,3 +1443,4 @@ class Shapiro(Method):
 
 
 from registry import probability  # noqa: E402,F401  (registers probability methods)
+from registry import trend  # noqa: E402,F401  (registers linear_trend)
