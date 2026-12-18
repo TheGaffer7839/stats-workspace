@@ -10,6 +10,8 @@ import {
   type BrainAnswer, type DataNeed, type Depth, type Next, type Reading, type SourceResult,
   type StepEvent, type StepName,
 } from "@/lib/brain";
+import AdjustAnswer, {hasAdjust, type AdjustedView} from "./AdjustAnswer";
+import adjustStyles from "./adjust.module.css";
 import styles from "./ask.module.css";
 
 export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
@@ -135,12 +137,14 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
   </section>;
 }
 
-export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick, onFollowUp, onOpen}: {
+export function AnswerCard({question, reading, answer, source, busy, alternatives, onOffer, onPick, onFollowUp, onOpen}: {
+  question: string; reading: Reading | null;
   answer: BrainAnswer; source: SourceResult | null; busy: boolean; alternatives: string[];
   onPick: (option: string) => void;
   onOffer: (q: string) => void; onFollowUp: (q: string) => void; onOpen: (n: Next) => void;
 }) {
   const [follow, setFollow] = useState("");
+  const [view, setView] = useState<AdjustedView | null>(null);   // the answer after "Tweak it" changes
   if (answer.status === "analysis") {
     return <section className={styles.answer} aria-label="Answer"><p className={styles.line}>
       <LoaderCircle className={styles.spin} size={16}/> Opening the data for the full analysis…</p></section>;
@@ -159,20 +163,24 @@ export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick,
     </section>;
   }
   return <section className={styles.answer} aria-label="Answer" data-testid="answer">
-    <div className={styles.eyebrow}><Check size={13}/> Quick answer</div>
-    <p className={styles.line}>{answer.line}</p>
+    <div className={styles.eyebrow}><Check size={13}/> Quick answer
+      {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>
+    <p className={`${styles.line} ${adjustStyles.fresh}`} key={view?.line ?? "base"}>{view ? view.line : answer.line}</p>
+    {view && view.labels.length > 0 && <div className={adjustStyles.changes}>{view.labels.map((l, i) =>
+      <span key={i} className={styles.chip}>{l}</span>)}</div>}
+    {view?.note && <p className={styles.small}>{view.note}</p>}
     {answer.source && <p className={styles.small}>Source: {answer.source.url
       ? <a href={answer.source.url} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
       : answer.source.name}{answer.evidence ? <> · <q>{answer.evidence}</q></> : null}</p>}
     {answer.references?.map((r,i) => <p key={i} className={styles.small}>{r.url
       ? <a href={r.url} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
-    {answer.table && <details className={styles.small}>
+    {(view?.table ?? answer.table) && (() => {const t = (view?.table ?? answer.table)!; return <details className={styles.small}>
       <summary>Show the numbers</summary>
       <div style={{overflowX:"auto"}}><table cellPadding={6}>
-        <thead><tr>{answer.table.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
-        <tbody>{answer.table.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{String(v ?? "—")}</td>)}</tr>)}</tbody>
+        <thead><tr>{t.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
+        <tbody>{t.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{String(v ?? "—")}</td>)}</tr>)}</tbody>
       </table></div>
-    </details>}
+    </details>;})()}
     {answer.caveats.length > 0 && <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>}
     {(answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
       <span>Go deeper</span>
@@ -181,6 +189,7 @@ export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick,
         {alternatives.map(o => <button key={"alt-" + o} type="button" disabled={busy} onClick={() => onPick(o)}
           title={o}><b>Other reading</b><small>{o}</small><ArrowRight size={14}/></button>)}</div>
     </div>}
+    {hasAdjust(answer) && <AdjustAnswer question={question} reading={reading} answer={answer} onView={setView}/>}
     <div className={styles.links}>
       {answer.next && <button type="button" className={styles.ghost} disabled={busy} onClick={() => onOpen(answer.next as Next)}>
         <Table2 size={14}/> Open the full table</button>}
@@ -201,7 +210,8 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
   if (!state.question) return null;
   const again = (r: Partial<AskRun>) => run({question: state.question, ...r});
   return <div className={styles.panel} aria-live="polite">
-    {state.answer && <AnswerCard answer={state.answer} source={state.source} busy={state.busy}
+    {state.answer && <AnswerCard key={state.question + "|" + (state.answer.status === "answered" ? state.answer.line : state.answer.status)}
+      question={state.question} reading={state.reading} answer={state.answer} source={state.source} busy={state.busy}
       alternatives={(state.reading?.issues ?? []).filter(i => !i.stop).flatMap(i => i.options).slice(0, 3)}
       onPick={option => again({correction: "I meant: " + option})}
       onOffer={q => run({question: q, previous:state.reading ?? {question:state.question}})}
