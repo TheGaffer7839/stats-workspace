@@ -294,3 +294,97 @@ def test_public_demo_guard_allows_advanced_routes(tmp_path, monkeypatch):
     assert d.status_code == 200, d.text
     ds = d.json()["dataset_id"]
     assert client.post(f"/datasets/{ds}/advanced/suggest", json={}).status_code == 200
+
+
+def ask(client, dataset, question):
+    res = client.post(f"/datasets/{dataset['dataset_id']}/answer", json={"question": question})
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_answer_order_and_history(tmp_path):
+    client = app(tmp_path)
+    d = client.post("/demo/students").json()
+    a = ask(client, d, advanced.DEMO["question"])
+    assert a["suggestion"]["method"] == "welch_t"
+    assert a["suggestion"]["column_roles"]["group"] == "class_time"
+    assert "Afternoon classes scored" in a["headline"]
+    assert a["result"]["design"]["confirmed"]
+    b = ask(client, d, "Do morning classes score higher than afternoon classes?")
+    assert b["result"]["design"]["groups"][0]["label"] == "morning"
+    assert client.get(f"/sessions/{d['session_id']}/integrity").json()["session_test_count"] == 1  # reversing groups tests the same hypothesis
+    assert a["result"]["id"] in client.get(f"/sessions/{d['session_id']}/history").text
+
+
+def test_calendar_and_subset(tmp_path):
+    client = app(tmp_path)
+    df = fx_like()
+    d = client.post("/datasets", files={"file": ("fx.csv", df.to_csv(index=False))}).json()
+    options = client.post(f"/datasets/{d['dataset_id']}/advanced/suggest", json={}).json()
+    cols = {c["name"]: c["why"] for c in options["columns"] if c.get("derived")}
+    assert set(cols) == {"weekday", "month", "season", "weekend"}
+    assert "Northern Hemisphere" in cols["season"]
+    a = ask(client, d, "Has the euro been stronger on Mondays than Fridays over the last 3 years?")
+    assert a["suggestion"]["method"] in METHODS
+    assert "optimistic" in " ".join(a["caveats"])
+    assert [g["label"] for g in a["result"]["design"]["groups"]] == ["Monday", "Friday"]
+    days = pd.to_datetime(df.date).dt.day_of_week
+    assert a["result"]["data_issues"]["n_used"] == int(days.isin([0, 4]).sum())
+    assert options["n"] == len(df)
+
+
+def test_missing_and_no_invented_method(tmp_path, monkeypatch):
+    client = app(tmp_path)
+    d = client.post("/demo/students").json()
+    a = ask(client, d, "Does sleep predict score? Use fantasy_test.")
+    assert a["status"] == "missing" and a["result"] is None
+    monkeypatch.setattr(advanced.answer, "suggest", lambda *a, **k: {"suggestions": []})
+    assert ask(client, d, advanced.DEMO["question"])["status"] == "missing"
+
+
+def test_saturday_answer(tmp_path):
+    client = app(tmp_path)
+    d = client.post("/datasets", files={"file": ("talk.csv", talk_time().to_csv(index=False))}).json()
+    a = ask(client, d, "What's the chance we talk more than 300 tomorrow, it's Saturday?")
+    assert "1 in 7" in a["headline"]
+    assert "Saturday has n=1" in a["caveats"][0]
+
+
+def test_relative_fx_period():
+    from sources.select import fast_path
+    selected = fast_path("Has the euro been stronger on Mondays than Fridays over the last 3 years?")
+    assert selected.entry_id == "fx-frankfurter"
+    assert selected.params["end"].year - selected.params["start"].year == 3
+
+
+def test_calendar_values_and_collisions():
+    from advanced.calendar import calendar_columns
+    df = pd.DataFrame({"date": ["2024-02-03", "2024-03-04", "2024-07-01", "2024-09-01"],
+                       "weekday": ["original"] * 4})
+    data, derived = calendar_columns(df)
+    assert data.weekday.tolist() == ["original"] * 4
+    assert data.date_weekday.tolist()[:2] == ["Saturday", "Monday"]
+    assert data.month.tolist()[:2] == ["February", "March"]
+    assert data.weekend.tolist()[:2] == ["Weekend", "Weekday"]
+    assert data.season.tolist() == ["Winter", "Spring", "Summer", "Autumn"]
+    assert "season" in derived and "season" not in df
+
+
+def test_non_calendar_pair_and_absent_weekday(tmp_path):
+    client = app(tmp_path)
+    df = pd.DataFrame({"team": list("AAABBBCCC"), "points": [4, 6, 5, 1, 3, 2, 100, 101, 102]})
+    d = client.post("/datasets", files={"file": ("teams.csv", df.to_csv(index=False))}).json()
+    a = ask(client, d, "Compare points for B vs A")
+    assert a["result"]["data_issues"]["n_used"] == 6
+    assert a["result"]["design"]["groups"][0]["label"] == "B"
+    a = ask(client, d, "Were points higher on Monday than Friday?")
+    assert a["status"] == "missing" and "weekday" in a["headline"]
+
+
+def test_unit_converted_saturday_and_named_numeric_pair():
+    from advanced.answer import choose
+    selection = choose(talk_time(), {"talk_time_min": "min"},
+                       "what's the chance we talk more than 5 hours tomorrow, it's Saturday?", "h")
+    assert selection["suggestion"]["params"]["threshold"] == 300
+    selection = choose(students(), advanced.DEMO["units"], "Are study hours related to score?", "h")
+    assert selection["suggestion"]["method"] == "pearson"

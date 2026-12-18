@@ -42,6 +42,7 @@ from sources import (
 )
 from sources.select import suggest as suggest_source
 import advanced
+from advanced import answer
 
 
 class EvidenceSearch(Model):
@@ -180,7 +181,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"^/(evidence/(search|fetch|prices)|datasets/from-text(/[^/]+/confirm)?"
             r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
             r"|catalogue/(fetch|analyze|suggest)"
-            r"|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
+            r"|datasets/[^/]+/answer|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
         )
 
         @app.middleware("http")
@@ -329,12 +330,29 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         ds = store.dataset(id)
         if ds["session_id"] != body.session_id:
             raise HTTPException(404, "Dataset not found in session")
-        data, item = advanced.make_plan(parse(ds["file"]), body)
+        original = parse(ds["file"])
+        data, item = advanced.make_plan(original, body)
         target = id
-        if body.derive:
+        if body.derive or not data.columns.equals(original.columns):
             target = store.upload(to_csv_bytes(data), body.session_id)["dataset_id"]
+            if not (body.derive or {}).get("crosstab"):
+                store.set_units(target, store.units(id))
         store.save_plan(target, item)
         return {"plan": item.model_dump(mode="json"), "dataset_id": target}
+
+    @app.post("/datasets/{id}/answer")
+    def answer_question(id: str, body: answer.Question):
+        ds = store.dataset(id)
+        selection = answer.choose(parse(ds["file"]), store.units(id), body.question, ds["hash"])
+        if selection["status"] == "missing":
+            return selection
+        suggestion = selection["suggestion"]
+        plan = advanced_plan(id, advanced.PlanRequest(
+            session_id=ds["session_id"], question=body.question,
+            **{k: suggestion[k] for k in ("method", "column_roles", "params", "sampling", "tells", "derive")},
+        ))
+        result = confirm_plan(plan["plan"]["plan_id"], Confirmation(candidate_rank=1))
+        return answer.present(selection, result)
 
     @app.post("/demo/students")
     def demo_students():

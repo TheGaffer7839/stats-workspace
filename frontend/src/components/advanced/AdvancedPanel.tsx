@@ -160,7 +160,7 @@ export function AdvancedPanel({
                 ))}
                 {data.columns.map((c) => (
                   <span key={c.name} className={styles.chip} title={c.why}>
-                    <b>{c.name}</b> {c.type}
+                    <b>{c.name}</b> {c.type}{c.derived ? " · " + c.why : ""}
                     {c.unit ? ` · ${c.unit}` : ""}
                   </span>
                 ))}
@@ -340,7 +340,7 @@ function StatBox({
   );
 }
 
-function ResultView({
+export function ResultView({
   result,
   suggestion,
   unit,
@@ -362,7 +362,7 @@ function ResultView({
       <div className={styles.statusRow}>
         <span className={`${styles.pill} ${pill[0]}`}>{pill[1]}</span>
         <span>
-          {suggestion.derive
+          {suggestion.derive?.crosstab
             ? `${result.data_issues?.n_used ?? "—"} cells, counted from the stored rows`
             : `n = ${result.data_issues?.n_used ?? "—"}`}
           {result.data_issues?.n_dropped ? ` · ${result.data_issues.n_dropped} incomplete rows dropped` : ""}

@@ -1,6 +1,7 @@
 import { createLibrary, defineComponent } from "@openuidev/lang-core";
 import { z } from "zod/v4";
 import {
+  AnswerCardSchema,
   AdvancedCardSchema,
   CIRulerSchema,
   COMPONENT_DESCRIPTIONS,
@@ -79,6 +80,13 @@ const FunctionExplorerSpec = defineComponent({
   component: noop,
 });
 
+const AnswerCardSpec = defineComponent({
+  name: "AnswerCard",
+  description: COMPONENT_DESCRIPTIONS.AnswerCard,
+  props: AnswerCardSchema,
+  component: noop,
+});
+
 const AdvancedCardSpec = defineComponent({
   name: "AdvancedCard",
   description: COMPONENT_DESCRIPTIONS.AdvancedCard,
@@ -96,6 +104,7 @@ const LeafUnion = z.union([
   DataPreviewCardSpec.ref,
   DesignConfirmCardSpec.ref,
   FunctionExplorerSpec.ref,
+  AnswerCardSpec.ref,
   AdvancedCardSpec.ref,
 ]);
 
@@ -126,6 +135,7 @@ const StackSpec = defineComponent({
           DataPreviewCardSpec.ref,
           DesignConfirmCardSpec.ref,
           FunctionExplorerSpec.ref,
+          AnswerCardSpec.ref,
           AdvancedCardSpec.ref,
         ])
       )
@@ -149,6 +159,7 @@ const serverSpecLibrary = createLibrary({
     DataPreviewCardSpec,
     DesignConfirmCardSpec,
     FunctionExplorerSpec,
+    AnswerCardSpec,
     AdvancedCardSpec,
   ],
 });

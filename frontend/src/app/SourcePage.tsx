@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Brand from "./Brand";
 import { SourceWorkbench } from "./SourceWorkbench";
+import { AnswerCard } from "@/components/advanced/AnswerCard";
 import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
 import { loadSourceSnapshot, sourceEndpoint, type SourceSnapshot } from "@/lib/catalogue";
 import styles from "./source.module.css";
@@ -140,6 +141,8 @@ export default function SourcePage() {
         </h1>
         {snap.why && <p className={styles.why}>{snap.why}</p>}
 
+        {snap.question && <AnswerCard datasetId={snap.dataset_id} question={snap.question} />}
+
         {snap.sufficiency && !snap.sufficiency.ok && (
           <div className={styles.banner}>
             <Info size={16} />
@@ -177,7 +180,10 @@ export default function SourcePage() {
         />}
 
         {snap.analysis && !snap.analysis_error && (
-          <SourceWorkbench snap={snap} grid={snap.analysis} />
+          <>
+            {snap.question && <h2 className={styles.cardTitle}>Does it survive a different cutoff?</h2>}
+            <SourceWorkbench snap={snap} grid={snap.analysis} />
+          </>
         )}
 
         {snap.analysis?.outcome && <AdvancedPanel

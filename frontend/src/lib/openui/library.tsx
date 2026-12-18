@@ -31,6 +31,7 @@ import type {
 import type { createBackendToolProvider } from "./tools";
 import { findStat } from "@/lib/format";
 import { CardShell } from "@/components/instruments/CardShell";
+import { AnswerCard } from "@/components/advanced/AnswerCard";
 import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
 import { CIRuler as BaseCIRuler } from "@/components/instruments/CIRuler";
 import { CompareGroups as BaseCompareGroups } from "@/components/instruments/CompareGroups";
@@ -48,6 +49,7 @@ import {
   type SweepParamOption,
 } from "@/components/instruments/SweepCard";
 import {
+  AnswerCardSchema,
   AdvancedCardSchema,
   CIRulerSchema,
   COMPONENT_DESCRIPTIONS,
@@ -474,6 +476,16 @@ function OpenUISweepCard({
   );
 }
 
+function OpenUIAnswerCard({ props }: ComponentRenderProps<z.infer<typeof AnswerCardSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  if (!host?.dataset || !host.confirmedDesign?.question || host.isMock) return null;
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <AnswerCard datasetId={host.dataset.dataset_id} question={host.confirmedDesign.question} lab />
+    </div>
+  );
+}
+
 function OpenUIAdvancedCard({
   props,
 }: ComponentRenderProps<z.infer<typeof AdvancedCardSchema>>) {
@@ -491,6 +503,13 @@ function OpenUIAdvancedCard({
     </div>
   );
 }
+
+export const AnswerCardComponent = defineComponent({
+  name: "AnswerCard",
+  description: COMPONENT_DESCRIPTIONS.AnswerCard,
+  props: AnswerCardSchema,
+  component: (renderProps) => <OpenUIAnswerCard {...renderProps} />,
+});
 
 export const AdvancedCardComponent = defineComponent({
   name: "AdvancedCard",
@@ -572,6 +591,7 @@ const LeafUnion = z.union([
   DataPreviewCardComponent.ref,
   DesignConfirmCardComponent.ref,
   FunctionExplorerComponent.ref,
+  AnswerCardComponent.ref,
   AdvancedCardComponent.ref,
 ]);
 
@@ -606,6 +626,7 @@ export const StackComponent = defineComponent({
           DataPreviewCardComponent.ref,
           DesignConfirmCardComponent.ref,
           FunctionExplorerComponent.ref,
+          AnswerCardComponent.ref,
           AdvancedCardComponent.ref,
         ])
       )
@@ -632,6 +653,7 @@ export const statsOpenUILibrary = createLibrary({
     DataPreviewCardComponent,
     DesignConfirmCardComponent,
     FunctionExplorerComponent,
+    AnswerCardComponent,
     AdvancedCardComponent,
   ],
 });

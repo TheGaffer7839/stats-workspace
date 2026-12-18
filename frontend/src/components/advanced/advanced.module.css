@@ -122,3 +122,7 @@
   .barRow{grid-template-columns:80px 1fr 58px}
   .askMeta{display:none}
 }
+
+.question{display:grid;gap:6px;margin:12px 0;font-size:14px;font-weight:600}
+.question input{font:inherit;font-weight:400;padding:12px 14px;border-radius:14px;border:1px solid #e3e5e9;background:#fff;color:#182033;transition:box-shadow .2s}
+.question input:focus-visible{outline:2px solid #4f5bd5;box-shadow:0 0 0 5px #eef0fb}

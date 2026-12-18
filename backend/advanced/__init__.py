@@ -17,6 +17,8 @@ from typing import Literal
 from uuid import uuid4
 
 import pandas as pd
+
+from .calendar import calendar_columns
 from pydantic import Field, JsonValue
 
 from contract import Design, Model, Sampling, Variable, optional
@@ -230,7 +232,7 @@ def candidates(df, cols, value, threshold, direction, unit) -> list[dict]:
                 f"Is {V} drifting up or down {span}?",
                 f"The average change in {V} per year with an interval, and how well a straight line fits.",
                 "trend", sampling="repeated")
-        for g in groups[:3]:
+        for g in dict.fromkeys(groups[:3] + [g for g in groups if by[g].get("derived")]):
             G = human(g)
             levels = [str(v) for v in df[g].dropna().astype(str).unique()]
             if len(levels) == 2:
@@ -320,6 +322,11 @@ def candidates(df, cols, value, threshold, direction, unit) -> list[dict]:
 def derive_table(df: pd.DataFrame, derive: dict | None) -> pd.DataFrame:
     if not derive:
         return df
+    if set(derive) == {"levels"} and len(derive["levels"]) == 3:
+        group, a, b = derive["levels"]
+        if group not in df or a == b:
+            raise ValueError("Choose two distinct levels of an existing group.")
+        return df.loc[df[group].astype(str).isin([a, b])].copy()
     if set(derive) != {"crosstab"} or len(derive["crosstab"]) != 2:
         raise ValueError("Only a two-column crosstab can be derived.")
     a, b = derive["crosstab"]
@@ -418,9 +425,15 @@ def fix_for(cand, offered_methods) -> str:
 
 
 def suggest(df: pd.DataFrame, units: dict, entry=None, numeric=None, threshold=None,
-            direction="above", dataset_hash="") -> dict:
+            direction="above", dataset_hash="", *, focus=None, method=None) -> dict:
+    df, derived = calendar_columns(df)
     schema = {s["name"]: s for s in (entry.schema if entry else [])}
     cols = describe_columns(df, units or {}, schema)
+    for col in cols:
+        if col["name"] in derived:
+            col.update(derived=True, why=derived[col["name"]])
+    if focus:
+        cols.sort(key=lambda c: c["name"] != focus)
     by = {c["name"]: c for c in cols}
     measures = [c["name"] for c in cols if c["type"] in MEASURES]
     value = None
@@ -466,7 +479,12 @@ def suggest(df: pd.DataFrame, units: dict, entry=None, numeric=None, threshold=N
     offered, thin_cards, blocked = [], {}, []
     for cand in candidates(df, cols, value, threshold, direction, unit):
         roles = cand["column_roles"]
+        if method and (method != cand["method"] or (focus and focus not in roles.values())):
+            continue
         caveats: list[str] = []
+        if roles.get("group") in derived:
+            caveats.append(derived[roles["group"]] + ".")
+            caveats.append("Consecutive daily observations may not be independent, so the interval may be optimistic.")
         blocked_by_thin = False
         group = next((roles[r] for r in GROUP_ROLES if r in roles), None)
         if group and value and cand["family"] != "counts":
@@ -537,6 +555,9 @@ def suggest(df: pd.DataFrame, units: dict, entry=None, numeric=None, threshold=N
 def make_plan(df: pd.DataFrame, body: PlanRequest) -> tuple[pd.DataFrame, Plan]:
     if body.method not in METHODS:
         raise ValueError("Unknown method")
+    requested = set(body.column_roles.values()) | set((body.derive or {}).get("crosstab", []))
+    if requested.difference(df.columns):
+        df, _ = calendar_columns(df)
     data = derive_table(df, body.derive)
     candidate = Candidate(method=body.method, why=body.tells or "Chosen in Advanced mode.",
                           column_roles=body.column_roles, params=body.params, rank=1)
@@ -553,7 +574,7 @@ def make_plan(df: pd.DataFrame, body: PlanRequest) -> tuple[pd.DataFrame, Plan]:
         clarifying_questions=[],
         assumptions_to_state=(
             [f"Counts are a crosstab of {body.derive['crosstab'][0]} by {body.derive['crosstab'][1]} computed from the stored rows."]
-            if body.derive else []
+            if body.derive and "crosstab" in body.derive else []
         ),
     )
     return data, plan

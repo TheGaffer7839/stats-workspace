@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight, LoaderCircle } from "lucide-react";
 import type { TextPreview, TextDatasetResponse } from "@/types/result";
+import { preselect, TextColumns, TextQuestion } from "@/components/advanced/TextColumns";
 import { api } from "@/lib/api";
 import {
   catalogue,
@@ -27,6 +28,7 @@ const isNumericDtype = (dtype: string) =>
  */
 export default function TextPage() {
   const router = useRouter();
+  const [question, setQuestion] = useState("");
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
@@ -84,9 +86,10 @@ export default function TextPage() {
     setError(null);
     try {
       const ds = await api.confirmTextDataset(preview.preview_id);
+      const pick = await preselect(ds.dataset_id, question, numericCandidatesFallback(ds.profile.columns, ds.profile.dtypes));
       setCreated(ds);
-      setNumeric(numericCandidatesFallback(ds.profile.columns, ds.profile.dtypes));
-      setGroup("");
+      setNumeric(pick.numeric);
+      setGroup(pick.group);
       setOutcome("");
       if (ds.profile.n < 5) {
         setWarning(
@@ -115,7 +118,7 @@ export default function TextPage() {
       saveSourceSnapshot({
         origin: "text",
         entry: null,
-        question: null,
+        question: question.trim() || null,
         why: null,
         dataset_id: created.dataset_id,
         session_id: created.session_id,
@@ -184,6 +187,7 @@ export default function TextPage() {
           <h2 className={styles.stepLabel}>
             <b>1</b> Paste a table
           </h2>
+          <TextQuestion value={question} change={setQuestion} disabled={confirmBusy || !!created} />
           <div className={styles.inputCard}>
             <textarea
               aria-label="Table text"
@@ -242,7 +246,7 @@ export default function TextPage() {
             <h2 className={styles.stepLabel}>
               <b>3</b> Pick the columns
             </h2>
-            <div className={styles.picker}>
+            <TextColumns key={created.dataset_id} numeric={numeric} group={group} className={styles.picker}>
               <div className={styles.field}>
                 <label htmlFor="col-numeric">
                   Threshold column
@@ -307,7 +311,7 @@ export default function TextPage() {
                 {created.profile.columns.length} columns · grid span will be
                 the 5th–95th percentile of <b>{numeric}</b>
               </span>
-            </div>
+            </TextColumns>
             <div className={styles.inputFoot}>
               <span />
               <button

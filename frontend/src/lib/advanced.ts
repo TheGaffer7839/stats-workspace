@@ -29,6 +29,7 @@ export interface AdvancedColumn {
   levels: number;
   n: number;
   weekday: boolean;
+  derived?: boolean;
 }
 
 export interface AdvancedSuggestion {
@@ -40,7 +41,7 @@ export interface AdvancedSuggestion {
   column_roles: Record<string, string>;
   params: Record<string, unknown>;
   sampling: string;
-  derive: { crosstab: [string, string] } | null;
+  derive: { crosstab?: [string, string]; levels?: [string, string, string] } | null;
   caveats: string[];
 }
 
@@ -233,4 +234,37 @@ export function headlineStats(result: Result): Stat[] {
   return result.stats
     .filter((s) => typeof s.value === "number" && !skip.test(s.name))
     .slice(0, 4);
+}
+
+export type Answer = { headline: string; caveats: string[] } & (
+  | { status: "missing"; result: null }
+  | { status: "answered"; result: Result; suggestion: AdvancedSuggestion; unit: string | null; group: string | null }
+);
+
+// Share confirmation and source navigation, including Strict Mode remounts.
+// A second POST would create another inferential run.
+const answers = new Map<string, Promise<Answer>>();
+export function getAnswer(datasetId: string, question: string) {
+  const key = JSON.stringify([datasetId, question.trim()]);
+  const existing = answers.get(key);
+  if (existing) return existing;
+  const storageKey = "breakpoint.answer." + datasetId;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
+    if (saved?.key === key) return Promise.resolve<Answer>(saved.answer);
+  } catch { /* Storage can be disabled. */ }
+  const request = postJson<Answer>("/datasets/" + encodeURIComponent(datasetId) + "/answer", {
+    question: question.trim(),
+  }).then((answer) => {
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({ key, answer }));
+    } catch { /* The in-memory cache still covers navigation. */ }
+    return answer;
+  }).catch((error) => {
+    answers.delete(key);
+    throw error;
+  });
+  if (answers.size >= 12) answers.delete(answers.keys().next().value!);
+  answers.set(key, request);
+  return request;
 }
