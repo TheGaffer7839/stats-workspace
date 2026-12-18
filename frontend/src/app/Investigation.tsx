@@ -5,6 +5,9 @@ import { createLibrary, defineComponent, Renderer } from "@openuidev/react-lang"
 import { z } from "zod/v4";
 import Link from "next/link";
 import Brand from "./Brand";
+import LayoutDetails from "./LayoutDetails";
+import Trace,{type TraceStep} from "./Trace";
+import {receiptTotals} from "./receipt-math";
 import {readEntry} from "./entry-routing";
 import { ArrowUpRight, ArrowRight, Search, Link2, Layers3, Plane, ChartNoAxesCombined, Database, CheckCircle2, LoaderCircle, RotateCcw, ChevronDown, ExternalLink, Wallet, Goal, Copy, Download, Bookmark, Trash2 } from "lucide-react";
 import { parseMessage } from "@openuidev/lang-core";
@@ -133,12 +136,13 @@ const PlanBudget=defineComponent({name:"PlanBudget",description:descriptions.Pla
 const PriceStress=defineComponent({name:"PriceStress",description:descriptions.PriceStress,props:z.object({}),component:PriceStressView});
 const instruments=z.union([Verdict.ref,Weighting.ref,Records.ref,SeasonBars.ref,Exposure.ref,PlanVerdict.ref,Duration.ref,CostCurve.ref,PlanPrices.ref,Schedule.ref,FootballVerdict.ref,CutoffCurve.ref,AdjustmentControl.ref,TierTable.ref,OpponentMix.ref,EvidenceAudit.ref,PlanBudget.ref,PriceStress.ref]);
 const Pair=defineComponent({name:"Pair",description:"Two complementary instruments side by side",props:z.object({children:z.array(instruments).length(2)}),component:({props,renderNode})=><div className={styles.pair}>{renderNode(props.children)}</div>});
+const Focus=defineComponent({name:"Focus",description:"Dominant instrument with supporting controls",props:z.object({primary:instruments,support:z.array(instruments).min(1).max(2)}),component:({props,renderNode})=><div className={styles.focusLayout}><div>{renderNode(props.primary)}</div><div className={styles.focusSupport}>{renderNode(props.support)}</div></div>});
 const Report=defineComponent({
   name:"Report",description:"Comparison",
-  props:z.object({children:z.array(z.union([instruments,Pair.ref])),layout:layoutSchema.optional()}),
+  props:z.object({children:z.array(z.union([instruments,Pair.ref,Focus.ref])),layout:layoutSchema.optional()}),
   component:({props,renderNode})=><div className={props.layout==="split"?styles.split:undefined}>{renderNode(props.children)}</div>
 });
-const library=createLibrary({root:"Report",components:[Report,Pair,Verdict,Weighting,Records,SeasonBars,Exposure,PlanVerdict,Duration,CostCurve,PlanPrices,Schedule,FootballVerdict,CutoffCurve,AdjustmentControl,TierTable,OpponentMix,EvidenceAudit,PlanBudget,PriceStress]});
+const library=createLibrary({root:"Report",components:[Report,Pair,Focus,Verdict,Weighting,Records,SeasonBars,Exposure,PlanVerdict,Duration,CostCurve,PlanPrices,Schedule,FootballVerdict,CutoffCurve,AdjustmentControl,TierTable,OpponentMix,EvidenceAudit,PlanBudget,PriceStress]});
 
 
 async function post(path:string,body:unknown){
@@ -384,8 +388,18 @@ export default function Investigation(){
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a");a.href=url;a.download="breakpoint-investigation.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
-  const steps=flow==="football"?["Evidence pack","Cutoff grid","Compose report"]:["Find sources","Inspect data","Build report"];
+  const searched=(search?.receipts??choices?.receipts??(stage==="compose"&&!pending?audit?.receipts:undefined)??[]).some(r=>r.endpoint==="/free/search");
+  const trace:TraceStep[]=flow==="football"?[
+    {label:"Load dataset",state:stage==="inspect"?"active":"done"},
+    {label:"Compose report",state:stage==="compose"?"active":"pending"}
+  ]:[
+    {label:"Find sources",state:stage==="search"?"active":searched?"done":"skipped",description:search?search.sources.length+" sources found":undefined},
+    {label:"Inspect data",state:stage==="inspect"?"active":choices||stage==="compose"?"done":"pending",description:choices?choices.checks.length+" sources checked":undefined},
+    {label:"Review evidence",state:choices?"review":stage==="compose"?"done":"pending"},
+    {label:"Build report",state:stage==="compose"?"active":"pending"}
+  ];
   return <main className={styles.page}>
+    <a className="bp-skip" href="#investigation-content">Skip to investigation</a>
     <header className={styles.topbar}>
       <Brand/>
       <div className={styles.topActions}><Link href="/">New question</Link><Link href="/decision">Buy vs pay per use <ArrowUpRight size={15}/></Link><Link href="/lab">Analysis lab <ArrowUpRight size={15}/></Link></div>
@@ -410,23 +424,23 @@ export default function Investigation(){
         {!!history.length&&<div className={styles.history}><div className={styles.sideHeading}>Saved investigations</div>{history.map(item=><div key={item.id} className={styles.historyRow}><button title={item.label} disabled={busy} onClick={()=>reopen(item)}><Bookmark size={14}/><span>{item.label}</span></button><button aria-label={"Remove "+item.label} onClick={()=>persistHistory(history.filter(x=>x.id!==item.id))}><Trash2 size={13}/></button></div>)}</div>}
         <div className={styles.sideBottom}><Layers3 size={18}/><strong>Evidence first.</strong><p>Monid retrieves live sources and pinned open-data packs cover match-level evidence. Tested calculations power the result. OpenUI composes your workspace.</p><a href="/breakpoint.html">Offline example <ArrowUpRight size={13}/></a></div>
       </aside>
-      <div className={styles.workspace}>
-        <div className={styles.intro}><div><span className={styles.heroKicker}><span/> Live evidence, tested calculations</span><h1>Investigate a comparison.</h1><p>Find the evidence, then change the assumptions to see if the answer still holds.</p></div></div>
+      <div className={styles.workspace} id="investigation-content" tabIndex={-1}>
+        <div className={styles.intro}><div><h1>What do you want to compare?</h1><p>Ask a question, confirm the evidence, then explore what changes the answer.</p></div></div>
         <div className={styles.composer}>
           <form onSubmit={e=>{e.preventDefault();void run()}} className={styles.claimForm}>
-            <Search size={20}/><textarea aria-label="Claim" placeholder="When does a Nintendo Switch Online annual membership become cheaper?" required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
+            <Search size={20}/><textarea aria-label="Claim" name="claim" autoComplete="off" placeholder="When does a Nintendo Switch Online annual membership become cheaper?" required minLength={3} maxLength={400} rows={2} value={claim} disabled={busy}
               onChange={e=>{setClaim(e.target.value);setPreview([]);setChoices(null);setSearch(null);setMessage("");setCopyStatus("")}}/>
             <button className={styles.primary} disabled={busy||claim.trim().length<3}>{busy?<LoaderCircle className={styles.spin} size={17}/>:<ArrowRight size={17}/>} Investigate</button>
           </form>
           <details className={styles.urlDetails}><summary><Link2 size={14}/> Use a specific source <ChevronDown size={14}/></summary>
             <form onSubmit={e=>{e.preventDefault();setSearch(null);void run(sourceUrl,claim)}} className={styles.urlForm}>
-              <input aria-label="Source URL" type="url" placeholder="https://…" required value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} disabled={busy}/>
+              <input aria-label="Source URL" name="source-url" autoComplete="off" type="url" placeholder="https://…" required value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} disabled={busy}/>
               <button disabled={busy||!sourceUrl.trim()}>Analyze URL</button>
             </form>
           </details>
           <div className={styles.composerFoot}><span><span className={styles.onlineDot}/> Monid live discovery · free endpoints only</span><button type="button" disabled={busy} onClick={()=>{setClaim(planQuestion);void run(undefined,planQuestion)}}>Try a live investigation <ArrowUpRight size={12}/></button></div>
         </div>
-        {busy&&<div className={styles.pipeline} aria-label="Investigation progress">{(["search","inspect","compose"] as const).map((step,i)=><span key={step} className={stage===step?styles.pipelineActive:""}>{stage===step?<LoaderCircle className={styles.spin} size={14}/>:<span className={styles.stageDot}/>} {steps[i]}</span>)}</div>}
+        {(busy||choices)&&<Trace steps={trace}/>}
         <div className={styles.status} role="status">{busy&&<LoaderCircle className={styles.spin} size={15}/>} {message||null}</div>
         {preview.length>0&&<details className={styles.evidence}><summary>First rows from the unmatched table</summary>
           <table><tbody>{preview.map((row,i)=><tr key={i}>{row.slice(0,12).map((cell,j)=>
@@ -442,7 +456,7 @@ export default function Investigation(){
           {!!remaining.length&&<button disabled={busy} onClick={()=>run(undefined,undefined,remaining.slice(0,3))}><Search size={14}/> Check {Math.min(remaining.length,3)} more sources</button>}
         </div>}
         {search&&<details className={styles.sources} open={!choices&&(!busy||stage==="inspect")}>
-          <summary className={styles.searchSummary}><strong>Source discovery</strong><span>{search.checks.length}/{search.sources.length} checked · USD {search.receipts.reduce((sum,r)=>sum+r.reported_cost.value,0).toFixed(2)}</span></summary>
+          <summary className={styles.searchSummary}><strong>Source discovery</strong><span>{search.checks.length}/{search.sources.length} checked · USD {receiptTotals(search.receipts).recorded.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:6})}</span></summary>
           <p className={styles.sourceHint}>Search: {search.query}</p>
           {search.sources.map(s=>{const checked=search.checks.find(c=>c.url===s.url);return <div className={styles.sourceRow} key={s.url}><Database size={17}/><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title||s.url}{s.snippet&&<p>{s.snippet}</p>}<small>{new URL(s.url).hostname}</small>{checked&&<small className={checked.status==="matched"?styles.matchGood:styles.matchBad}>{checked.detail}</small>}</a><button disabled={busy} onClick={()=>run(s.url)}>{checked?"Retry":"Inspect"} <ArrowRight size={13}/></button></div>})}
           {search.claim===planQuestion&&!busy&&<button onClick={()=>runPreset(planSource,planQuestion)}>Use the official pricing page directly <ArrowUpRight size={13}/></button>}
@@ -467,6 +481,8 @@ export default function Investigation(){
           {crossing!==null&&<div className={styles.insight}><span className={styles.insightIcon}>↗</span><p><strong>{initialLeader}</strong> leads overall, but <strong>{adjustedLeader}</strong> leads when each {segment(report.comparison).toLowerCase()} is weighted equally.</p></div>}
         </>}
         <div className={styles.reportActions}>{savedAt&&<small>Saved {new Date(savedAt).toLocaleDateString()}</small>}<span role="status" className={styles.sourceHint}>{copyStatus}</span><button onClick={saveFinding} disabled={busy}><Bookmark size={14}/> Save</button><button onClick={copyFinding}><Copy size={14}/> Copy finding</button><button onClick={exportFinding}><Download size={14}/> Export evidence</button></div>
+        <LayoutDetails program={program} streaming={streaming} status={savedAt?"Saved layout":message.startsWith("AI-generated")?"AI-composed layout":"Validated layout"}/>
+        <div className={styles.generatedCanvas} data-kind={football?"football":plan?"plans":"rates"}>
         <AuditContext.Provider value={{audit,select:(candidate)=>{
           if(!audit||busy)return;
           // Same report kind and dimensions, chosen explicitly by the user.
@@ -478,6 +494,7 @@ export default function Investigation(){
           <Renderer library={library} response={program} isStreaming={streaming}/>
         </Context.Provider>}
         </AuditContext.Provider>
+        </div>
         {football?<details className={styles.evidence}>
           <summary><Database size={17}/> Dataset, method and limits <ChevronDown size={15}/></summary>
           <div className={styles.provenance}><dl>

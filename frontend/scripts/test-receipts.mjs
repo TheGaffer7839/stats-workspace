@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+const m={exports:{}};
+new Function("module","exports",ts.transpileModule(readFileSync(new URL("../src/app/receipt-math.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(m,m.exports);
+const {receiptTotals}=m.exports;
+const r=(run_id,value,cache_hit=false)=>({run_id,reported_cost:{value},cache_hit});
+assert.deepEqual(receiptTotals([]),{unique:0,cached:0,recorded:0,fresh:0});
+assert.deepEqual(receiptTotals([r("1",.001,true),r("1",.001),r("2",0)]),{unique:2,cached:1,recorded:.001,fresh:.001});
+assert.deepEqual(receiptTotals([r("1",.001,true),r("1",.001,true)]),{unique:1,cached:2,recorded:.001,fresh:0});
+console.log("Receipt accounting checks passed");

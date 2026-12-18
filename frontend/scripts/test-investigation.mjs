@@ -57,3 +57,13 @@ assert.equal(validReport('root = Report([Pair([Verdict(), Weighting(), Records()
 assert.equal(validReport('root = Report([Pair([Verdict(), Weighting()]), Weighting(), EvidenceAudit()])',"rates",true),false);
 assert.equal(validReport('root = Report([Pair([Verdict(), PlanBudget()]), Weighting(), EvidenceAudit()])',"rates",true),false);
 console.log("7 nested OpenUI and evidence checks passed");
+assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict()]), Records()])'),true);
+assert.equal(validReport(module.exports.livePlanProgram,"plans",true),true);
+assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict(), Records()]), EvidenceAudit()])',"rates",true),true);
+assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict(), Records(), Exposure()])])'),false);
+assert.equal(validReport('root = Report([Focus(Weighting(), []), Verdict()])'),false);
+assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict(), Verdict()])])'),false);
+assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict(), EvidenceAudit()])])',"rates",true),false);
+assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict()])], "split")'),false);
+assert.equal(validReport('root = Report([Focus(CostCurve(), [Verdict(), Weighting()])])'),false);
+console.log("9 focus layout checks passed");

@@ -145,3 +145,7 @@ input[type="range"].lab-slider::-moz-range-thumb {
 ::-webkit-scrollbar-thumb:hover {
   background: #2f3b4b;
 }
+
+/* Keyboard entry points across the light Breakpoint workspaces. */
+.bp-skip{position:fixed;left:16px;top:8px;transform:translateY(-180%);z-index:100;display:block;background:#27263c;color:#fff!important;padding:10px 14px;border-radius:8px;font-weight:650;text-decoration:none}
+.bp-skip:focus-visible{transform:translateY(0);outline:3px solid #a69bff;outline-offset:2px}

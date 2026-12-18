@@ -31,15 +31,16 @@ const FV=leaf("FootballVerdict"), CC=leaf("CutoffCurve"), AC=leaf("AdjustmentCon
 const A=leaf("EvidenceAudit"), PB=leaf("PlanBudget"), PS=leaf("PriceStress");
 const instruments=z.union([V.ref,W.ref,R.ref,B.ref,E.ref,P.ref,D.ref,C.ref,F.ref,S.ref,FV.ref,CC.ref,AC.ref,TT.ref,OM.ref,A.ref,PB.ref,PS.ref]);
 const Pair=defineComponent({name:"Pair",description:"Place two complementary instruments beside each other on larger screens. Stack on mobile. Use for verdict + primary control, or two evidence views.",props:z.object({children:z.array(instruments).length(2)}),component:()=>null});
+const Focus=defineComponent({name:"Focus",description:"A dominant interactive chart or verdict with a narrower column of one or two complementary controls or summaries. On mobile the primary instrument appears first.",props:z.object({primary:instruments, support:z.array(instruments).min(1).max(2)}),component:()=>null});
 const Report=defineComponent({name:"Report", description:"Investigation screen. Split places the first two cards in columns on wide screens.",
-  props:z.object({children:z.array(z.union([instruments,Pair.ref])), layout:layoutSchema.optional()}),component:()=>null});
-const specLibrary=createLibrary({root:"Report",components:[Report,Pair,V,W,R,B,E,P,D,C,F,S,FV,CC,AC,TT,OM,A,PB,PS]});
+  props:z.object({children:z.array(z.union([instruments,Pair.ref,Focus.ref])), layout:layoutSchema.optional()}),component:()=>null});
+const specLibrary=createLibrary({root:"Report",components:[Report,Pair,Focus,V,W,R,B,E,P,D,C,F,S,FV,CC,AC,TT,OM,A,PB,PS]});
 export const reportSpec=specLibrary.toSpec();
 export const defaultProgram='root = Report([Verdict(), Weighting(), Records()], "split")';
 export const planProgram='root = Report([PlanVerdict(), Duration(), CostCurve(), Schedule(), PlanPrices()], "split")';
 export const liveRateProgram='root = Report([Pair([Verdict(), Weighting()]), SeasonBars(), Records(), EvidenceAudit()])';
-export const livePlanProgram='root = Report([Pair([PlanVerdict(), Duration()]), CostCurve(), PriceStress(), Pair([PlanBudget(), Schedule()]), PlanPrices(), EvidenceAudit()])';
-export const footballProgram='root = Report([FootballVerdict(), AdjustmentControl(), CutoffCurve(), TierTable(), OpponentMix()], "split")';
+export const livePlanProgram='root = Report([Focus(CostCurve(), [PlanVerdict(), Duration()]), PriceStress(), Pair([PlanBudget(), Schedule()]), PlanPrices(), EvidenceAudit()])';
+export const footballProgram='root = Report([Focus(CutoffCurve(), [FootballVerdict(), AdjustmentControl()]), TierTable(), OpponentMix()])';
 
 type ReportKind = "rates"|"plans"|"football";
 const allowedByKind: Record<ReportKind,string[]> = {
@@ -59,9 +60,14 @@ export function validReport(text:string,kind:ReportKind="rates",requireAudit=fal
   const parsed=createParser(specLibrary.toJSONSchema(),"Report").parse(parseMessage(text).content);
   const children=parsed.root?.props.children;
   if(parsed.root?.typeName!=="Report"||!Array.isArray(children)||parsed.meta.incomplete||parsed.meta.errors.length||parsed.meta.unresolved.length||parsed.queryStatements.length||parsed.mutationStatements.length||Object.keys(parsed.stateDeclarations).length)return false;
-  if(parsed.root.props.layout==="split"&&children.some(c=>isElementNode(c)&&c.typeName==="Pair"))return false;
+  if(parsed.root.props.layout==="split"&&children.some(c=>isElementNode(c)&&["Pair","Focus"].includes(c.typeName)))return false;
   const names=children.flatMap(c=>{
     if(!isElementNode(c))return [null];
+    if(c.typeName==="Focus"){
+      const support=c.props.support;
+      if(!Array.isArray(support)||support.length<1||support.length>2)return [null];
+      return [c.props.primary,...support].map(n=>isElementNode(n)&&n.typeName!=="EvidenceAudit"?n.typeName:null);
+    }
     if(c.typeName!=="Pair")return [c.typeName];
     const nested=c.props.children;
     if(!Array.isArray(nested)||nested.length!==2)return [null];
