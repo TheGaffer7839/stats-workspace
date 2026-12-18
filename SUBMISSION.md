@@ -8,7 +8,18 @@ Breakpoint is an adversarial statistical workbench. Ask a comparison question; i
 
 ---
 
-## 0. Submission state (2026-12-18 — ready)
+## Current release gate — 2026-12-19 (IST)
+
+**Current integration baseline:** `main` at `23befff` (verified pushed). The release candidate is not yet approved for public deployment. The December 18 deployment, video and metrics below are historical; do not represent them as validation of the new homepage, Brain or Adjust.
+
+- **Adjust:** browser-verified on isolated port 3100: synthetic student demo starts with 120 rows and a −6.54 point score difference. Change the measure to study hours, then keep cohort 2024: 62 rows, −0.371 h, confidence interval includes zero. Undo restores the original 120-row score answer. Original-source charts and advanced analyses are labelled separately.
+- **Evidence:** the weather question and nonexistent-entity handling worked in preview. The TV episode comparison returned no answer; the Portugal/Greece population values require upstream verification. These are open release gates, not verified factual examples.
+- **Monid and Nebius:** credentials remain server-side. Paid probes are development-only; public preview uses free-only Monid. Nebius smoke passed previously; that is not a guarantee of live question coverage.
+- **Production:** existing public tunnel and video are older than this integration; stable HTTPS hosting, fresh production build, public smoke and updated video remain unverified for this release.
+
+See [release checklist](docs/release-checklist.md) for commands and go/no-go criteria. Do not use an old video or a new deployment URL without confirming it is the one intended for submission.
+
+## 0. Historical submission state (2026-12-18)
 
 | Item | State |
 | --- | --- |
