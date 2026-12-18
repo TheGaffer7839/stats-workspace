@@ -12,7 +12,7 @@ Breakpoint is an adversarial statistical workbench. Ask a comparison question; i
 
 | Item | State |
 | --- | --- |
-| **Repository** | `https://github.com/TheGaffer7839/stats-workspace` — final build **pushed** to branch `breakpoint/claim-investigation` (2026-12-18, origin ref verified). Raw video fallback: `https://raw.githubusercontent.com/TheGaffer7839/stats-workspace/breakpoint/claim-investigation/docs/demo.mp4`. |
+| **Repository** | `https://github.com/TheGaffer7839/stats-workspace` — pushed build at `29de32d` (2026-12-18, origin ref verified); the source-catalogue work (2026-12-18) is committed **locally on the same branch and not yet pushed** (push only on explicit word; go/no-go Sat Dec 20 noon). Raw video fallback: `https://raw.githubusercontent.com/TheGaffer7839/stats-workspace/breakpoint/claim-investigation/docs/demo.mp4`. |
 | **Live demo** | <https://chapter-strategic-homeless-euro.trycloudflare.com> — production build, single Mac, cloudflared quick tunnel. No uptime guarantee; the Mac stays awake until voting closes (Dec 21, 11:59 PM PT). |
 | **Demo video** | 64 seconds, committed at `docs/demo.mp4` (2.4 MB). Sites shown, in order: Start → football flip (weight sweep → “Lower pass share leads”, cutoff 60 → −1.2 pp raw / −6.2 pp adjusted) → **live Monid** Nintendo subscription search → $15.98 · 2×quarterly verdict → baseball flip (8.78%, “David Justice leads”) → buy-vs-pay-per-use crossover sweep → airline verdict (flip at 26.55%). YouTube/Loom link: ⟨paste after upload⟩. |
 | **Monid budget** | Free endpoints only (`/free/search`, `/free/fetch`). ~5 free-tier calls consumed in development/QA (live searches plus one table fetch; every receipt reported USD 0.00, well under the $1.00 budget). The public demo's live subscription flow was re-verified end to end on 2026-12-18 after the key was restored: review gate showing the official Nintendo source → `$15.98 = 2 × quarterly` verdict, 0 page errors. Public quota: 80 evidence POSTs/hour, 16 KB bodies, no paid fallback. |
@@ -109,7 +109,7 @@ Secrets stay server-side (`THESYS_API_KEY` is only read in the Next.js route han
 
 | Check | Command | Last result |
 | --- | --- | --- |
-| Backend test suite | `cd backend && .venv/bin/python -m pytest -q` | **146 passed** |
+| Backend test suite | `cd backend && .venv/bin/python -m pytest -q` | **244 passed** (2026-12-18, incl. deterministic text-parser and catalogue-API tests) |
 | TypeScript | `cd frontend && npx tsc --noEmit` | clean |
 | ESLint (touched files) | `npx eslint src/app/Investigation.tsx …` (see README) | clean |
 | Node test suites | `node scripts/test-football-math.mjs`, `test-investigation.mjs`, `test-source-discovery.mjs`, `test-plan-math.mjs`, `test-compose.mjs`, `test-sim.mjs` | all passed |
@@ -212,3 +212,15 @@ Latest regression verification: 151 backend tests passed, including the new hist
 Begin on the new homepage: "Don't just get an answer. Find what changes it." Drag or click the illustrative coffee example from 3 uses/month to 2 and show the decision reverse without an API call. Explicitly call this an illustrative scenario. Then click **Monthly or yearly?** and show a live Monid source review, not an old football report. Confirm the source and show the AI-generated OpenUI report flip to annual at the 8-month breakpoint. In the latest browser rehearsal both Monid receipts reported USD 0.00, and the source review returned the official Nintendo pricing table. End by showing the evidence audit and a different question-specific interface.
 
 Latest automated checks: 153 backend tests, eight frontend suites, TypeScript and touched-file ESLint passed. The public demo mode now restricts backend routes/paid shopping and imposes process-local API quotas. Configure an external reverse proxy and provider budgets before publishing.
+
+---
+
+## 10. Source catalogue — added 2026-12-18 (local, not pushed)
+
+The homepage is now "ask any question → a source answers" instead of a fixed set of topic chips. Same principle, any dataset.
+
+- **`backend/sources/`** — a registry of four free, no-key sources (Frankfurter FX, Open-Meteo weather, Wikipedia pageviews, and the pinned StatsBomb 2015/16 pack as entry #1). Stdlib-urllib fetchers, `build_grid` (49-point threshold grid, exact `Fraction` math, honest 422 messages), `headline`, sufficiency checks, deterministic fast-path selection with LLM fallback.
+- **`/source?ds=…`** — the generic threshold workbench: the same cutoff-slider semantics as the football deep bench (the server computed all 49 points; the browser only looks up and blends), flip-point marker, Wilson intervals, five honest verdicts (supported / weaker / disappears / reverses / insufficient), provenance card, sufficiency banner. Football opens the full `/investigate` workbench from here.
+- **`/text`** — bring your own table. Clean comma/tab/semicolon tables are read by a deterministic parser **with no model call and no key**; every conversion is shown before confirmation; the user then picks threshold/group/0-1-outcome columns. Messier text still routes to the LLM when configured; otherwise an honest 502 ("clean tables read without it"). `POST /datasets/from-text` unchanged for the lab.
+- **Keyless public demo works end to end:** `GET /catalogue`, `catalogue/suggest` (degrades to `matched:"none"` + fallbacks), `catalogue/fetch` (football: 760 rows, 49 grid points), `catalogue/analyze` (incl. group and outcome grids), `GET /datasets/{id}` CSV, pasted CSV → grid — all verified against a keyless `BREAKPOINT_PUBLIC_DEMO=1` instance (11/11 curl checks, 2026-12-18). New POSTs share the existing 80/hour public quota.
+- **Status:** working-tree changes committed locally on `breakpoint/claim-investigation` on top of `a6bfa35` (public-demo guard). Frontend `tsc` clean, `next build` green with `/source` and `/text` in the route table. **Push and public redeploy only on explicit word; go/no-go for including it in the judged URL is Sat Dec 20 noon — fallback is the already-verified public build.**

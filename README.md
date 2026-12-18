@@ -9,7 +9,7 @@ Breakpoint is an adversarial statistical workbench built for the OpenUI **Burn t
 - **Live:** <https://chapter-strategic-homeless-euro.trycloudflare.com> — production build served from a single Mac through a cloudflared quick tunnel (no uptime guarantee; the Mac must stay awake and connected).
 - **Walkthrough video:** 64 seconds, committed at [`docs/demo.mp4`](docs/demo.mp4) (2.4 MB). The submitted video is published on YouTube/Loom.
 - **Live search** needs `MONID_API_KEY` on the backend. On the public demo the key is set and the live flow is verified end to end (2026-12-18): Nintendo subscription search → human review gate (official Nintendo source) → $15.98 verdict, receipts USD 0.00. Without the key, the app states “Set MONID_API_KEY on the backend. Previous report retained.” and every non-live vertical (football, saved baseball, buy-vs-pay-per-use) remains fully interactive.
-- **Limits while public:** `BREAKPOINT_PUBLIC_DEMO=1` — the backend only serves `GET /healthz`, `GET /evidence/football` and the search/fetch/prices POSTs (≤16 KB bodies, 80/hour in-memory quota); OpenUI composition is capped at 60/hour. Paid shopping stays disarmed.
+- **Limits while public:** `BREAKPOINT_PUBLIC_DEMO=1` — free local reads (`GET /healthz`, `GET /evidence/football`, `GET /catalogue`, `GET /datasets/{id}`) are always served; evidence search/fetch/prices, catalogue fetch/analyze/suggest, pasted-text and OpenUI composition POSTs share one 80/hour in-memory quota (≤16 KB bodies). Paid shopping stays disarmed.
 
 ## What is in the product
 
@@ -41,6 +41,21 @@ Monid credentials stay in the backend environment. The default adapter permits o
 
 `/lab` retains the original Stats Workspace: CSV upload, registered statistical methods, planning, integrity corrections and exploratory sweeps (see `backend/README.md`). It shares the FastAPI backend and SQLite store with the evidence routes.
 
+### 4. The source catalogue — any comparison question, any dataset
+
+The homepage opens with a **source catalogue**: free, no-key data sources that answer whole families of comparison questions with one fetch.
+
+- **Currency exchange rates** (Frankfurter, live) — ECB daily reference rates between two currencies.
+- **Weather** (Open-Meteo, live) — archived daily temperatures for a named place or a coordinate.
+- **Wikipedia pageviews** (live) — daily views of any page.
+- **Premier League 2015/16** (pinned snapshot) — the flagship football pack as catalogue entry #1; its source page links to the full `/investigate` workbench, which is unchanged.
+
+Flow: a question (or a card's *Ask this* example) goes to deterministic rules in `backend/sources/select.py`, which match an entry and pre-fill a parameter form with everything they parsed (currencies, dates, place). Only questions no rule covers are sent to the LLM as a structured multiple-choice over the catalogue, validated by the same code that runs the fetch; with no LLM configured the answer degrades honestly to `matched:"none"` plus fallbacks — Monid web search or the user's own pasted table. The user confirms the parameters; the backend fetches with stdlib `urllib`, stores the dataset with units and full provenance, and computes the threshold grid server-side.
+
+The `/source?ds=…` page renders the generic instrument: the same cutoff semantics as the football deep bench (server-computed 49-point grid, linear blending between the neighboring exact points, flip-point marker, Wilson confidence intervals, side-by-side group bars, a verdict card with five honest outcomes), plus a provenance card and a sufficiency banner when rows fall below the entry's minimum.
+
+**Bring your own data (`/text`).** Clean comma/tab/semicolon-separated tables are read by a deterministic parser in `backend/textdata/` with no model call and no key; every conversion is shown for confirmation before the dataset is stored. The user then picks the threshold column, an optional group column and an optional 0/1 outcome column, and the server builds the same grid (`build_grid`), surfacing its 422 messages verbatim when a column fails a check. Messier text still routes through the language model when `LLM_*` is configured — otherwise the endpoint returns a 502 that says exactly that, and that clean tables read without it.
+
 ## Run it locally
 
 Requirements: Python 3.11 with [uv](https://docs.astral.sh/uv/) and Node 20+.
@@ -61,7 +76,7 @@ Environment files (never commit them):
 | `frontend/.env` | `OPENUI_MODEL`, `OPENUI_BASE_URL` | Optional composition model/endpoint overrides. |
 | `frontend/.env` | `BACKEND_URL` | Backend target for the `/api/backend/:path*` rewrite (default `http://127.0.0.1:8000`). |
 
-No key is required to see the football investigation or the saved examples: the backend serves the pinned pack, and a missing or failed OpenUI gateway falls back to the validated local layout. Live Monid evidence needs `MONID_API_KEY`.
+No key is required to see the football investigation, the saved examples or the source catalogue (its pasted-text path reads clean tables deterministically). The backend serves the pinned pack, and a missing or failed OpenUI gateway falls back to the validated local layout. Live Monid evidence needs `MONID_API_KEY`.
 
 Manual start:
 
@@ -84,7 +99,7 @@ Open http://127.0.0.1:3000. API docs: http://127.0.0.1:8000/docs.
 ## Tests
 
 ```bash
-# backend: 153 tests
+# backend: 244 tests
 cd backend && .venv/bin/python -m pytest -q
 
 # frontend typecheck + lint
@@ -100,7 +115,7 @@ for t in scripts/test-football-math.mjs scripts/test-investigation.mjs \
          scripts/test-compose.mjs scripts/test-sim.mjs; do node "$t" || exit 1; done
 ```
 
-Automated coverage includes the football pack shape and provenance digests, final table and tiers, exact T=50%, T=60% and T=64% calculations, non-empty tier cells across the full grid, malformed-pack rejection, boundary inclusion, spec acceptance/rejection per report kind, candidate deduplication, blend/tie/clamp math, and formatting. Browser checks were run with Playwright (slider recomputation with zero network requests, presets, mobile width, live Monid flows). A production `next build` was verified in a clean copy; without gateway keys it serves the validated local OpenUI layout.
+Automated coverage includes the football pack shape and provenance digests, final table and tiers, exact T=50%, T=60% and T=64% calculations, non-empty tier cells across the full grid, malformed-pack rejection, boundary inclusion, spec acceptance/rejection per report kind, candidate deduplication, blend/tie/clamp math, formatting, the deterministic text parser (separators, column kinds, truncation with an honest `needs_review` note, prose refusal), and the catalogue API (entry listing, rule matching, keyless degradation, grid building, 422 messages, CSV export and the public-demo guard). Browser checks were run with Playwright (slider recomputation with zero network requests, presets, mobile width, live Monid flows). A production `next build` was verified in a clean copy; without gateway keys it serves the validated local OpenUI layout.
 
 Rebuild the football pack from the pinned public commit (about 1.1 GB of raw event JSON is downloaded to a cache directory; it is not committed):
 
@@ -118,13 +133,19 @@ The checked-in `evidence/data/pl_2015_16_football.json` is the output of that sc
 | `backend/evidence/monid.py` | Free-endpoint-only Monid adapter: discover → inspect → run, price recheck, receipts. |
 | `backend/evidence/tables.py`, `comparison.py`, `plans.py` | Untrusted-table extraction, rate comparison with crossing weight, explicit USD term-plan parsing. |
 | `backend/evidence/football.py` | Validates the StatsBomb pack and precomputes the 49-point cutoff grid with `fractions.Fraction`; exposes `football_evidence()`. |
-| `backend/api/__init__.py` | FastAPI app; `/evidence/search`, `/evidence/fetch`, `/evidence/football`; existing lab routes unchanged. |
+| `backend/sources/` | The source catalogue: entry registry (4 entries), stdlib-urllib fetchers, `build_grid` (49-point threshold grid, exact fractions), `headline`, sufficiency checks, `public()` and deterministic fast-path selection (`select.py`) with LLM fallback. |
+| `backend/textdata/__init__.py` | Deterministic delimited-table parser (comma/tab/semicolon, no model, no key) used by `POST /datasets/from-text` before any LLM is tried. |
+| `backend/api/__init__.py` | FastAPI app; `/evidence/search`, `/evidence/fetch`, `/evidence/football`, `/catalogue*`, `GET /datasets/{id}`, public-demo guard; existing lab routes unchanged. |
 | `backend/scripts/build_football_data.py` | Reproducible pack builder from the pinned `hudl/open-data` commit (match list + 380 event files). |
 | `frontend/src/app/Investigation.tsx` | Homepage state, presets, NL/source flow, report header/insight/provenance, OpenUI renderer and fallback. |
 | `frontend/src/app/FootballInstruments.tsx`, `football-math.ts` | OpenUI football instruments; pure blend/tie/format helpers checked by node tests. |
 | `frontend/src/app/PlanInstruments.tsx`, `plan-math.ts` | OpenUI subscription instruments; integer-cent DP. |
 | `frontend/src/app/investigation-spec.ts` | OpenUI component catalogue (`reportSpec`) and strict per-kind `validReport` gate. |
 | `frontend/src/app/api/investigation/route.ts` | Server-side Thesys/OpenUI gateway; streams a layout program, never statistics. |
+| `frontend/src/lib/catalogue.ts` | Catalogue client, server-grid blending (snap-to-step, clamp, linear blend), verdict bands (supported / weaker / disappears / reverses / insufficient) and the sessionStorage snapshot receipt that deep-links `/source?ds=…`. |
+| `frontend/src/app/Start.tsx` | Homepage: question form with catalogue suggestion panel, editable parameter form, fallback cards (Monid search / paste data), live source cards. |
+| `frontend/src/app/SourcePage.tsx`, `SourceInstrument.tsx` | The generic threshold workbench at `/source` for any catalogue or pasted dataset. |
+| `frontend/src/app/TextPage.tsx` | `/text`: paste → deterministic read → confirm → column picker → server grid. |
 | `frontend/src/app/source-discovery.ts` | Query cleanup, source ranking, candidate inspection/deduplication, unmatched-table preview. |
 | `frontend/src/app/lab/page.tsx` + `frontend/src/components/` | Existing analysis lab (old workspace) at `/lab`. |
 | `frontend/src/app/sample.json` | Saved baseball evidence + receipts used by “Load saved example”. |
