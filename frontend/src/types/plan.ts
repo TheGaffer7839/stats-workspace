@@ -22,6 +22,13 @@ export interface MethodSpec {
   compatible_designs: Sampling[];
   params_schema: Record<string, MethodParamSpec>;
   description: string;
+  /**
+   * Optional registry flag (new contract): which preprocessing steps this
+   * method supports. Shape is loose on purpose — normalize with
+   * `methodSupportsPreprocessing` in lib/preprocessing.ts. Absent on older
+   * backends, which is how the frontend knows to fall back to the sim.
+   */
+  preprocessing_support?: unknown;
 }
 
 /** POST /plan response. */

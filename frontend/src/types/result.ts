@@ -105,6 +105,8 @@ export interface DataIssues {
   n_dropped: number;
   policy: string;
   warnings: string[];
+  /** Per-step row accounting when preprocessing ran (n_input → n_used). */
+  steps?: PreprocessingStep[] | null;
 }
 
 export type DataRow = Record<string, string | number | number[]>;
@@ -170,6 +172,79 @@ export interface IntegritySnapshot {
   session_test_count: number;
   tests: IntegrityTestEntry[];
   warnings: string[];
+  /** Runs flagged exploratory (bootstrap/permutation, sweeps). Never counted as tests. */
+  exploratory_count?: number;
+}
+
+// --- Preprocessing contract (rerun params.preprocessing, Result.data_issues,
+// Result.provenance.preprocessing, POST /runs/{id}/sweep) ---
+
+export type FilterOp = "==" | "!=" | "<" | "<=" | ">" | ">=" | "in";
+export type OutlierMethod = "iqr" | "zscore" | "modified_z";
+export type TransformFn = "log" | "log1p" | "sqrt" | "standardize";
+export type ResamplingKind = "bootstrap" | "permutation";
+
+export interface PreprocessingFilter {
+  column: string;
+  op: FilterOp;
+  /** Raw UI value; numeric columns are coerced by the backend (or the sim). */
+  value: string;
+}
+
+export interface PreprocessingOutliers {
+  method: OutlierMethod;
+  threshold: number;
+  /** Empty list means "every numeric column". */
+  columns: string[];
+}
+
+export interface PreprocessingTransform {
+  column: string;
+  fn: TransformFn;
+}
+
+export interface PreprocessingResampling {
+  kind: ResamplingKind;
+  n_resamples: number;
+  seed: number | null;
+}
+
+export interface Preprocessing {
+  filters: PreprocessingFilter[];
+  outliers: PreprocessingOutliers | null;
+  transforms: PreprocessingTransform[];
+  resampling: PreprocessingResampling | null;
+}
+
+export interface PreprocessingStep {
+  step: string;
+  n_before: number;
+  n_after: number;
+}
+
+export interface PreprocessingSupport {
+  filters: boolean;
+  outliers: boolean;
+  transforms: boolean;
+  resampling: boolean;
+}
+
+export interface SweepPoint {
+  value: number;
+  estimate: number | null;
+  ci_lower: number | null;
+  ci_upper: number | null;
+  p: number | null;
+  n_used: number;
+  status: "ok" | "error";
+  error?: string;
+}
+
+export interface SweepResponse {
+  sweep_id: string;
+  param: string;
+  exploratory: true;
+  points: SweepPoint[];
 }
 
 export interface CompareMetricRow {
@@ -205,6 +280,7 @@ export type ComponentName =
   | "compare.groups"
   | "params.panel"
   | "run.compare"
+  | "sweep.sensitivity"
   | "data.preview"
   | "design.confirm"
   | "math.function";

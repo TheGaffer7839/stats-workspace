@@ -1,10 +1,25 @@
 import type { IntegritySnapshot, Result } from "@/types/result";
+import type { SimDataset } from "@/lib/sim";
 
 export const MOCK_SESSION_ID = "s_mock_welch_01";
 export const MOCK_DATASET_LABEL = "mock-welch-fixture.json";
 
 const GROUP_A_VALUES = [10, 12, 14, 16];
 const GROUP_B_VALUES = [6, 8, 10, 12, 14];
+
+/**
+ * The fixture rows as a flat dataset, so the preprocessing simulator can run
+ * over the mock workspace too (columns match MOCK_WELCH_RESULT's variable
+ * roles: value "score", group "group").
+ */
+export const MOCK_SIM_DATASET: SimDataset = {
+  columns: ["score", "group"],
+  rows: [
+    ...GROUP_A_VALUES.map((v): (string | number | null)[] => [v, "Group A"]),
+    ...GROUP_B_VALUES.map((v): (string | number | null)[] => [v, "Group B"]),
+  ],
+  numeric: { score: true, group: false },
+};
 
 const BASE_PROVENANCE = {
   dataset_hash: "8f3c2a91e4b07d6c5a12f8e90b34c1d2e5f60718293a4b5c6d7e8f901234abcd",

@@ -10,8 +10,10 @@ import type {
   DatasetUploadResponse,
   Design,
   IntegritySnapshot,
+  Preprocessing,
   Result,
   Scalar,
+  SweepResponse,
 } from "@/types/result";
 import type {
   Interpretation,
@@ -19,6 +21,16 @@ import type {
   Plan,
   PlanConfirmation,
 } from "@/types/plan";
+import {
+  PreprocessingRejectedError,
+  mapBackendPreprocessingError,
+} from "@/lib/preprocessing";
+import {
+  SimValidationError,
+  simulateRerun,
+  simulateSweep,
+  type SimDataset,
+} from "@/lib/sim";
 
 export class PlanRejectedError extends Error {
   reasons: string[];
@@ -146,6 +158,35 @@ function buildCompareFromResults(a: Result, b: Result): CompareResponse {
   return { a, b, metrics };
 }
 
+export interface PreprocessingRerunContext {
+  useMock: boolean;
+  /** True when GET /methods reports preprocessing_support for this method. */
+  live: boolean;
+  /** Parsed attached dataset; required when the contract is not live. */
+  sim: SimDataset | null;
+}
+
+async function readErrorDetail(response: Response): Promise<string> {
+  let detail = `Request failed (${response.status})`;
+  try {
+    const errBody = (await response.json()) as { detail?: unknown };
+    if (typeof errBody?.detail === "string") {
+      detail = errBody.detail;
+    } else if (Array.isArray(errBody?.detail)) {
+      detail = errBody.detail
+        .map((item) =>
+          typeof item === "object" && item && "msg" in item
+            ? String((item as { msg: unknown }).msg)
+            : JSON.stringify(item)
+        )
+        .join("; ");
+    }
+  } catch {
+    // keep fallback detail
+  }
+  return detail;
+}
+
 export const api = {
   isMockDefault(): boolean {
     return IS_MOCK_DEFAULT;
@@ -269,6 +310,104 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ params }),
     });
+  },
+
+  /**
+   * Rerun with the preprocessing contract (filters / outliers / transforms /
+   * resampling). Routes to the real backend when GET /methods reports
+   * `preprocessing_support` (ctx.live); otherwise falls back to the labelled
+   * frontend simulator over the attached dataset. A 422 becomes a
+   * PreprocessingRejectedError whose `fields` map points at the control that
+   * caused it, so the UI can render the reason inline.
+   */
+  async rerunWithPreprocessing(
+    parent: Result,
+    params: Record<string, Scalar>,
+    pp: Preprocessing,
+    ctx: PreprocessingRerunContext
+  ): Promise<Result> {
+    if (ctx.live) {
+      const response = await fetch(
+        `${API_BASE_URL}/runs/${encodeURIComponent(parent.id)}/rerun`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            params: { ...params, preprocessing: pp },
+          }),
+        }
+      );
+      if (!response.ok) {
+        const detail = await readErrorDetail(response);
+        if (response.status === 422) {
+          throw new PreprocessingRejectedError(
+            mapBackendPreprocessingError(detail),
+            detail
+          );
+        }
+        throw new Error(detail);
+      }
+      return (await response.json()) as Result;
+    }
+
+    if (!ctx.sim) {
+      throw new Error(
+        "Preprocessing needs an attached dataset (simulator) or backend preprocessing_support."
+      );
+    }
+    try {
+      return simulateRerun({ parent, params, pp, ds: ctx.sim });
+    } catch (err) {
+      if (err instanceof SimValidationError) {
+        throw new PreprocessingRejectedError(err.fields, err.message);
+      }
+      throw err;
+    }
+  },
+
+  /**
+   * POST /runs/{id}/sweep {param, values} → exploratory sensitivity points.
+   * Falls back to the simulator (labelled exploratory, never counted as
+   * tests) while the backend contract is absent.
+   */
+  async sweep(
+    parent: Result,
+    param: string,
+    values: number[],
+    pp: Preprocessing,
+    ctx: PreprocessingRerunContext
+  ): Promise<SweepResponse> {
+    if (ctx.live) {
+      const response = await fetch(
+        `${API_BASE_URL}/runs/${encodeURIComponent(parent.id)}/sweep`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ param, values }),
+        }
+      );
+      if (response.status === 404 && ctx.sim) {
+        // Endpoint not deployed yet — keep the card working via the sim.
+      } else if (!response.ok) {
+        const detail = await readErrorDetail(response);
+        if (response.status === 422) {
+          throw new PreprocessingRejectedError(
+            mapBackendPreprocessingError(detail),
+            detail
+          );
+        }
+        throw new Error(detail);
+      } else {
+        return (await response.json()) as SweepResponse;
+      }
+    }
+
+    if (!ctx.sim) {
+      throw new Error(
+        "Sweep needs an attached dataset (simulator) or backend sweep support."
+      );
+    }
+    return simulateSweep({ parent, param, values, pp, ds: ctx.sim });
   },
 
   async compareRuns(
