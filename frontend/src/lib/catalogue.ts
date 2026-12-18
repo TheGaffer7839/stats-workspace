@@ -289,6 +289,20 @@ export const fmtValue = (value: number): string => {
   return value.toFixed(abs >= 100 ? 1 : abs >= 1 ? 2 : 3).replace(/0+$/, "").replace(/\.$/, "");
 };
 
+/** A sampled narrow range (FX, for example) needs more precision than a
+ * generic two-decimal formatter. Display enough digits to distinguish adjacent
+ * samples, without altering the stored cutoff used for the calculation. */
+export function fmtCutoff(grid: CatalogueGrid, value: number): string {
+  const step = Math.abs(grid.step);
+  const digits = Number.isFinite(step) && step > 0
+    ? Math.min(10, Math.max(0, Math.ceil(-Math.log10(step)) + 1)) : 3;
+  return value.toLocaleString("en-US", { maximumFractionDigits: digits });
+}
+
+export function columnLabel(name: string): string {
+  return ({temperature_2m_mean:"Daily mean temperature",temperature_2m_max:"Daily high temperature",temperature_2m_min:"Daily low temperature",precipitation_sum:"Daily precipitation",opponent_tier:"opponent tier"} as Record<string,string>)[name] ?? name.replaceAll("_"," ");
+}
+
 /** Unit display: "celsius" → "°C", "percent" → "%", otherwise the raw unit. */
 export const fmtUnit = (unit: string | null | undefined): string => {
   if (!unit) return "";
@@ -343,11 +357,11 @@ export function verdictAt(
       return {
         kind: "insufficient",
         title: "Insufficient evidence",
-        detail: `At a cutoff of ${fmtValue(cur.t)} there are too few rows on one side (${cur.above.n} vs ${cur.below.n}) to rate it.`,
+        detail: `At a cutoff of ${fmtCutoff(grid,cur.t)} there are too few rows on one side (${cur.above.n} vs ${cur.below.n}) to rate it.`,
         caution: null,
       };
     }
-    if (Math.abs(g) <= GAP_NOISE) {
+    if (Math.abs(g) <= GAP_NOISE && (atDefault || Math.abs(g0) <= GAP_NOISE)) {
       return {kind: "disappears", title: "Nearly tied", detail: `At this cutoff the observed gap is ${fmtPp(g)}.`, caution: null};
     }
     if (Math.abs(g0) <= GAP_NOISE) {
@@ -367,19 +381,14 @@ export function verdictAt(
     const caution = ciOverlap(cur.above, cur.below)
       ? "The separate 95% intervals overlap; this is descriptive, not a test of the difference."
       : null;
+    if (Math.abs(g) <= GAP_NOISE) {
+      return {kind: "disappears", title: "Disappears", detail: `The gap has closed to ${fmtPp(g)} (it started at ${fmtPp(g0)}). At this cutoff the two sides are effectively tied.`, caution};
+    }
     if (flip) {
       return {
         kind: "reverses",
         title: "Reverses",
-        detail: `At ${fmtValue(cur.t)} the sides exchange places: ${fmtRate(cur.above.rate!)} vs ${fmtRate(cur.below.rate!)} (the start was ${fmtPp(g0)} the other way). The observed lead reverses relative to the default.`,
-        caution,
-      };
-    }
-    if (Math.abs(g) <= GAP_NOISE) {
-      return {
-        kind: "disappears",
-        title: "Disappears",
-        detail: `The gap has closed to ${fmtPp(g)} (it started at ${fmtPp(g0)}). At this cutoff the two sides are effectively tied.`,
+        detail: `At ${fmtCutoff(grid,cur.t)} the sides exchange places: ${fmtRate(cur.above.rate!)} vs ${fmtRate(cur.below.rate!)} (the start was ${fmtPp(g0)} the other way). The observed lead reverses relative to the default.`,
         caution,
       };
     }
@@ -387,7 +396,7 @@ export function verdictAt(
       return {
         kind: "weaker",
         title: "Weaker",
-        detail: `The lead survives but is under half of the start: ${fmtPp(g)} vs ${fmtPp(g0)} at ${fmtValue(base.t)}.`,
+        detail: `The lead survives but is under half of the start: ${fmtPp(g)} vs ${fmtPp(g0)} at ${fmtCutoff(grid,base.t)}.`,
         caution,
       };
     }
@@ -414,7 +423,7 @@ export function verdictAt(
     return {
       kind: "supported",
       title: "Stays supported",
-      detail: `No move yet: at ${fmtValue(base.t)} ${fmtRate(base.above.share)} of the rows sit above the line.`,
+      detail: `No move yet: at ${fmtCutoff(grid,base.t)} ${fmtRate(base.above.share)} of the rows sit above the line.`,
       caution: null,
     };
   }
@@ -422,7 +431,7 @@ export function verdictAt(
     return {
       kind: "reverses",
       title: "Reverses",
-      detail: `The majority crosses the line at ${fmtValue(cur.t)}: now ${fmtRate(cur.above.share)} of rows are above (it was ${fmtRate(base.above.share)}).`,
+      detail: `The majority crosses the line at ${fmtCutoff(grid,cur.t)}: now ${fmtRate(cur.above.share)} of rows are above (it was ${fmtRate(base.above.share)}).`,
       caution: null,
     };
   }
@@ -438,7 +447,7 @@ export function verdictAt(
     return {
       kind: "weaker",
       title: "Weaker",
-      detail: `The balance is thinner than half of the start: ${fmtRate(cur.above.share)} above vs ${fmtRate(base.above.share)} at ${fmtValue(base.t)}.`,
+      detail: `The balance is thinner than half of the start: ${fmtRate(cur.above.share)} above vs ${fmtRate(base.above.share)} at ${fmtCutoff(grid,base.t)}.`,
       caution: null,
     };
   }

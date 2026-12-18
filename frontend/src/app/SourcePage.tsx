@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   CircleAlert,
+  ChevronDown,
   Database,
   Info,
   LoaderCircle,
@@ -21,12 +22,10 @@ import styles from "./source.module.css";
  */
 export function Provenance({ snap }: { snap: SourceSnapshot }) {
   const e = snap.entry;
-  const endpoint = sourceEndpoint(e?.provenance?.url);
+  const endpoint = sourceEndpoint(snap.meta?.url)??sourceEndpoint(e?.provenance?.url);
   return (
-    <section className={styles.card} aria-label="Source">
-      <h2 className={styles.cardTitle}>
-        <Database size={14} /> Source
-      </h2>
+    <details className={styles.card} aria-label="Source">
+      <summary className={styles.sourceSummary}><Database size={16}/> <strong>Source &amp; evidence</strong><span>{e?.provenance.publisher??"Your pasted table"}</span><ChevronDown size={16}/></summary>
       {e ? (
         <dl className={styles.prov}>
           <dt>Publisher</dt>
@@ -63,7 +62,7 @@ export function Provenance({ snap }: { snap: SourceSnapshot }) {
           filled in.
         </p>
       )}
-    </section>
+    </details>
   );
 }
 
@@ -140,8 +139,7 @@ export default function SourcePage() {
           </div>
         )}
 
-        {snap.analysis && !snap.analysis.outcome && <p className={styles.why}>This source provides observations for exploring a threshold. It does not by itself establish a trend or causal effect.</p>}
-        <Provenance snap={snap} />
+        {snap.analysis && !snap.analysis.outcome && <p className={styles.why}>Explore the distribution of observed values. The cutoff starts near the median; this is not a trend or causal test.</p>}
 
         {snap.analysis_error && (
           <div className={styles.errorCard}>
@@ -162,6 +160,7 @@ export default function SourcePage() {
           <SourceWorkbench snap={snap} grid={snap.analysis} />
         )}
 
+        <Provenance snap={snap} />
         <div className={styles.links}>
           <Link href="/">← New question</Link>
           {e?.id === "football-pl-2015-16" && (

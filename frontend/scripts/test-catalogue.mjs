@@ -4,10 +4,10 @@ import {createRequire} from "node:module";
 import ts from "typescript";
 const req=createRequire(import.meta.url);
 function load(file){
-  const module={exports:{}};
+  const wrapper={exports:{}};
   const require=name=>name==="@/lib/api"?{API_BASE_URL:""}:req(name);
-  new Function("require","exports","module",ts.transpileModule(readFileSync(new URL("../src/"+file,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(require,module.exports,module);
-  return module.exports;
+  new Function("require","exports","module",ts.transpileModule(readFileSync(new URL("../src/"+file,import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(require,wrapper.exports,wrapper);
+  return wrapper.exports;
 }
 const {thresholdView,crossingBracket,verdictAt}=load("lib/catalogue.ts");
 const points=[0.31,0.81,1.31,1.81].map((t,i)=>({
@@ -73,3 +73,13 @@ assert.equal(sourceEndpoint(""),null);
 assert.equal(sourceEndpoint("javascript:alert(1)"),null);
 assert.equal(sourceEndpoint("https://github.com/hudl/open-data/tree/4b73468").label,"github.com");
 console.log("PASS pinned and older provenance records have safe optional links");
+
+const {fmtCutoff,columnLabel}=load("lib/catalogue.ts");
+const narrow={...grid,step:0.00003,points:[1.01231,1.01234,1.01237].map((t,i)=>({...points[i],t}))};
+assert.equal(new Set(narrow.points.map(p=>fmtCutoff(narrow,p.t))).size,3);
+assert.equal(columnLabel("temperature_2m_max"),"Daily high temperature");
+assert.equal(columnLabel("conversion_rate"),"conversion rate");
+assert.equal(verdictAt(tied,.31,.81).title,"Disappears");
+const nearTie={...grid,points:points.map((p,i)=>({...p,above:{...p.above,rate:i===1?.499:p.above.rate}}))};
+assert.equal(verdictAt(nearTie,.31,.81).kind,"disappears");
+console.log("PASS narrow sampled ranges and near-tie classification");

@@ -12,8 +12,8 @@ const cache=new Map();
 function load(file){
   const abs=path.resolve(root,file);
   if(cache.has(abs))return cache.get(abs).exports;
-  const module={exports:{}};
-  cache.set(abs,module);
+  const wrapper={exports:{}};
+  cache.set(abs,wrapper);
   function require(name){
     if(name.endsWith(".css"))return new Proxy({}, {get:(_o,k)=>k==="__esModule"?false:String(k)});
     if(name==="@/lib/api")return {API_BASE_URL:"/api/backend"};
@@ -27,8 +27,8 @@ function load(file){
   }
   new Function("require","exports","module",ts.transpileModule(readFileSync(abs,"utf8"),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true},
-  }).outputText)(require,module.exports,module);
-  return module.exports;
+  }).outputText)(require,wrapper.exports,wrapper);
+  return wrapper.exports;
 }
 const {Provenance}=load("app/SourcePage.tsx");
 const {SourceWorkbench}=load("app/SourceWorkbench.tsx");
@@ -45,3 +45,11 @@ assert.match(markup,/Explore the same data/);
 assert.match(markup,/Top 6/);
 assert.match(markup,/Move the cutoff|Threshold control/);
 console.log("PASS actual source workbench and pinned provenance render with React");
+const crossingGrid={...grid,points:grid.points.map((p,i)=>({...p,above:{...p.above,rate:[.6,.55,.4][i]}}))};
+const reversalMarkup=renderToStaticMarkup(React.createElement(SourceWorkbench,{snap,grid:crossingGrid}));
+assert.match(reversalMarkup,/Inspect the reversal/);
+assert.match(reversalMarkup,/Before ·/);
+assert.match(reversalMarkup,/After ·/);
+assert.match(reversalMarkup,/Completed-pass share/);
+assert.ok(reversalMarkup.indexOf("Current answer")<reversalMarkup.indexOf("Explore the same data"));
+console.log("PASS result-first rendering and both calculated reversal controls");

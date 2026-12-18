@@ -7,7 +7,7 @@ import { z } from "zod/v4";
 import LayoutDetails from "./LayoutDetails";
 import { sourceDescriptions, sourceFallback, sourceLayouts, validSourceReport } from "./source-spec";
 import {
-  crossingBracket, fmtPp, fmtRate, fmtUnit, fmtValue, medianThreshold,
+  columnLabel, crossingBracket, fmtCutoff, fmtPp, fmtRate, fmtUnit, medianThreshold,
   thresholdView, verdictAt, type CatalogueGrid, type VerdictKind,
 } from "@/lib/catalogue";
 import styles from "./source.module.css";
@@ -23,11 +23,13 @@ function useSource() {
   if (!state) throw Error("Source context missing");
   const {grid, units, t} = state;
   const unit = fmtUnit(units[grid.numeric]);
-  const label = (n:number) => fmtValue(n) + (unit === "%" ? "%" : unit ? " " + unit : "");
-  return {...state, defaultT:medianThreshold(grid), view:thresholdView(grid,t), label};
+  const metric = grid.numeric==="share"&&grid.outcome==="won"?"Completed-pass share":columnLabel(grid.numeric);
+  const rateLabel=grid.outcome==="won"?"Win rate":grid.outcome?`${columnLabel(grid.outcome)} rate`:"";
+  const label = (n:number) => fmtCutoff(grid,n) + (unit === "%" ? "%" : unit ? " " + unit : "");
+  return {...state, defaultT:medianThreshold(grid), view:thresholdView(grid,t), label,metric,rateLabel};
 }
 function CutoffView() {
-  const {grid,t,setT,defaultT,label} = useSource();
+  const {grid,t,setT,defaultT,label,metric} = useSource();
   const cross = crossingBracket(grid);
   const index = grid.points.findIndex(p=>p.t===t);
   const values = grid.points.map(p => grid.outcome
@@ -42,7 +44,7 @@ function CutoffView() {
     </div>
     <div className={styles.sliderBlock}>
       <input type="range" min={0} max={grid.points.length-1} step={1} value={index}
-        aria-label={`Cutoff for ${grid.numeric}`} aria-valuetext={label(t)}
+        aria-label={`Cutoff for ${metric}`} aria-valuetext={label(t)}
         style={{background:`linear-gradient(90deg, #5148bd ${pos(t)}%, #e6e7ee ${pos(t)}%)`}}
         onChange={e=>setT(grid.points[Number(e.target.value)].t)}/>
       <div className={styles.sliderMarks} aria-hidden="true">
@@ -54,12 +56,11 @@ function CutoffView() {
       <div className={styles.sliderLabel}>
         <span className={styles.currentT}>Cutoff <b>{label(t)}</b></span>
         <span className={styles.sliderHint}>{cross ? `Lead reverses between ${label(cross.before)} and ${label(cross.after)}` : grid.outcome ? "No observed reversal in this range." : "Share of values at or above the cutoff."}</span>
-        {cross && <button onClick={()=>setT(cross.after)}>Show reversed sample</button>}
       </div>
     </div>
     <div className={styles.chart} aria-label="Observed gaps across sampled cutoffs">
       {values.map((v,i)=><button type="button" className={styles.chartBar} key={i}
-        title={`Cutoff ${label(grid.points[i].t)}`} aria-label={`Select cutoff ${label(grid.points[i].t)}`}
+        title={`Exact sampled cutoff: ${grid.points[i].t}`} aria-label={`Select cutoff ${label(grid.points[i].t)}`} aria-pressed={grid.points[i].t===t}
         tabIndex={-1} onClick={()=>setT(grid.points[i].t)}>
         {v!==null&&<i className={v>=0?styles.chartUp:styles.chartDown}
           style={{height:Math.max(1,Math.abs(v)/maxAbs*45)+"%"}}/>}
@@ -72,10 +73,23 @@ function CutoffView() {
       <span><i className={styles.chartDown}/>{grid.outcome?"Below leads":"Majority below"}</span>
       <span>{grid.points.length} sampled cutoffs{cross?" · marker is illustrative":""}</span>
     </div>
+    {cross && <div className={styles.crossPanel}>
+      <div><strong>Inspect the reversal</strong><p>Two calculated cutoffs where the observed lead changes sides.</p></div>
+      <div className={styles.crossChoices}>
+        {([cross.before,cross.after] as const).map((sample,i)=>{
+          const v=thresholdView(grid,sample);
+          return <button type="button" key={sample} aria-pressed={t===sample} onClick={()=>setT(sample)} title={`Exact sampled cutoff: ${sample}`}>
+            <span>{i===0?"Before":"After"} · {label(sample)}</span>
+            <strong>{v.gap===null?"—":fmtPp(v.gap)}</strong>
+            <small>{v.leader==="above"?"Above leads":v.leader==="below"?"Below leads":"Tied"}</small>
+          </button>;
+        })}
+      </div>
+    </div>}
   </section>;
 }
 function AnswerView() {
-  const {grid,t,defaultT,view,label}=useSource();
+  const {grid,t,defaultT,view,label,metric,rateLabel}=useSource();
   const verdict=verdictAt(grid,defaultT,t);
   return <section className={styles.instrument} aria-label="Current answer">
     <span className={styles.eyebrow}>Current answer</span>
@@ -86,10 +100,10 @@ function AnswerView() {
       {(["above","below"] as const).map(side=>{
         const v=view[side];
         return <div key={side} className={styles.face+(side==="below"?" "+styles.faceRight:"")}>
-          <span className={styles.faceTitle}>{grid.numeric} {side==="above"?"≥":"<"} {label(t)}</span>
+          <span className={styles.faceTitle}>{metric} {side==="above"?"≥":"<"} {label(t)}</span>
           <div className={styles.faceNumbers}><span className={styles.faceN}>{v.n}</span>
             <span className={styles.faceSub}>{fmtRate(v.share)} of {grid.n} rows</span>
-            {v.rate!==null&&<span className={styles.faceRate}>{grid.outcome} rate {fmtRate(v.rate)}
+            {v.rate!==null&&<span className={styles.faceRate}>{rateLabel} {fmtRate(v.rate)}
               {v.ci&&` · 95% CI ${fmtRate(v.ci[0])}–${fmtRate(v.ci[1])}`}</span>}
           </div>
         </div>;
@@ -102,13 +116,13 @@ function AnswerView() {
   </section>;
 }
 function GroupsView() {
-  const {grid,view}=useSource();
+  const {grid,view,rateLabel}=useSource();
   return <section className={styles.instrument} aria-label="Group breakdown">
-    <span className={styles.groupsTitle}>By {grid.group} · share at or above the cutoff</span>
+    <span className={styles.groupsTitle}>By {columnLabel(grid.group??"")} · share at or above the cutoff</span>
     {view.groups?.map(g=><div className={styles.groupRow} key={g.label}>
       <span className={styles.groupLabel}>{g.label} <small>n={g.n}</small></span>
       <span className={styles.groupTrack}><i className={styles.groupFill} style={{width:(g.shareAbove??0)*100+"%"}}/></span>
-      <span className={styles.groupValue}>{g.shareAbove===null?"—":fmtRate(g.shareAbove)}{g.rateAbove!==null&&` · ${grid.outcome} ${fmtRate(g.rateAbove)}`}</span>
+      <span className={styles.groupValue}>{g.shareAbove===null?"—":fmtRate(g.shareAbove)}{g.rateAbove!==null&&` · ${rateLabel} ${fmtRate(g.rateAbove)}`}</span>
     </div>)}
   </section>;
 }
