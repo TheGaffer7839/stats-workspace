@@ -2,3 +2,7 @@
 
 .scope{background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px;margin-top:18px}.scope h2{margin:0 0 8px;font-size:21px;letter-spacing:-.025em}.scope p{color:#667085;margin:6px 0}.scopeExamples{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:18px}.scopeExamples>span{font-size:12px;font-weight:650;color:#667085}.scopeExamples button{text-align:left;justify-content:space-between}.notice a{display:inline-flex;align-items:center;gap:5px}
 @media(min-width:721px){.review{position:sticky;top:80px;max-height:calc(100dvh - 96px);overflow:auto;padding-bottom:8px}}
+
+.sourceActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.passage{margin:14px 0 0;padding:12px 14px;border-left:3px solid #a19bd2;background:#f6f6fa;border-radius:0 9px 9px 0;color:#35394a;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.tableHead a{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:650;flex-shrink:0}
+
+.quantities{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:9px}.quantities span{font-size:11px;color:#667085}.quantities b{font-size:11px;color:#5148bd;background:#eceaf8;padding:3px 7px;border-radius:5px;font-weight:650}

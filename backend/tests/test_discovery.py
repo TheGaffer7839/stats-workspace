@@ -154,3 +154,50 @@ def test_calendar_and_presentation_tables_rejected(tmp_path):
 def test_named_year_series_still_supported():
     html = "<table><tr><th>Player</th><th>2024</th><th>2025</th></tr><tr><td>Alex</td><td>12</td><td>14</td></tr></table>"
     assert tables_for({"url": URL, "tables": parse_tables(html, require_header=True)})
+
+
+def test_entity_comparison_hotstar_prime(tmp_path):
+    html = """<table><tr><th>Platform</th><th>Mobile Plan</th><th>Premium Plan</th><th>Max Screens</th></tr>
+    <tr><td>Netflix</td><td>₹149/mo</td><td>₹699/mo</td><td>4</td></tr>
+    <tr><td>Amazon Prime</td><td>₹299/mo</td><td>₹1,499/yr</td><td>3</td></tr>
+    <tr><td>Disney+ Hotstar</td><td>₹149/mo</td><td>₹499/mo</td><td>4</td></tr></table>"""
+    client, _ = stub(tmp_path, html=html)
+    found = client.post("/evidence/discover", json={"question": "Hotstar vs Prime video"}).json()
+    record = preview(client, found).json()["previews"][0]
+    result = client.post("/evidence/import", json={"preview_id": record["preview_id"]}).json()
+    comparison = result["comparison"]
+    assert comparison["selected"] == [2, 1]
+    assert result["analysis"] is None
+    assert comparison["options"][1]["values"][1]["raw"] == "₹1,499/yr"
+    assert comparison["options"][1]["values"][1]["billing"]["monthly"] == "124.92"
+    assert comparison["options"][2]["values"][1]["billing"]["monthly"] == "499.00"
+    assert comparison["options"][2]["values"][2]["billing"] is None
+
+
+def test_ambiguous_or_repeated_rows_do_not_become_entity_comparison():
+    from evidence.entities import entity_comparison, monthly
+    assert not entity_comparison([["Player", "Score"], ["A", "1"], ["A", "2"], ["B", "3"]], "A vs B")
+    assert not entity_comparison([["Platform", "Fee"], ["Amazon Prime", "1"], ["Prime Video", "2"], ["Hotstar", "3"]], "Prime vs Hotstar")
+    assert monthly("$10/mo") is None  # ambiguous dollar symbol
+    assert monthly("₹149/mo or ₹999/yr") is None
+    assert monthly("₹1,499/yr")["minor_denominator"] == 3
+
+
+def test_source_read_and_factual_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    html = "<nav><p>Hotstar navigation and irrelevant navigation links</p></nav><article><p>Hotstar has a mobile plan listed at ₹149 per month in this example.</p><p>Amazon Prime is listed at ₹299 per month in this example.</p><script>Hotstar fake data 9999</script></article>"
+    client, calls = stub(tmp_path, html=html)
+    result = client.post("/evidence/discover", json={"question": "Hotstar vs Prime"}).json()
+    read = client.post("/evidence/read", json={"search_id": result["search_id"], "index": 0})
+    assert read.status_code == 200, read.text
+    result_read = read.json()
+    assert result_read["url"] == URL and len(result_read["passages"]) == 2
+    assert all(p["quote"] in html for p in result_read["passages"])
+    assert {v for p in result_read["passages"] for v in p["quantities"]} == {"₹149 per month", "₹299 per month"}
+    assert not any("navigation" in p["quote"] or "9999" in p["quote"] for p in result_read["passages"])
+    body = calls[-1][1]["input"]["body"]
+    assert "include_selectors" not in body
+    assert client.post("/evidence/read", json={"search_id": "0"*32, "index": 0}).status_code == 404
+    research = client.post("/evidence/discover", json={"question": "who invented the universe?", "research": True}).json()
+    assert research["research"] is True
+    assert preview(client, research).status_code == 422

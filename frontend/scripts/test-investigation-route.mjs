@@ -82,3 +82,18 @@ globalThis.fetch=async()=>new Response(new ReadableStream({start(controller){
 }}));
 assert.equal(await (await post(planRequest)).text(),livePlanProgram);
 console.log("PASS empty, error and fragmented gateway streams");
+const {validEntityReport}=await import("../src/app/entity-spec.ts");
+const entityProgram="root = EntityReport([ComparisonMatrix(), PickEntities(), AttributeFocus()])";
+globalThis.fetch=async(_url,{body})=>{
+  const messages=JSON.parse(body).messages;
+  assert.match(messages[0].content,/EntityReport/);
+  assert.doesNotMatch(messages[0].content,/FootballVerdict|PlanVerdict|Cutoff\(/);
+  assert.ok(!body.includes(marker));
+  return new Response(sse({choices:[{delta:{content:entityProgram}}]})+"data: [DONE]\n\n");
+};
+const entityResponse=await post({claim:"Hotstar vs Prime Video",kind:"entity",rows:[marker]});
+assert.equal(entityResponse.status,200);
+assert.equal(validEntityReport(await entityResponse.text()),true);
+assert.equal(validEntityReport("root = EntityReport([PickEntities(), PickEntities(), ComparisonMatrix()])"),false);
+assert.equal(validEntityReport("root = EntityReport([ComparisonMatrix(), PickEntities()])"),false);
+console.log("PASS entity-only generated layout validation and data isolation");

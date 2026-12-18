@@ -53,3 +53,16 @@ assert.match(reversalMarkup,/After ·/);
 assert.match(reversalMarkup,/Completed-pass share/);
 assert.ok(reversalMarkup.indexOf("Current answer")<reversalMarkup.indexOf("Explore the same data"));
 console.log("PASS result-first rendering and both calculated reversal controls");
+const {default:EntityComparison}=load("app/EntityComparison.tsx");
+const entityMarkup=renderToStaticMarkup(React.createElement(EntityComparison,{data:{
+  entity_header:"Platform",fields:["Premium Plan","Max Screens"],selected:[0,1],
+  options:[
+    {label:"Disney+ Hotstar",values:[{raw:"₹499/mo",billing:{currency:"INR",monthly:"499.00",months:1,minor_numerator:49900,minor_denominator:1}},{raw:"4",billing:null}]},
+    {label:"Amazon Prime",values:[{raw:"₹1,499/yr",billing:{currency:"INR",monthly:"124.92",months:12,minor_numerator:37475,minor_denominator:3}},{raw:"3",billing:null}]},
+  ],
+}}));
+assert.match(entityMarkup,/Side-by-side attributes/);
+assert.match(entityMarkup,/Amazon Prime has the lower effective monthly price/);
+assert.match(entityMarkup,/124.92/);
+assert.doesNotMatch(entityMarkup,/chi.square|p-value/i);
+console.log("PASS named entity OpenUI comparison and explicit billing equivalents");

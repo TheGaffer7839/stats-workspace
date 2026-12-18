@@ -13,6 +13,7 @@ from contract import Design, Model, Result
 from contract.experiments import Sweep, SweepHistory, SweepRequest
 from evidence import MonidClient, MonidError, football_evidence
 from evidence.discovery import Discovery, csv_bytes
+from evidence.entities import entity_comparison
 from llm.client import Client, ProviderError
 from llm.interpret import Interpretation, interpret
 from llm.planning import (
@@ -58,6 +59,7 @@ class EvidenceFetch(Model):
 
 class DiscoverySearch(Model):
     question: str = Field(min_length=3, max_length=400)
+    research: bool = False
 
 
 class DiscoveryPreview(Model):
@@ -194,7 +196,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"|datasets/[^/]+$|runs/[^/]+|sessions/[^/]+/(history|integrity))$"
         )
         write = re.compile(
-            r"^/(evidence/(search|fetch|prices|discover|preview|import)|datasets/from-text(/[^/]+/confirm)?"
+            r"^/(evidence/(search|fetch|prices|discover|preview|read|import)|datasets/from-text(/[^/]+/confirm)?"
             r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
             r"|catalogue/(fetch|analyze|suggest)"
             r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
@@ -237,11 +239,15 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
 
     @app.post("/evidence/discover")
     def discover_dataset(body: DiscoverySearch):
-        return discovery.search(body.question)
+        return discovery.search(body.question, research=body.research)
 
     @app.post("/evidence/preview")
     def preview_dataset(body: DiscoveryPreview):
         return discovery.preview(body.search_id, body.index)
+
+    @app.post("/evidence/read")
+    def read_evidence_source(body: DiscoveryPreview):
+        return discovery.read(body.search_id, body.index)
 
     @app.post("/evidence/import")
     def import_dataset(body: DiscoveryImport):
@@ -251,9 +257,10 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         if df.isin([float("inf"), float("-inf")]).any().any():
             raise ValueError("Source table contains non-finite numbers; choose another table.")
         profile = headline(df)
+        comparison = entity_comparison(item["rows"], item["question"])
         numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and df[c].count() >= 5]
         analysis = None
-        if len(numeric) == 1:
+        if comparison is None and len(numeric) == 1:
             try:
                 analysis = build_grid(df, numeric[0])
             except ValueError:
@@ -262,7 +269,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         return {**info, "source": "monid:dataset", "entry": None,
                 "question": item["question"], "units": {}, "profile": profile,
                 "sufficiency": None, "analysis": analysis, "analysis_error": None,
-                "meta": item["meta"]}
+                "meta": item["meta"], "comparison": comparison}
 
     @app.post("/evidence/shopping")
     def shopping(body: ShoppingSearch):

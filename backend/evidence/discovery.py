@@ -9,6 +9,7 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 
 from .monid import public_url
+from .passages import passages
 
 MAX_ROWS = 500
 MAX_COLS = 24
@@ -116,8 +117,8 @@ class Discovery:
                 raise LookupError("Evidence preview expired; search again.")
             return item[1]
 
-    def search(self, question):
-        if needs_measurement(question):
+    def search(self, question, *, research=False):
+        if not research and needs_measurement(question):
             return {
                 "status": "needs_measurement",
                 "question": question,
@@ -125,20 +126,22 @@ class Discovery:
                            "Breakpoint needs observations of something measurable. "
                            "Try asking about a trend, a comparison, a cost, or a probability.",
             }
-        reply = self.monid.search(question, purpose="datasets")
+        reply = self.monid.search(question, purpose="research" if research else "datasets")
         sources = []
         for source in reply.get("sources", []):
             if not public_url(source.get("url")) or any(s["url"] == source["url"] for s in sources):
                 continue
             sources.append(source)
         sources = sources[:8]
-        value = {"status": "sources", "question": question, "sources": sources, "receipt": reply["receipt"]}
+        value = {"status": "sources", "research": research, "question": question, "sources": sources, "receipt": reply["receipt"]}
         return {**value, "search_id": self._put(self.searches, value, 32)}
 
     def preview(self, search_id, index):
         search = self._get(self.searches, search_id)
         if not 0 <= index < len(search["sources"]):
             raise LookupError("Source not found in this search.")
+        if search.get("research"):
+            raise ValueError("Research sources can be read, not imported as statistical data.")
         src = search["sources"][index]
         fetched = self.monid.fetch([src["url"]], dataset=True)
         receipt = fetched["receipt"]
@@ -157,6 +160,23 @@ class Discovery:
                 previews.append({"preview_id": key, "columns": rows[0], "sample": rows[1:7],
                                  "n": len(rows)-1, "table": table, "format": kind, "url": url})
         return {"previews": previews, "receipt": receipt, "title": src.get("title"), "url": src["url"]}
+
+    def read(self, search_id, index):
+        search = self._get(self.searches, search_id)
+        if not 0 <= index < len(search["sources"]):
+            raise LookupError("Source not found in this search.")
+        src = search["sources"][index]
+        fetched = self.monid.fetch([src["url"]], prose=True)
+        for doc in fetched.get("documents", []):
+            if doc.get("url") != src["url"]:
+                continue
+            url = doc.get("final_url") or src["url"]
+            if public_url(url):
+                return {"url": url, "title": doc.get("title") or src.get("title"),
+                        "passages": passages(doc.get("text", ""), search["question"]),
+                        "truncated": doc.get("truncated", False), "receipt": fetched["receipt"]}
+        return {"url": src["url"], "title": src.get("title"), "passages": [],
+                "truncated": False, "receipt": fetched["receipt"]}
 
     def get(self, preview_id):
         return self._get(self.previews, preview_id)

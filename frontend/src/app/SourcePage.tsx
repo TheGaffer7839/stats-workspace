@@ -13,6 +13,7 @@ import {
 import Brand from "./Brand";
 import { ReceiptTrail, type Receipt } from "./EvidenceInstruments";
 import { SourceWorkbench } from "./SourceWorkbench";
+import EntityComparison from "./EntityComparison";
 import { AnswerCard } from "@/components/advanced/AnswerCard";
 import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
 import { loadSourceSnapshot, sourceEndpoint, type SourceSnapshot } from "@/lib/catalogue";
@@ -146,6 +147,7 @@ export default function SourcePage() {
         </h1>
         {snap.why && <p className={styles.why}>{snap.why}</p>}
 
+        {snap.comparison?<EntityComparison data={snap.comparison} question={snap.question}/>:<>
         {snap.question && <AnswerCard datasetId={snap.dataset_id} question={snap.question} />}
 
         {snap.sufficiency && !snap.sufficiency.ok && (
@@ -198,6 +200,7 @@ export default function SourcePage() {
           numeric={snap.analysis?.numeric ?? null}
           defaultOpen={snap.origin === "demo"}
         />}
+        </>}
         <Provenance snap={snap} />
         <div className={styles.links}>
           <Link href="/">← New question</Link>

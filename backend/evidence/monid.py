@@ -176,7 +176,7 @@ class MonidClient:
         if cached is not None:
             return cached
         identity, details = self._select(
-            ("free web search retail product prices and manufacturer pages for: " if purpose == "prices" else "free search public structured datasets and source tables for: " if purpose == "datasets" else "free web search primary source HTML evidence tables for: ") + claim[:400],
+            ("free web search retail product prices and manufacturer pages for: " if purpose == "prices" else "free search public structured datasets and source tables for: " if purpose == "datasets" else "free web search primary sources for factual research: " if purpose == "research" else "free web search primary source HTML evidence tables for: ") + claim[:400],
             {("tinyfish", "/free/search"): "queryParams"},
         )
         fields = details["input"]["queryParams"].get("properties", {})
@@ -184,7 +184,7 @@ class MonidClient:
             raise MonidError("Search schema changed; unable to safely run.")
         params = {"query": claim}
         if "purpose" in fields:
-            params["purpose"] = ("Find official manufacturer or retailer pages showing the named product and current explicit price in the requested market. Prefer primary sellers, not reviews." if purpose == "prices" else "Find the original public source, Wikipedia tables, GitHub CSV datasets, open data portals, or official data tables. Prefer machine-readable observations relevant to the question, not opinions or unsourced summaries." if purpose == "datasets" else "Find primary source pages that contain HTML tables with explicit original counts or official plan prices. Prefer the publisher or service provider over articles and calculators.")
+            params["purpose"] = ("Find official manufacturer or retailer pages showing the named product and current explicit price in the requested market. Prefer primary sellers, not reviews." if purpose == "prices" else "Find the original public source, Wikipedia tables, GitHub CSV datasets, open data portals, or official data tables. Prefer machine-readable observations relevant to the question, not opinions or unsourced summaries." if purpose == "datasets" else "Find authoritative primary or academic sources relevant to the question. Do not assume the premise is true." if purpose == "research" else "Find primary source pages that contain HTML tables with explicit original counts or official plan prices. Prefer the publisher or service provider over articles and calculators.")
         output, receipt = self._run(identity, {"queryParams": params}, details["_selection"])
         sources = []
         for item in output.get("results", []):
@@ -195,22 +195,22 @@ class MonidClient:
                 break
         return self._remember(cache_key, {"claim": claim, "sources": sources, "receipt": receipt}) if sources else {"claim": claim, "sources": sources, "receipt": receipt}
 
-    def fetch(self, urls, *, dataset=False):
+    def fetch(self, urls, *, dataset=False, prose=False):
         if not 1 <= len(urls) <= 3 or not all(public_url(url) for url in urls):
             raise MonidError("Provide one to three public HTTP(S) source URLs.")
-        cache_key = ("dataset-fetch" if dataset else "fetch", tuple(urls))
+        cache_key = ("prose-fetch" if prose else "dataset-fetch" if dataset else "fetch", tuple(urls))
         cached = self._cached(cache_key)
         if cached is not None:
             return cached
         identity, details = self._select(
-            "free fetch full HTML tables from public source URLs: " + ", ".join(urls)[:400],
+            ("free fetch full HTML source passages from public source URLs: " if prose else "free fetch full HTML tables from public source URLs: ") + ", ".join(urls)[:400],
             {("tinyfish", "/free/fetch"): "body"},
         )
         fields = details["input"]["body"].get("properties", {})
         if not {"urls", "format", "per_url_timeout_ms"} <= fields.keys():
             raise MonidError("Fetch schema changed; unable to safely run.")
         body = {"urls": urls, "format": "html", "per_url_timeout_ms": 15000}
-        if "include_selectors" in fields and not (dataset and any(urlsplit(url).path.lower().endswith(".csv") for url in urls)):
+        if "include_selectors" in fields and not prose and not (dataset and any(urlsplit(url).path.lower().endswith(".csv") for url in urls)):
             body["include_selectors"] = ["table"]
         output, receipt = self._run(identity, {"body": body}, details["_selection"])
         documents = []
@@ -227,7 +227,7 @@ class MonidClient:
                 "tables": parse_tables(text[:200000], require_header=dataset),
             })
         for document in documents:
-            if dataset or document["truncated"]:
+            if dataset or prose or document["truncated"]:
                 continue
             for table in document["tables"]:
                 plans = compare_plans(table)

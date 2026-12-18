@@ -486,6 +486,7 @@ export interface SourceSnapshot {
   analysis: CatalogueGrid | null;
   analysis_error: string | null;
   meta: Record<string, unknown>;
+  comparison?: import("../app/EntityComparison").EntityData | null;
 }
 
 const SNAP_PREFIX = "breakpoint.source.";
