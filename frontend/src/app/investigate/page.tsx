@@ -15,5 +15,5 @@ export default function Page({searchParams}: {searchParams: Promise<{q?: string;
 async function Entry({searchParams}: {searchParams: Promise<{q?: string; case?: string}>}) {
   const params = await searchParams;
   const question = typeof params.q === "string" ? params.q : examples[params.case ?? ""];
-  redirect(typeof question === "string" && question ? "/?q=" + encodeURIComponent(question) : "/");
+  return redirect(typeof question === "string" && question ? "/?q=" + encodeURIComponent(question) : "/");
 }
