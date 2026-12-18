@@ -26,3 +26,5 @@ assert.equal(currencyClarification("Chinese yuan vs American dollar"),null);
 assert.equal(classifyQuestion("which is better between Chinese yuan and American dollar right now to buy"),"rates");
 assert.equal(classifyQuestion("Should I buy a coffee maker or keep paying daily?"),"ownership");
 console.log("PASS explicit currency clarification and routing");
+
+assert.equal(classifyQuestion("Which is more efficient, Claude Premium subscription or 3 Gemini Pro subscriptions?"),"rates");

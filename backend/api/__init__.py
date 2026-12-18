@@ -12,6 +12,7 @@ from api.demo_limits import DemoQuota, positive_limit
 from contract import Design, Model, Result
 from contract.experiments import Sweep, SweepHistory, SweepRequest
 from evidence import MonidClient, MonidError, football_evidence
+from evidence.discovery import Discovery, csv_bytes
 from llm.client import Client, ProviderError
 from llm.interpret import Interpretation, interpret
 from llm.planning import (
@@ -52,6 +53,19 @@ class EvidenceSearch(Model):
 
 class EvidenceFetch(Model):
     urls: list[str] = Field(min_length=1, max_length=3)
+
+
+class DiscoverySearch(Model):
+    question: str = Field(min_length=3, max_length=400)
+
+
+class DiscoveryPreview(Model):
+    search_id: str = Field(min_length=32, max_length=32)
+    index: int = Field(ge=0, le=7)
+
+
+class DiscoveryImport(Model):
+    preview_id: str = Field(min_length=32, max_length=32)
 
 
 class ShoppingSearch(Model):
@@ -163,6 +177,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
     app.state.store = store
     app.state.llm = llm_client if llm_client is not None else Client()
     app.state.monid = monid_client if monid_client is not None else MonidClient()
+    discovery = Discovery(app.state.monid)
     app.state.http = http_client if http_client is not None else default_http_get
 
     @app.get("/healthz")
@@ -178,7 +193,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"|datasets/[^/]+$|runs/[^/]+|sessions/[^/]+/(history|integrity))$"
         )
         write = re.compile(
-            r"^/(evidence/(search|fetch|prices)|datasets/from-text(/[^/]+/confirm)?"
+            r"^/(evidence/(search|fetch|prices|discover|preview|import)|datasets/from-text(/[^/]+/confirm)?"
             r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
             r"|catalogue/(fetch|analyze|suggest)"
             r"|datasets/[^/]+/answer|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
@@ -218,6 +233,35 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
     @app.post("/evidence/prices")
     def fetch_prices(body: EvidenceFetch):
         return app.state.monid.fetch_prices(body.urls)
+
+    @app.post("/evidence/discover")
+    def discover_dataset(body: DiscoverySearch):
+        return discovery.search(body.question)
+
+    @app.post("/evidence/preview")
+    def preview_dataset(body: DiscoveryPreview):
+        return discovery.preview(body.search_id, body.index)
+
+    @app.post("/evidence/import")
+    def import_dataset(body: DiscoveryImport):
+        item = discovery.get(body.preview_id)
+        raw = csv_bytes(item["rows"])
+        df = parse(raw)
+        if df.isin([float("inf"), float("-inf")]).any().any():
+            raise ValueError("Source table contains non-finite numbers; choose another table.")
+        profile = headline(df)
+        numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and df[c].count() >= 5]
+        analysis = None
+        if len(numeric) == 1:
+            try:
+                analysis = build_grid(df, numeric[0])
+            except ValueError:
+                pass
+        info = store.upload(raw, None)
+        return {**info, "source": "monid:dataset", "entry": None,
+                "question": item["question"], "units": {}, "profile": profile,
+                "sufficiency": None, "analysis": analysis, "analysis_error": None,
+                "meta": item["meta"]}
 
     @app.post("/evidence/shopping")
     def shopping(body: ShoppingSearch):

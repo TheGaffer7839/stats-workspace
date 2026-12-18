@@ -472,7 +472,7 @@ export type SnapshotProfile =
   | { n: number; columns: string[] };
 
 export interface SourceSnapshot {
-  origin: "catalogue" | "text" | "demo";
+  origin: "catalogue" | "text" | "demo" | "monid";
   entry: CatalogueEntry | null;
   question: string | null;
   why: string | null;

@@ -11,6 +11,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import Brand from "./Brand";
+import { ReceiptTrail, type Receipt } from "./EvidenceInstruments";
 import { SourceWorkbench } from "./SourceWorkbench";
 import { AnswerCard } from "@/components/advanced/AnswerCard";
 import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
@@ -27,7 +28,7 @@ export function Provenance({ snap }: { snap: SourceSnapshot }) {
   const endpoint = sourceEndpoint(snap.meta?.url)??sourceEndpoint(e?.provenance?.url);
   return (
     <details className={styles.card} aria-label="Source">
-      <summary className={styles.sourceSummary}><Database size={16}/> <strong>Source &amp; evidence</strong><span>{e?.provenance.publisher??(snap.origin==="demo"?"Synthetic offline data":"Your pasted table")}</span><ChevronDown size={16}/></summary>
+      <summary className={styles.sourceSummary}><Database size={16}/> <strong>Source &amp; evidence</strong><span>{e?.provenance.publisher??(snap.origin==="demo"?"Synthetic offline data":snap.origin==="monid"?"Monid-discovered data":"Your pasted table")}</span><ChevronDown size={16}/></summary>
       {e ? (
         <dl className={styles.prov}>
           <dt>Publisher</dt>
@@ -57,6 +58,8 @@ export function Provenance({ snap }: { snap: SourceSnapshot }) {
             </>
           )}
         </dl>
+      ) : snap.origin === "monid" ? (
+        <div><p>{typeof snap.meta.title==="string"?snap.meta.title:"Selected public dataset"} · {String(snap.meta.format??"Table")} {String(snap.meta.table??"")}</p>{endpoint&&<a href={endpoint.href} target="_blank" rel="noopener noreferrer">{endpoint.label} <ArrowUpRight size={12}/></a>}<p>Original source cells were imported after your selection. The source was not independently verified.</p>{Array.isArray(snap.meta.receipts)&&<ReceiptTrail receipts={snap.meta.receipts as Receipt[]}/>}</div>
       ) : snap.origin === "demo" ? (
         <p className={styles.prov} style={{ marginTop: 0, display: "block" }}>
           Offline demo — 120 synthetic students from demo/students.csv. No
@@ -119,6 +122,8 @@ export default function SourcePage() {
                 · pinned snapshot
               </span>
             )
+          ) : snap.origin === "monid" ? (
+            <span><i className={styles.dot}/> Monid · selected source table</span>
           ) : snap.origin === "demo" ? (
             <span>
               <i className={`${styles.dot} ${styles.dotPinned}`} /> Offline
@@ -205,12 +210,12 @@ export default function SourcePage() {
             Open the analysis lab <ArrowUpRight size={13} />
           </Link>
         </div>
-        <p className={styles.fineprint}>
+        {snap.analysis&&<p className={styles.fineprint}>
           Every number on this page was computed by the server for all{" "}
           {snap.analysis?.points.length ?? 0} cutoffs at once; moving the slider
           selects an actual calculated cutoff. A reversal between samples is a bracket, not an exact observed tie. Nothing here
           is fetched on slider movement.
-        </p>
+        </p>}
       </>
     );
   }

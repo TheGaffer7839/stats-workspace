@@ -138,7 +138,7 @@ export default function Start() {
     }
   }
 
-  const monidHref=entryHref("comparison",ask);
+  const monidHref="/discover?q="+encodeURIComponent(ask);
   const fallbackIsText=proposal?.fallback==="text";
 
   return <main className={styles.page}>
@@ -157,7 +157,7 @@ export default function Start() {
        </div>
      </form>
      {busy!=="idle"&&<p className={styles.busyLine} role="status">{busy==="suggest"?"Checking the catalogue for a source…":"Fetching the data…"}</p>}
-     {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr}</p>}
+     {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr} {ask.length>=3&&<Link href={monidHref}>Search via Monid instead <ArrowUpRight size={12}/></Link>}</p>}
      <div className={styles.trust}><span>Live evidence via Monid and public sources</span><span>Numbers calculated from evidence</span><span>Generative interfaces by OpenUI</span></div>
     </section>
 
