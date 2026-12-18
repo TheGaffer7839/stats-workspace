@@ -1,4 +1,5 @@
 import os
+import re
 from io import BytesIO
 
 import pandas as pd
@@ -131,25 +132,34 @@ def create_app(path=None, llm_client=None, monid_client=None):
 
     if os.environ.get("BREAKPOINT_PUBLIC_DEMO") == "1":
         quota = DemoQuota(positive_limit(os.getenv("BREAKPOINT_EVIDENCE_HOURLY"), 80))
-        read = {"/healthz", "/evidence/football"}
-        live = {"/evidence/search", "/evidence/fetch", "/evidence/prices"}
+        # GETs are local, deterministic reads. POSTs share one hourly allowance
+        # across live evidence fetches and LLM steps; paid shopping stays out.
+        read = re.compile(
+            r"^/(healthz|evidence/football|methods|compare"
+            r"|runs/[^/]+|sessions/[^/]+/(history|integrity))$"
+        )
+        write = re.compile(
+            r"^/(evidence/(search|fetch|prices)|datasets/from-text(/[^/]+/confirm)?"
+            r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?)$"
+        )
 
         @app.middleware("http")
         async def public_demo_guard(request, call_next):
             path = request.url.path
             method = request.method
-            if method == "GET" and path in read:
+            if method == "GET" and read.match(path):
                 return await call_next(request)
-            if method != "POST" or path not in live:
+            if method != "POST" or not write.match(path):
                 return JSONResponse({"detail": "This route is disabled in the public demo."}, 403)
+            limit = 10 * 1024 * 1024 if path == "/datasets" else 16384
             try:
                 length = int(request.headers.get("content-length", "0"))
             except ValueError:
                 return JSONResponse({"detail": "Invalid request length."}, 400)
-            if length > 16384:
+            if length > limit:
                 return JSONResponse({"detail": "Request too large for the demo."}, 413)
             if not quota.allow():
-                return JSONResponse({"detail": "Live evidence allowance is exhausted for this hour. Try a saved investigation."}, 429, headers={"Retry-After": "60"})
+                return JSONResponse({"detail": "Demo allowance is exhausted for this hour. Try a saved investigation."}, 429, headers={"Retry-After": "60"})
             return await call_next(request)
 
     @app.exception_handler(MonidError)

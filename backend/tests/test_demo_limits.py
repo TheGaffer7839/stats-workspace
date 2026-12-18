@@ -29,3 +29,127 @@ def test_demo_mode_route_allowlist_and_quota(monkeypatch, tmp_path):
     for _ in range(2):
         assert client.post("/evidence/search", json={"claim": "test claim"}).status_code == 200
     assert client.post("/evidence/search", json={"claim": "test claim"}).status_code == 429
+
+
+class FakeChat:
+    """Extraction-shaped completion; the model copies cells, Python reads numbers."""
+
+    def complete(self, messages, max_tokens=None):
+        return (
+            '{"columns":[{"name":"day","kind":"category"},'
+            '{"name":"steps","kind":"quantity"}],'
+            '"rows":[{"day":"mon","steps":"100"},{"day":"tue","steps":"120"}]}'
+        )
+
+
+CSV = b"group,value,x,y,pre,post\nA,1,1,2,2,4\nA,2,2,3,4,8\nA,3,3,5,5,3\nA,4,4,4,7,7\nB,5,5,8,6,9\nB,6,6,7,5,6\nB,7,7,6,3,4\nB,100,8,9,9,12\nB,,9,11,7,8\n"
+
+
+def _lab_app(tmp_path, hourly):
+    from registry import METHODS
+
+    def make():
+        from fastapi.testclient import TestClient
+
+        return TestClient(create_app(tmp_path / "lab.sqlite3", llm_client=FakeChat()))
+
+    client = make()
+
+    def run_welch(dataset_id):
+        roles = METHODS["welch_t"].required_roles
+        return client.post(
+            "/runs",
+            json={
+                "dataset_id": dataset_id,
+                "method": "welch_t",
+                "question": "Compare groups",
+                "params": {},
+                "design": {
+                    "sampling": "independent",
+                    "confirmed": True,
+                    "variables": [{"name": r, "role": r} for r in roles],
+                },
+            },
+        )
+
+    return client, run_welch
+
+
+def test_demo_mode_lab_routes_open(monkeypatch, tmp_path):
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("BREAKPOINT_EVIDENCE_HOURLY", "50")
+    client, run_welch = _lab_app(tmp_path, "50")
+
+    # Deterministic reads are free
+    assert client.get("/methods").status_code == 200
+    assert client.get("/docs").status_code == 403
+
+    # Upload -> run -> read back, all deterministic (no LLM, no network)
+    ds = client.post("/datasets", files={"file": ("t.csv", CSV)})
+    assert ds.status_code == 200, ds.text
+    run = run_welch(ds.json()["dataset_id"])
+    assert run.status_code == 200, run.text
+    rid = run.json()["id"]
+    assert client.get(f"/runs/{rid}").status_code == 200
+    assert client.get(f"/sessions/{ds.json()['session_id']}/history").status_code == 200
+
+    # Plain-text entry needs only the LLM step; confirm is deterministic
+    prev = client.post(
+        "/datasets/from-text",
+        json={"text": "I took 100 steps on Monday and 120 steps on Tuesday."},
+    )
+    assert prev.status_code == 200, prev.text
+    body = prev.json()
+    assert body["status"] in ("ok", "needs_review")
+    confirm = client.post(f"/datasets/from-text/{body['preview_id']}/confirm")
+    assert confirm.status_code == 200, confirm.text
+    assert confirm.json()["source"] == "text"
+
+    # Paid shopping stays disabled even with the lab open
+    assert client.post("/evidence/shopping", json={}).status_code == 403
+
+
+def test_demo_mode_llm_routes_degrade_without_key(monkeypatch, tmp_path):
+    """Without LLM_* configured the LLM routes 502 with the setup hint, not 403."""
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    client = TestClient(create_app(tmp_path / "nokey.sqlite3"))
+    res = client.post(
+        "/datasets/from-text", json={"text": "I took 100 steps on Monday."}
+    )
+    assert res.status_code == 502, res.text
+    assert "LLM_BASE_URL" in res.text
+
+
+def test_demo_mode_body_caps(monkeypatch, tmp_path):
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("BREAKPOINT_EVIDENCE_HOURLY", "50")
+    client, _ = _lab_app(tmp_path, "50")
+
+    # JSON APIs keep the 16 KB cap...
+    big = client.post("/datasets/from-text", json={"text": "x" * 20000})
+    assert big.status_code == 413
+    # ...but CSV uploads are exempt (the route itself enforces its 10 MiB cap)
+    csv = b"a,b\n" + b"1,2\n" * 5000
+    assert client.post("/datasets", files={"file": ("big.csv", csv)}).status_code == 200
+
+
+def test_demo_mode_quota_covers_lab_writes(monkeypatch, tmp_path):
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("BREAKPOINT_EVIDENCE_HOURLY", "3")
+    client, run_welch = _lab_app(tmp_path, "3")
+
+    ds = client.post("/datasets", files={"file": ("t.csv", CSV)})
+    assert ds.status_code == 200
+    prev = client.post(
+        "/datasets/from-text", json={"text": "100 steps Monday, 120 Tuesday."}
+    )
+    assert prev.status_code == 200
+    assert run_welch(ds.json()["dataset_id"]).status_code == 200
+    # The shared hourly allowance is now spent; local reads stay free
+    assert client.get("/methods").status_code == 200
+    assert (
+        client.post("/datasets", files={"file": ("t2.csv", CSV)}).status_code == 429
+    )
