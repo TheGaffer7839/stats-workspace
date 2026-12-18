@@ -24,7 +24,7 @@ from evidence.discovery import csv_bytes
 from llm.client import ProviderError
 from sources import SourceFetchError, fetch_entry, get_entry, public
 
-from . import quick
+from . import quick, decision, research
 from .interpret import Depth, Interpretation, blocking, interpret
 from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
 
@@ -54,6 +54,7 @@ HINTS = TTL()  # question -> the measure and group columns the catalogue match c
 
 
 class Ask(Model):
+    answer_first: bool = False
     question: str = Field(min_length=3, max_length=400)
     previous: dict | None = None
     correction: str | None = Field(None, max_length=300)
@@ -61,6 +62,7 @@ class Ask(Model):
 
 
 class SourceAsk(Model):
+    decision_id: str | None = None
     question: str = Field(min_length=3, max_length=400)
     reading: dict
 
@@ -248,6 +250,7 @@ def reading_json(item: Interpretation, question: str) -> dict:
 
 
 def register(app, *, store, discovery, parse):
+    decisions = TTL()
     sources_cache = TTL(size=64, seconds=900)
 
     def client():
@@ -256,11 +259,17 @@ def register(app, *, store, discovery, parse):
     @app.post("/brain/interpret")
     def brain_interpret(body: Ask):
         try:
+            decision_id = None
+            if body.answer_first:
+                plan, answer = decision.decide(client(), body)
+                if answer:
+                    return {"answer": answer}
+                decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,
                         depth=body.depth)
         except ProviderError as exc:
             raise HTTPException(503, f"I could not read the question right now: {exc}") from None
-        return {"reading": reading_json(item, body.question), "need": need(item)}
+        return {"reading": reading_json(item, body.question), "need": need(item), "decision_id": decision_id}
 
     @app.post("/brain/source")
     def brain_source(body: SourceAsk):
@@ -270,7 +279,18 @@ def register(app, *, store, discovery, parse):
         except ValidationError:
             raise HTTPException(422, "The reading is not valid; interpret the question again.") from None
         today = date.today()
-        result = source(client(), item, discovery=discovery, http=app.state.http, today=today)
+        saved = decisions.get(body.decision_id) if body.decision_id else None
+        if body.decision_id and (not saved or saved[0] != body.question):
+            raise HTTPException(422, "Please ask the question again.")
+        plan = saved[1] if saved else None
+        estimate = None
+        if plan and not blocking(item):
+            estimate = research.derived(plan, body.question, item, client(), app.state.http, component)
+        if estimate:
+            result = {"route":"estimate", "need":need(item), "tried":plan.parts}
+        else:
+            search = research.Search(discovery,item) if plan else discovery
+            result = source(client(), item, discovery=search, http=app.state.http, today=today)
         if result["route"] == "catalogue":
             pick = result["catalogue"]
             entry = get_entry(pick["entry_id"])
@@ -293,7 +313,7 @@ def register(app, *, store, discovery, parse):
                               "score": c["score"], "reasons": c["reasons"]})
             out["web"] = {"query": web.get("query"), "candidates": cands}
         source_id = uuid4().hex
-        sources_cache.put(source_id, {"question": body.question, "item": item, "result": result})
+        sources_cache.put(source_id, {"question": body.question, "item": item, "result": result, "plan":plan, "estimate":estimate})
         out["source_id"] = source_id
         out["depth"] = item.depth
         return out
@@ -318,11 +338,18 @@ def register(app, *, store, discovery, parse):
         df = pd.DataFrame(fetched.rows, columns=fetched.columns)
         if df.empty:
             return None, None, None
+        if entry.id == "world-bank":
+            df = research.scoped(df, question, item)
+            if df.empty:
+                return None, None, None
+            item = item.model_copy(update={"measure":str(df.indicator.iloc[0])})
         column = pick.get("measure_column") or entry.primary.get("numeric")
         fact = quick.frame_fact(df, fetched.units, item, column, pick.get("answer_by", "value"))
         if fact is None:
             alt = measure_column(df, item)
             fact = quick.frame_fact(df, fetched.units, item, alt) if alt and alt != column else None
+        if fact and entry.id == "world-bank":
+            fact["line"] = f"{df.year.iloc[0]} — " + fact["line"]
         has_time = bool(entry.params and {"start", "season", "year"} & set(entry.params.model_fields))
         offers = quick.offers(item, df, column, fact, has_time=has_time)
         prov = public(entry)["provenance"]
@@ -334,19 +361,61 @@ def register(app, *, store, discovery, parse):
         return fact, offers, {"name": name, "url": url, "provenance": dict(prov, url=url),
                               "period": (fact or {}).get("period") or meta.get("period")}
 
+    def component(question):
+        item = read(client(), question)
+        if blocking(item):
+            return None
+        data = source(client(),item,discovery=research.Search(discovery,item),http=app.state.http)
+        if data["route"]=="catalogue" and data["catalogue"]["covers"]=="fully":
+            fact,_,src = catalogue_fact(question,item,data["catalogue"])
+        else:
+            found = table_fact(item,(data.get("web") or {}).get("candidates",[]),parse)
+            if not found:
+                return None
+            fact,index,_ = found
+            cand = data["web"]["candidates"][index]
+            src = {"name":cand["title"],"url":cand["url"]}
+        if not fact or fact["kind"] not in ("lookup","series","sum","mean","count"):
+            return None
+        return {"value":fact["value"],"label":fact["line"],"source":src,
+                "period":fact.get("period") or src.get("period") or item.time.chosen}
+
     @app.post("/brain/answer")
     def brain_answer(body: AnswerAsk):
         saved = sources_cache.get(body.source_id)
         if saved is None:
             raise HTTPException(404, "This search expired; ask again.")
         question, item, result = saved["question"], saved["item"], saved["result"]
+        plan = saved.get("plan")
+        if saved.get("estimate"):
+            return saved["estimate"]
+        answer = resolve(question,item,result,plan)
+        if plan and answer["status"]=="missing" and not blocking(item):
+            # One bounded alternative, never present a proxy as the requested observation.
+            if plan.proxy and _key(plan.proxy)!=_key(question):
+                try:
+                    alt = read(client(), plan.proxy)
+                    if not blocking(alt):
+                        other = source(client(),alt,discovery=research.Search(discovery,alt),http=app.state.http)
+                        candidate = resolve(plan.proxy,alt,other,plan)
+                        if candidate["status"]=="answered":
+                            candidate["line"]="Closest available measure — "+candidate["line"]
+                            candidate["caveats"].insert(0,f"This answers “{plan.proxy}” instead of measuring {item.measure} directly.")
+                            return candidate
+                except (ProviderError, SourceFetchError, ValueError, LookupError):
+                    pass
+            answer["options"]=plan.deeper[:3]
+            answer["line"]=f"I couldn’t verify {item.measure or item.restatement}. A reliable answer needs {result['need']['summary']}."
+        return answer
+
+    def resolve(question,item,result,plan):
         route = result["route"]
-        if item.depth == "analysis" and route == "catalogue":
+        if not plan and item.depth == "analysis" and route == "catalogue":
             pick = result["catalogue"]
             return {"status": "analysis", "next": {"kind": "catalogue", "entry_id": pick["entry_id"],
                                                    "params": pick["params"], "numeric": pick["measure_column"],
                                                    "why": pick["why"]}}
-        if item.depth == "analysis" and route == "web":
+        if not plan and item.depth == "analysis" and route == "web":
             best = result["web"]["candidates"][0]
             return {"status": "analysis", "next": {"kind": "web", "preview_id": best["preview_id"],
                                                    "title": best["title"], "url": best["url"]}}
@@ -361,6 +430,8 @@ def register(app, *, store, discovery, parse):
                 fact, offers, src = None, None, None
                 notes.append(f"Tried {pick['name']} first; it returned nothing usable ({exc})")
             if fact:
+                if plan and pick.get("covers")=="partly":
+                    fact["line"]="Closest available measure — "+fact["line"]
                 if fact.get("scope"):
                     notes.append(fact["scope"])
                 table = pd.DataFrame(fact["rows"]).head(5).astype(object)
@@ -370,7 +441,7 @@ def register(app, *, store, discovery, parse):
                                   "rows": table.where(table.notna(), None).values.tolist()},
                         "next": {"kind": "catalogue", "entry_id": pick["entry_id"], "params": pick["params"],
                                  "numeric": fact["column"], "why": pick["why"]}}
-            web = web_candidates(item, result["need"], discovery=discovery, http=app.state.http)
+            web = web_candidates(item, result["need"], discovery=research.Search(discovery,item) if plan else discovery, http=app.state.http)
             result = {**result, "web": web}
         web = result.get("web") or {}
         candidates, documents = web.get("candidates", []), web.get("documents", [])
