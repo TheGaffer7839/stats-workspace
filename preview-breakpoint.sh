@@ -3,6 +3,10 @@
 # Never modifies the running production build, its database, or the tunnel.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+# A linked Git worktree can reuse a trusted local checkout's installed
+# dependencies and ignored environment files without copying credentials.
+DEPS_ROOT="$(cd "${BREAKPOINT_DEPENDENCY_ROOT:-$ROOT}" && pwd -P)"
+ENV_ROOT="$(cd "${BREAKPOINT_ENV_ROOT:-$DEPS_ROOT}" && pwd -P)"
 mode=production
 live=0
 monid_only=0
@@ -24,7 +28,7 @@ for port in 3100 8010; do
     echo "Port $port is occupied. Stop only the previous preview, then retry."; exit 1
   fi
 done
-[[ -x "$ROOT/backend/.venv/bin/python" && -x "$ROOT/frontend/node_modules/.bin/next" ]] || {
+[[ -x "$DEPS_ROOT/backend/.venv/bin/python" && -x "$DEPS_ROOT/frontend/node_modules/.bin/next" ]] || {
   echo "Install project dependencies first using start-breakpoint.sh."; exit 1
 }
 umask 077
@@ -46,9 +50,9 @@ echo "Previewing committed revision $tip in an isolated directory."
 git -C "$ROOT" archive HEAD | tar -x -C "$QA"
 # Clone on APFS if supported. Copy instead of symlinking to avoid Next/Turbopack
 # resolving node_modules outside the isolated project root.
-if ! cp -cR "$ROOT/frontend/node_modules" "$QA/frontend/node_modules" 2>/dev/null; then
+if ! cp -cR "$DEPS_ROOT/frontend/node_modules" "$QA/frontend/node_modules" 2>/dev/null; then
   rm -rf "$QA/frontend/node_modules"
-  cp -R "$ROOT/frontend/node_modules" "$QA/frontend/node_modules"
+  cp -R "$DEPS_ROOT/frontend/node_modules" "$QA/frontend/node_modules"
 fi
 export BREAKPOINT_PUBLIC_DEMO=1
 export BREAKPOINT_EVIDENCE_HOURLY=30
@@ -63,8 +67,8 @@ backend_args=(-m uvicorn api.main:app --host 127.0.0.1 --port 8010)
 frontend_env=()
 frontend_env_count=0
 if [[ "$live" -eq 1 ]]; then
-  [[ ! -f "$ROOT/backend/.env" ]] || backend_args+=(--env-file "$ROOT/backend/.env")
-  for file in "$ROOT/frontend/.env" "$ROOT/frontend/.env.local"; do
+  [[ ! -f "$ENV_ROOT/backend/.env" ]] || backend_args+=(--env-file "$ENV_ROOT/backend/.env")
+  for file in "$ENV_ROOT/frontend/.env" "$ENV_ROOT/frontend/.env.local"; do
     if [[ -f "$file" ]]; then
       frontend_env+=("--env-file=$file")
       frontend_env_count=$((frontend_env_count+1))
@@ -74,7 +78,7 @@ if [[ "$live" -eq 1 ]]; then
 elif [[ "$nebius" -eq 1 ]]; then
   # Read individual values without evaluating the .env as shell code.
   read_backend_env(){
-    "$ROOT/backend/.venv/bin/python" -c 'from dotenv import dotenv_values; import sys; sys.stdout.write(dotenv_values(sys.argv[1]).get(sys.argv[2]) or "")' "$ROOT/backend/.env" "$1"
+    "$DEPS_ROOT/backend/.venv/bin/python" -c 'from dotenv import dotenv_values; import sys; sys.stdout.write(dotenv_values(sys.argv[1]).get(sys.argv[2]) or "")' "$ENV_ROOT/backend/.env" "$1"
   }
   monid_key="$(read_backend_env MONID_API_KEY)"
   nebius_key="$(read_backend_env NEBIUS_API_KEY)"
@@ -94,7 +98,7 @@ elif [[ "$nebius" -eq 1 ]]; then
 elif [[ "$monid_only" -eq 1 ]]; then
   # Load just the Monid key, not the rest of the backend or frontend env.
   # Keep the value in a non-exported shell variable until the backend starts.
-  monid_key="$("$ROOT/backend/.venv/bin/python" -c 'from dotenv import dotenv_values; import sys; sys.stdout.write(dotenv_values(sys.argv[1]).get("MONID_API_KEY") or "")' "$ROOT/backend/.env")"
+  monid_key="$("$DEPS_ROOT/backend/.venv/bin/python" -c 'from dotenv import dotenv_values; import sys; sys.stdout.write(dotenv_values(sys.argv[1]).get("MONID_API_KEY") or "")' "$ENV_ROOT/backend/.env")"
   if [[ -z "$monid_key" ]]; then
     echo "Set MONID_API_KEY in backend/.env first."; exit 1
   fi
@@ -113,7 +117,7 @@ fi
     export LLM_BASE_URL="$nebius_base" LLM_API_KEY="$nebius_key" LLM_MODEL="$nebius_model"
     export LLM_DISABLE_THINKING=1
   fi
-  exec "$ROOT/backend/.venv/bin/python" "${backend_args[@]}"
+  exec "$DEPS_ROOT/backend/.venv/bin/python" "${backend_args[@]}"
 ) &
 api_pid=$!
 for ((n=0;n<90;n++)); do
