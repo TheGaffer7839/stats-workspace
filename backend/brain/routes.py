@@ -54,6 +54,7 @@ HINTS = TTL()  # question -> the measure and group columns the catalogue match c
 
 
 class Ask(Model):
+    answer_first: bool = True
     question: str = Field(min_length=3, max_length=400)
     previous: dict | None = None
     correction: str | None = Field(None, max_length=300)
