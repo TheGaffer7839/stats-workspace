@@ -6,6 +6,7 @@ import { ProgressLabel, SUMMARY_STAGES } from "@/components/system/ProgressLabel
 import type { IntegrityTestEntry, Result } from "@/types/result";
 import type { InterpretationState } from "@/types/plan";
 import { findStat, formatNum, formatP } from "@/lib/format";
+import { isSimulatedRun } from "@/lib/sim";
 import { CardShell } from "./CardShell";
 import { CompareGroups } from "./CompareGroups";
 import { NumberRoll } from "./NumberRoll";
@@ -32,9 +33,13 @@ export function InsightCard({
 }: InsightCardProps) {
   const [tab, setTab] = useState<InsightTab>("tldr");
 
+  const simulated = isSimulatedRun(result);
   const diffStat = findStat(result, "mean_difference");
   const diffVal = typeof diffStat?.value === "number" ? diffStat.value : null;
   const ci = diffStat?.ci;
+  const resamplingStats = result.stats.filter(
+    (s) => s.note === "bootstrap" || s.note === "permutation"
+  );
 
   const adjustedP =
     result.test?.p_adjusted ?? integrityEntry?.bh ?? null;
@@ -45,6 +50,7 @@ export function InsightCard({
       runId={result.id.slice(0, 8)}
       status={result.status}
       isMock={isMock}
+      simulated={simulated}
       index={index}
       headerRight={
         <div
@@ -84,13 +90,33 @@ export function InsightCard({
               <h1 className="text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-text-hi">
                 {result.question}
               </h1>
-              {!isMock && interpretation?.status !== "ready" && (
+              {!isMock && !simulated && interpretation?.status !== "ready" && (
                 <span className="inline-flex items-center gap-1 rounded border border-line bg-bg-2 px-2 py-0.5 font-mono text-[11px] text-text-mid">
                   <Clock className="h-3 w-3 text-accent" />
                   backend result
                 </span>
               )}
             </div>
+
+            {result.status === "blocked" && result.error && (
+              <div
+                data-testid="insight-blocked"
+                className="rounded-lg border border-fail/45 bg-fail/10 px-3 py-2 font-mono text-[12px] text-fail"
+              >
+                {result.error}
+              </div>
+            )}
+
+            {simulated && (
+              <p
+                className="font-mono text-[11px] text-run-a"
+                data-testid="insight-sim-note"
+              >
+                simulated run — deterministic in-browser computation (seeded
+                where resampling is used), labelled so it is never confused
+                with a backend result.
+              </p>
+            )}
 
             {isMock ? (
               <p className="text-[15px] leading-relaxed text-text-mid">
@@ -217,6 +243,26 @@ export function InsightCard({
               </div>
             </div>
           </div>
+
+          {resamplingStats.length > 0 && (
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              data-testid="resampling-chips"
+            >
+              {resamplingStats.map((s) => (
+                <span
+                  key={s.name}
+                  className="rounded border border-dashed border-unknown/55 bg-bg-2/50 px-1.5 py-0.5 font-mono text-[10px] text-unknown"
+                >
+                  {s.note} · {s.name}{" "}
+                  {typeof s.value === "number" ? s.value.toFixed(4) : s.value}
+                </span>
+              ))}
+              <span className="font-mono text-[10px] text-text-lo">
+                exploratory — not counted as a session test
+              </span>
+            </div>
+          )}
         </div>
       )}
 

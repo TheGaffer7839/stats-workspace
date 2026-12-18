@@ -2,8 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, GitCompare, Lock, RotateCw } from "lucide-react";
-import type { Param, Result, Scalar } from "@/types/result";
+import type {
+  Param,
+  Preprocessing,
+  PreprocessingStep,
+  PreprocessingSupport,
+  Result,
+  Scalar,
+} from "@/types/result";
+import type { MethodSpec, MethodParamSpec } from "@/types/plan";
 import { CardShell } from "./CardShell";
+import {
+  PreprocessingControls,
+} from "./PreprocessingControls";
+import { isSimulatedRun } from "@/lib/sim";
 
 interface ParamsPanelProps {
   result: Result;
@@ -17,8 +29,37 @@ interface ParamsPanelProps {
     value: Scalar,
     allDraft: Record<string, Scalar>
   ) => void;
-  onRerun: (changedParams: Record<string, Scalar>) => void;
+  onRerun: (
+    changedParams: Record<string, Scalar>,
+    preprocessing?: Preprocessing
+  ) => void;
   onPinCompare: () => void;
+  /** GET /methods entry for result.method — drives control ranges/choices. */
+  methodSpec?: MethodSpec | null;
+  preprocessing?: Preprocessing;
+  onPreprocessingChange?: (pp: Preprocessing) => void;
+  preprocessingSupport?: PreprocessingSupport | null;
+  preprocessingErrors?: Record<string, string>;
+  preprocessingSteps?: PreprocessingStep[] | null;
+  preprocessingStepsLive?: boolean;
+  datasetColumns?: string[] | null;
+  numericDatasetColumns?: string[] | null;
+}
+
+/** Merge the registry params schema over the run's own Param metadata. */
+function effectiveParam(
+  key: string,
+  param: Param,
+  spec?: MethodParamSpec
+): Param {
+  if (!spec) return param;
+  return {
+    ...param,
+    min: param.min ?? spec.min,
+    max: param.max ?? spec.max,
+    choices: param.choices ?? spec.choices,
+    step: param.step ?? spec.step,
+  };
 }
 
 export function ParamsPanel({
@@ -31,6 +72,15 @@ export function ParamsPanel({
   onParamChange,
   onRerun,
   onPinCompare,
+  methodSpec = null,
+  preprocessing,
+  onPreprocessingChange,
+  preprocessingSupport = null,
+  preprocessingErrors,
+  preprocessingSteps = null,
+  preprocessingStepsLive = false,
+  datasetColumns = null,
+  numericDatasetColumns = null,
 }: ParamsPanelProps) {
   const [draft, setDraft] = useState<Record<string, Scalar>>(() => {
     const init: Record<string, Scalar> = {};
@@ -41,6 +91,15 @@ export function ParamsPanel({
   });
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Latest values at debounce-fire time (state updates are async). Synced in
+  // an effect — refs must not be written during render.
+  const draftRef = useRef(draft);
+  const controlledRef = useRef(controlledValues);
+
+  useEffect(() => {
+    draftRef.current = draft;
+    controlledRef.current = controlledValues;
+  });
 
   useEffect(() => {
     return () => {
@@ -58,7 +117,7 @@ export function ParamsPanel({
   const scheduleRerun = (nextDraft: Record<string, Scalar>) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      onRerun(nextDraft);
+      onRerun(nextDraft, preprocessing);
     }, 250);
   };
 
@@ -73,6 +132,20 @@ export function ParamsPanel({
     } else {
       scheduleRerun(nextDraft);
     }
+  };
+
+  const handlePreprocessingChange = (pp: Preprocessing) => {
+    onPreprocessingChange?.(pp);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      const latest: Record<string, Scalar> = { ...draftRef.current };
+      if (controlledRef.current) {
+        for (const [k, v] of Object.entries(controlledRef.current)) {
+          if (v !== undefined) latest[k] = v;
+        }
+      }
+      onRerun(latest, pp);
+    }, 250);
   };
 
   const hasGroupSwap =
@@ -99,7 +172,8 @@ export function ParamsPanel({
 
   const groupLabels = (result.design.groups ?? []).map((g) => g.label);
 
-  const renderControl = (key: string, param: Param) => {
+  const renderControl = (key: string, rawParam: Param) => {
+    const param = effectiveParam(key, rawParam, methodSpec?.params_schema?.[key]);
     const currentValue = mergedDraft[key] ?? param.value;
 
     if (!param.editable) {
@@ -259,6 +333,7 @@ export function ParamsPanel({
       runId={result.id.slice(0, 8)}
       status={result.status}
       isMock={isMock}
+      simulated={isSimulatedRun(result)}
       index={index}
       className="flex w-full flex-col justify-between"
       headerRight={
@@ -308,6 +383,21 @@ export function ParamsPanel({
             Swap contrast ({String(mergedDraft.group_a)} ↔{" "}
             {String(mergedDraft.group_b)})
           </button>
+        )}
+
+        {preprocessing && onPreprocessingChange && preprocessingSupport && (
+          <PreprocessingControls
+            value={preprocessing}
+            onChange={handlePreprocessingChange}
+            support={preprocessingSupport}
+            columns={datasetColumns}
+            numericColumns={numericDatasetColumns}
+            errors={preprocessingErrors ?? {}}
+            steps={preprocessingSteps}
+            stepsLive={preprocessingStepsLive}
+            isRerunning={isRerunning}
+            simulated={isSimulatedRun(result)}
+          />
         )}
       </div>
 

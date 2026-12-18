@@ -5,6 +5,7 @@ import type { Data } from "plotly.js-dist-min";
 import type { Result } from "@/types/result";
 import { LAB_COLORS, createPlotlyLayout } from "@/lib/plotlyTheme";
 import { findStat, formatNum } from "@/lib/format";
+import { isSimulatedRun } from "@/lib/sim";
 import { CardShell } from "./CardShell";
 import { CIRuler } from "./CIRuler";
 import { NumberRoll } from "./NumberRoll";
@@ -416,6 +417,7 @@ export function CompareGroups({
       runId={result.id.slice(0, 8)}
       status={result.status}
       isMock={isMock}
+      simulated={isSimulatedRun(result)}
       index={index}
       headerRight={
         <span className="font-mono text-[11px] text-text-lo">

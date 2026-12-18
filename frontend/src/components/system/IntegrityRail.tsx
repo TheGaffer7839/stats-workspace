@@ -15,6 +15,7 @@ import type {
   Result,
 } from "@/types/result";
 import { formatP } from "@/lib/format";
+import { isExploratoryRun } from "@/lib/sim";
 
 interface IntegrityRailProps {
   result: Result | null;
@@ -97,6 +98,13 @@ export function IntegrityRail({
   const familyN = integrity.family_n;
   const revision = integrity.correction_revision;
 
+  // Exploratory runs (bootstrap/permutation, sweeps) are never counted as
+  // tests. The snapshot's exploratory_count is authoritative when present;
+  // fall back to scanning the session's runs.
+  const exploratoryRuns = runs.filter(isExploratoryRun);
+  const exploratoryCount =
+    integrity.exploratory_count ?? exploratoryRuns.length;
+
   const dataIssues = result?.data_issues;
   const missingEntries = dataIssues
     ? Object.entries(dataIssues.missing_by_column)
@@ -127,14 +135,62 @@ export function IntegrityRail({
           </div>
           <div
             key={testCount}
+            data-testid="session-test-count"
             className="animate-warn-flash flex items-center justify-center rounded-lg border border-line bg-bg-2 px-3 py-1.5 font-mono-num text-[24px] font-semibold leading-none text-text-hi"
           >
             {testCount}
           </div>
         </div>
         <p className="text-[11px] leading-snug text-text-lo">
-          Inferential tests counted across this session ({familyN} in family).
+          Confirmed inferential tests in this session ({familyN} in family).
+          Exploratory runs are listed below and never counted.
         </p>
+      </section>
+
+      {/* 1b. Exploratory — not counted */}
+      <section className="border-b border-line p-3.5 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[11px] uppercase tracking-wider text-text-mid">
+            Exploratory
+          </span>
+          <span
+            className="rounded border border-dashed border-unknown/55 bg-bg-2/50 px-1.5 py-0.5 font-mono-num text-[11px] text-unknown"
+            data-testid="exploratory-count"
+            title="Bootstrap/permutation runs and sweep points. Excluded from multiplicity correction."
+          >
+            {exploratoryCount} not counted
+          </span>
+        </div>
+        {exploratoryRuns.length === 0 ? (
+          <p className="text-[11px] leading-snug text-text-lo">
+            No exploratory runs yet. Bootstrap/permutation reruns and sweeps
+            land here instead of the multiplicity table.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {exploratoryRuns.map((run) => {
+                const note =
+                  run.stats.find(
+                    (s) => s.note === "bootstrap" || s.note === "permutation"
+                  )?.note ?? "exploratory";
+                return (
+                  <span
+                    key={run.id}
+                    className="rounded border border-dashed border-unknown/50 bg-bg-2/40 px-1.5 py-0.5 font-mono text-[10px] text-unknown"
+                    title={`${run.method} · ${run.id}`}
+                  >
+                    {run.method} · {run.id.slice(0, 8)} · {note}
+                  </span>
+                );
+              })}
+            </div>
+            <p className="text-[11px] leading-snug text-text-lo">
+              Adaptive exploration is exploratory — it does not enter the
+              family, and sweep points never create hypotheses.
+            </p>
+          </div>
+        )}
       </section>
 
       {/* 2. Family Table */}
@@ -306,6 +362,26 @@ export function IntegrityRail({
         {dataIssues ? (
           <>
             <div className="text-[11px] text-text-lo">{dataIssues.policy}</div>
+            {dataIssues.steps && dataIssues.steps.length > 0 && (
+              <div className="space-y-1 pt-1" data-testid="data-issue-steps">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-text-lo">
+                  Pipeline steps
+                </div>
+                {dataIssues.steps.map((s, i) => (
+                  <div
+                    key={`${s.step}-${i}`}
+                    className="flex items-center justify-between gap-2 font-mono text-[11px]"
+                  >
+                    <span className="truncate text-text-mid" title={s.step}>
+                      {s.step}
+                    </span>
+                    <span className="shrink-0 font-mono-num text-text-lo">
+                      {s.n_before} → {s.n_after}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="space-y-1.5 pt-0.5">
               {missingEntries.map(([col, missing]) => {
                 const ratio =

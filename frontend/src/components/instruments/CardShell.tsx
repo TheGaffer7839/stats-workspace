@@ -9,6 +9,8 @@ interface CardShellProps {
   runId: string;
   status?: ResultStatus;
   isMock?: boolean;
+  /** Result was produced by the frontend simulator (backend contract absent). */
+  simulated?: boolean;
   index?: number;
   headerRight?: React.ReactNode;
   children: React.ReactNode;
@@ -20,6 +22,7 @@ export function CardShell({
   runId,
   status = "success",
   isMock = false,
+  simulated = false,
   index = 0,
   headerRight,
   children,
@@ -57,6 +60,14 @@ export function CardShell({
           {isMock && (
             <span className="rounded border border-warn/35 bg-warn/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-warn">
               mock
+            </span>
+          )}
+          {simulated && (
+            <span
+              className="rounded border border-run-a/40 bg-run-a/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-run-a"
+              title="Computed by the deterministic frontend simulator — the backend preprocessing contract is not live yet."
+            >
+              sim
             </span>
           )}
         </div>
