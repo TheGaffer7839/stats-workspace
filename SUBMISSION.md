@@ -8,6 +8,21 @@ Breakpoint is an adversarial statistical workbench. Ask a comparison question; i
 
 ---
 
+## 0. Submission state (2026-12-18 — ready)
+
+| Item | State |
+| --- | --- |
+| **Repository** | `https://github.com/TheGaffer7839/stats-workspace` — final build on branch `breakpoint/claim-investigation` (3 commits ahead of pre-session state; push is a one-line command for the repo owner). |
+| **Live demo** | <https://chapter-strategic-homeless-euro.trycloudflare.com> — production build, single Mac, cloudflared quick tunnel. No uptime guarantee; the Mac stays awake until voting closes (Dec 21, 11:59 PM PT). |
+| **Demo video** | 64 seconds, committed at `docs/demo.mp4` (2.4 MB). Sites shown, in order: Start → football flip (weight sweep → “Lower pass share leads”, cutoff 60 → −1.2 pp raw / −6.2 pp adjusted) → **live Monid** Nintendo subscription search → $15.98 · 2×quarterly verdict → baseball flip (8.78%, “David Justice leads”) → buy-vs-pay-per-use crossover sweep → airline verdict (flip at 26.55%). YouTube/Loom link: ⟨paste after upload⟩. |
+| **Monid budget** | Free endpoints only (`/free/search`, `/free/fetch`). ~3 live searches consumed in development (all receipts reported USD 0.00, well under the $1.00 budget). Public demo enforces 80 evidence POSTs/hour, 16 KB bodies, no paid fallback. |
+| **Tracks** | Application (flagship) + **Best Use of Monid** checkbox ($1,500). |
+| **Social** | X/LinkedIn post tagging `@openuidev` with the build link: ⟨post text in handoff⟩. |
+
+**Three products, one principle.** The same architecture composes three different workspaces from three different questions: a football threshold workbench (curated, pinned StatsBomb 2015/16 — provenance, definitions and limits in the UI), a subscription plan optimizer (live Monid discovery → human review → integer-cent DP over terms), and a buy-vs-pay-per-use decision map (`/decision`, live price discovery with labelled assumptions). In each, the LLM only picks the layout; every number is counted, looked up or blended in tested code, and every slider recomputes in-browser with zero network calls.
+
+---
+
 ## 1. The 30-second pitch
 
 Most analytics chat ends with one confident sentence and a number nobody can inspect. Breakpoint does the opposite: it shows the number, then lets you move the conditions underneath it until the conclusion weakens, disappears or reverses.
@@ -99,7 +114,7 @@ Secrets stay server-side (`THESYS_API_KEY` is only read in the Next.js route han
 | ESLint (touched files) | `npx eslint src/app/Investigation.tsx …` (see README) | clean |
 | Node test suites | `node scripts/test-football-math.mjs`, `test-investigation.mjs`, `test-source-discovery.mjs`, `test-plan-math.mjs`, `test-compose.mjs`, `test-sim.mjs` | all passed |
 | Browser, football | Playwright: boot report, T40/42.5/50/55/60/64, adjustment as played/tie/equal, presets, zero network calls on slide, desktop + 390 px mobile, no console errors | passed |
-| Production build | `next build` in a clean copy without env files; `next start` on an alternate port | compiled and typechecked; `/` and proxied `/api/backend/evidence/football` return 200; with no gateway key the app shows **Default OpenUI layout · Gateway unavailable** and all five instruments remain interactive with zero API calls; no key names or values in `.next/static` |
+| Production build | `next build` without env files; `next start` with `BREAKPOINT_PUBLIC_DEMO=1` behind a cloudflared quick tunnel (2026-12-18) | compiled and typechecked and now **running publicly**: `/`, `/investigate`, `/decision` and proxied `/api/backend/evidence/football` all return 200 through the tunnel. Production-mode Chromium smoke: 16 checks on the production binary — football boot/verdict/38.7% tie chip/weight-flip/no-tie-42.5/T=60 banner, Start hero+cards, ownership redirect, scope guard (no search call), saved baseball 8.78% flip, mobile: all pass; with the Monid key momentarily absent the app renders the explicit state “Set MONID_API_KEY on the backend. Previous report retained.” and no uncaught errors; no key names or values in `.next/static` |
 | Browser, live flows | Playwright: subscription preset (6 mo → $15.98, switch at 8 mo), airline preset (flip at 26.55%), saved baseball reset (8.78%), Monid Nintendo query deduped to 1 candidate → plan report, generic HTML-table URL → no compatible data with first rows preview and previous report retained | passed |
 
 The football pack rebuild is reproducible via `backend/scripts/build_football_data.py` (about 1.1 GB of raw JSON downloaded to a cache directory outside the pack; not committed).
@@ -126,11 +141,13 @@ The football pack rebuild is reproducible via `backend/scripts/build_football_da
 - [x] Slider interactions perform zero network calls (verified in Chromium).
 - [x] Evidence attribution, pinned commit, definitions and limits visible in the UI.
 - [x] Backend tests, frontend tests, typecheck, lint and Playwright flows pass on the final working tree.
-- [ ] Stage and commit the working tree on the submission branch; push to the public repository.
-- [ ] Add the repository/demo link and team details in the hackathon submission form.
-- [ ] If deploying: set `THESYS_API_KEY`, `MONID_API_KEY` and `BACKEND_URL` in the hosting environment, add auth/rate limits to the evidence routes, and smoke-test live flows from the deployed URL.
-- [ ] Record the short demo video (use §3 as the shot list; under 3 minutes).
-- [ ] Decide whether the pre-existing uncommitted deliverables (`/lab` updates, `demo/`, `public/breakpoint.html`, `public/preview.html`) are included in the submission snapshot or kept as-is.
+- [x] Working tree staged and committed on `breakpoint/claim-investigation` (3 commits: scenario map, auto-detect routing + multi-market plans + scope guard, 64 s demo video). Push to the public repository is a one-line command for the repo owner — run it from the handoff note.
+- [x] Deployed for judging: production build behind a cloudflared quick tunnel with `BREAKPOINT_PUBLIC_DEMO=1`, in-memory quotas, 16 KB body cap, free Monid endpoints only, paid shopping disarmed; live URL smoke-tested (all pages 200, production Chromium smoke passing). Add auth/CDN-level rate limits before any deployment beyond this single-instance demo.
+- [x] 64-second demo video recorded from the final build and committed at `docs/demo.mp4`; re-upload it to YouTube (unlisted) or Loom and paste the link into the form. Shot list in §3.
+- [ ] Add the repository link, live demo URL, video link and team details in the hackathon entry; tick **Best Use of Monid**.
+- [ ] Post on X or LinkedIn tagging `@openuidev`/OpenUI with the build link (draft in handoff).
+- [ ] Keep the Mac awake and the tunnel process alive until voting closes (Dec 21, 11:59 PM PT).
+- [x] Pre-existing deliverables decided: `/lab` remains published as a separate link; `public/preview.html`/`public/breakpoint.html` are untracked scratch and are **not** part of the submission snapshot.
 
 ---
 

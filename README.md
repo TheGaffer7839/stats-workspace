@@ -4,6 +4,13 @@
 
 Breakpoint is an adversarial statistical workbench built for the OpenUI **Burn the Chat** hackathon (Application track). Ask a comparison question. Breakpoint retrieves real evidence, calculates every number deterministically, and uses OpenUI to compose an interactive workspace where the assumptions are sliders. Move a cutoff or a weighting and the answer updates in the browser — no chat, no LLM call, no model-written numbers.
 
+## Public demo
+
+- **Live:** <https://chapter-strategic-homeless-euro.trycloudflare.com> — production build served from a single Mac through a cloudflared quick tunnel (no uptime guarantee; the Mac must stay awake and connected).
+- **Walkthrough video:** 64 seconds, committed at [`docs/demo.mp4`](docs/demo.mp4) (2.4 MB). The submitted video is published on YouTube/Loom.
+- **Live search** needs `MONID_API_KEY` on the backend. Without it, the app states “Set MONID_API_KEY on the backend. Previous report retained.” and every non-live vertical (football, saved baseball, buy-vs-pay-per-use) remains fully interactive.
+- **Limits while public:** `BREAKPOINT_PUBLIC_DEMO=1` — the backend only serves `GET /healthz`, `GET /evidence/football` and the search/fetch/prices POSTs (≤16 KB bodies, 80/hour in-memory quota); OpenUI composition is capped at 60/hour. Paid shopping stays disarmed.
+
 ## What is in the product
 
 ### 1. Football possession — flagship investigation
@@ -189,7 +196,7 @@ Stop the development launcher before running:
 ./start-breakpoint.sh --production
 ```
 
-This builds the Next.js frontend, starts FastAPI without reload, and runs the production frontend bound to localhost. Keep the same server-only environment files. The latest production build has not been verified in the restricted execution environment; run this locally before recording or shipping. Do not expose the unrestricted backend rewrite publicly without authentication, request limits, and a Monid workspace budget. Paid shopping must remain disarmed. Deploying and submitting are separate steps.
+This builds the Next.js frontend, starts FastAPI without reload, and runs the production frontend bound to localhost. Keep the same server-only environment files. On 2026-12-18 the production build was verified end to end: served with `BREAKPOINT_PUBLIC_DEMO=1` behind a cloudflared quick tunnel, with `/`, `/investigate`, `/decision` and proxied `/api/backend/evidence/football` all returning 200 and the production-mode Chromium smoke passing (see `SUBMISSION.md` §6). Do not expose the unrestricted backend rewrite publicly without authentication and a budgeted Monid workspace. Paid shopping must remain disarmed.
 
 Additional check: `cd frontend && node scripts/test-decision.mjs` (4,356 ownership scenarios plus OpenUI validation checks).
 
@@ -204,6 +211,6 @@ To rehearse deployment without exposing the advanced lab:
 BREAKPOINT_PUBLIC_DEMO=1 ./start-breakpoint.sh --production
 ```
 
-Set the flag in **both** backend and frontend environments at build and run time. Public demo mode permits only `GET /healthz`, `GET /evidence/football` and POST search/fetch/prices on the backend; all other backend routes (including data uploads, private lab data and paid shopping) are denied. The Next gateway blocks the lab composition endpoint. The evidence API is capped globally at 80 requests/hour and the investigation OpenUI endpoint at 60/hour; override using `BREAKPOINT_EVIDENCE_HOURLY` and `BREAKPOINT_COMPOSE_HOURLY` respectively. These are in-memory, process-local quotas, not distributed protection: use a single instance and a reverse proxy with HTTPS, request size/IP rate limits, and configure provider workspace-level budgets before public deployment. Limits reset when the process restarts. The server remains bound to loopback and is not publicly deployed.
+Set the flag in **both** backend and frontend environments at build and run time. Public demo mode permits only `GET /healthz`, `GET /evidence/football` and POST search/fetch/prices on the backend; all other backend routes (including data uploads, private lab data and paid shopping) are denied. The Next gateway blocks the lab composition endpoint. The evidence API is capped globally at 80 requests/hour and the investigation OpenUI endpoint at 60/hour; override using `BREAKPOINT_EVIDENCE_HOURLY` and `BREAKPOINT_COMPOSE_HOURLY` respectively. These are in-memory, process-local quotas, not distributed protection: use a single instance and a reverse proxy with HTTPS, request size/IP rate limits, and configure provider workspace-level budgets before public deployment. Limits reset when the process restarts. The server stays bound to loopback; the only public surface is the cloudflared quick tunnel to the frontend (see **Public demo** above), and the backend still needs authentication before any broader exposure.
 
 `node frontend/scripts/test-entry.mjs` tests question routing and quota behaviour. Backend tests cover the public-mode route allowlist and exhausted quota. Paid shopping is explicitly unavailable in this mode.
