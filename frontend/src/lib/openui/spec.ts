@@ -6,6 +6,7 @@ import {
   CompareGroupsSchema,
   DataPreviewCardSchema,
   DesignConfirmCardSchema,
+  FunctionExplorerSchema,
   InsightCardSchema,
   ParamsPanelSchema,
   RunCompareCardSchema,
@@ -62,6 +63,13 @@ const DesignConfirmCardSpec = defineComponent({
   component: noop,
 });
 
+const FunctionExplorerSpec = defineComponent({
+  name: "FunctionExplorer",
+  description: COMPONENT_DESCRIPTIONS.FunctionExplorer,
+  props: FunctionExplorerSchema,
+  component: noop,
+});
+
 const LeafUnion = z.union([
   InsightCardSpec.ref,
   CompareGroupsSpec.ref,
@@ -70,6 +78,7 @@ const LeafUnion = z.union([
   RunCompareCardSpec.ref,
   DataPreviewCardSpec.ref,
   DesignConfirmCardSpec.ref,
+  FunctionExplorerSpec.ref,
 ]);
 
 const GridSpec = defineComponent({
@@ -97,6 +106,7 @@ const StackSpec = defineComponent({
           RunCompareCardSpec.ref,
           DataPreviewCardSpec.ref,
           DesignConfirmCardSpec.ref,
+          FunctionExplorerSpec.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -117,6 +127,7 @@ const serverSpecLibrary = createLibrary({
     RunCompareCardSpec,
     DataPreviewCardSpec,
     DesignConfirmCardSpec,
+    FunctionExplorerSpec,
   ],
 });
 

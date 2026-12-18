@@ -95,6 +95,17 @@ export const DesignConfirmCardSchema = z.object({
   span: z.number().optional().describe("12-column grid span (default 12)."),
 });
 
+export const FunctionExplorerSchema = z.object({
+  family: z
+    .enum(["sigmoid", "exponential", "logarithmic", "polynomial"])
+    .describe("Whitelisted function family. Curve values are computed in the browser."),
+  degree: z
+    .number()
+    .optional()
+    .describe("Polynomial degree 1 to 3 (ignored for other families)."),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
 export const COMPONENT_DESCRIPTIONS = {
   InsightCard:
     "Three-level summary card (TL;DR / Visual / Technical) displaying headline, question, hero stats, and test assumptions directly from a Result Query.",
@@ -110,6 +121,8 @@ export const COMPONENT_DESCRIPTIONS = {
     "Displays uploaded dataset column profile (columns, dtypes, missingness, n).",
   DesignConfirmCard:
     "Pre-inference design gate showing method, column roles, and sampling confirmation.",
+  FunctionExplorer:
+    "Interactive math function explorer (sigmoid, exponential, logarithmic, polynomial) with coefficient sliders, live curve, formula and ghosted previous curve. Needs no dataset or Query.",
   Grid: "12-column responsive CSS grid layout container. Children with span 8 and span 4 sit side-by-side on desktop.",
   Stack: "Vertical stack layout root organizing cards cleanly with Instrument Lab spacing.",
 } as const;
