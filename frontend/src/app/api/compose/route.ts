@@ -123,11 +123,9 @@ export async function POST(req: Request) {
     body: JSON.stringify({
       model,
       stream: true,
-      // Opt-in: Qwen-style models skip hidden thinking. Thinking tokens count
-      // against max_tokens, so the cap only applies when thinking is off.
-      ...(noThinking
-        ? { chat_template_kwargs: { enable_thinking: false }, max_tokens: 1500 }
-        : {}),
+      // Opt-in: reasoning models skip hidden reasoning. Reasoning tokens count
+      // against max_tokens, so the cap only applies when reasoning is off.
+      ...(noThinking ? { reasoning_effort: "none", max_tokens: 800 } : {}),
       messages: [
         { role: "system", content: systemPrompt },
         {
