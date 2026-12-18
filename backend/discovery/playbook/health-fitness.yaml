@@ -1,0 +1,120 @@
+# Health & fitness: activity, sleep, nutrition per portion,
+# disease and fitness statistics across populations.
+area: health-fitness
+label: Health & Fitness
+primary_entity: activity
+keywords:
+  - calories
+  - steps
+  - sleep
+  - workout
+  - workouts
+  - exercise
+  - fitness
+  - heart rate
+  - bmi
+  - protein
+typical_questions:
+  - How many steps per day are healthy for older adults?
+  - What is the average sleep duration in Ireland compared with the US?
+  - How many calories are in a big mac versus a whopper?
+  - What is the resting heart rate of trained runners compared with non-runners?
+  - Which exercise burns the most calories per hour?
+entities:
+  - name: activity
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: food or drink
+    shapes:
+      - entities with attributes
+  - name: population group
+    shapes:
+      - over time
+      - rankings
+measures:
+  - name: calories
+    unit: kcal
+    shapes:
+      - entities with attributes
+      - rankings
+  - name: steps per day
+    unit: steps
+    shapes:
+      - rankings
+      - over time
+  - name: sleep duration
+    unit: hours
+    shapes:
+      - rankings
+      - over time
+  - name: calories burned per hour
+    unit: kcal per hour
+    shapes:
+      - rankings
+data_need:
+  shape: entities with attributes
+  columns:
+    - activity or food
+    - measure
+    - value
+    - unit
+    - population or portion
+source_types:
+  - rank: 1
+    type: Nutrition and health reference databases
+    examples:
+      - USDA FoodData Central per-food tables
+      - national health survey tables (Eurostat health, NHANES)
+    finds: Nutrition-per-portion and population-health tables with units
+  - rank: 2
+    type: Sports and exercise science tables
+    examples:
+      - Compendium of Physical Activities MET tables
+      - university and journal meta-analysis summary tables
+    finds: Calories-burned and intensity tables per activity
+  - rank: 3
+    type: Wikipedia health statistics pages
+    examples:
+      - List of countries by life expectancy
+      - sleep and nutrition article data sections
+    finds: Cross-country health indicator tables
+  - rank: 4
+    type: Open data portals
+    examples:
+      - WHO Global Health Observatory data portal
+      - Our World in Data health pages
+    finds: Machine-readable health series by country and year
+query_patterns:
+  - pattern: "{entity} calories per 100 g table"
+    note: Nutrition databases give exact per-weight and per-portion values.
+  - pattern: "{entity} MET calories burned table"
+    note: Exercise-intensity tables answer burn-per-hour questions.
+  - pattern: "{measure} by country comparison table"
+    note: When the question names a measure, hunt the measure across countries first.
+  - pattern: "{entity} by country statistics table"
+    note: Population-health questions need cross-country tables.
+  - pattern: "{entity} average by age group table"
+    note: Age-group questions need breakdown tables, not one average.
+good_table:
+  expected_columns:
+    - food or activity
+    - measure
+    - value
+    - unit
+  signals:
+    - One row per food, activity or country with numeric values and units
+    - Portion or body-weight basis stated (per 100 g, per 70 kg adult)
+    - Survey year noted for population statistics
+red_flags:
+  - Diet-advice articles with no numbers or source
+  - Supplement marketing pages citing out-of-context studies
+  - Forum anecdotes presented as typical values
+  - Health statistics without a survey year or country scope
+fallbacks:
+  - when: No table exists for the exact food comparison
+    try: Look each food up in a nutrition database (USDA, national tables) and compare like-for-like portions.
+  - when: Study results conflict
+    try: Prefer meta-analyses and survey tables over single-study press releases.
+  - when: The question implies a population average
+    try: Search the national health survey or WHO table for that indicator and year.

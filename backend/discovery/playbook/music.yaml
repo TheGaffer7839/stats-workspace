@@ -1,0 +1,122 @@
+# Music: charts, streams, sales, song facts, concert tickets, who is
+# listening to what and how much.
+area: music
+label: Music
+primary_entity: song
+keywords:
+  - song
+  - songs
+  - album
+  - albums
+  - billboard
+  - playlist
+  - charts
+  - spotify
+  - grammy
+  - music video
+typical_questions:
+  - Which song has spent the most weeks at number one on the Billboard Hot 100?
+  - How many streams does the most-played Spotify playlist have?
+  - Which album sold the most copies in 2024?
+  - What is the average length of a hit song today compared to 50 years ago?
+  - Which artist has won the most Grammy awards?
+entities:
+  - name: song
+    shapes:
+      - rankings
+      - entities with attributes
+      - over time
+  - name: album
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: artist
+    shapes:
+      - rankings
+      - entities with attributes
+measures:
+  - name: streams
+    unit: plays
+    shapes:
+      - rankings
+      - over time
+  - name: chart position
+    unit: rank
+    shapes:
+      - over time
+      - rankings
+  - name: sales
+    unit: copies
+    shapes:
+      - rankings
+  - name: track length
+    unit: minutes
+    shapes:
+      - rankings
+      - entities with attributes
+data_need:
+  shape: rankings
+  columns:
+    - song or album
+    - artist
+    - release date
+    - chart peak or streams
+    - weeks on chart
+source_types:
+  - rank: 1
+    type: Chart and music-data reference sites
+    examples:
+      - Billboard chart history pages
+      - Kworb, Songstats and official chart federation archives
+    finds: Per-song chart tables with peaks, weeks and weekly positions
+  - rank: 2
+    type: Wikipedia music tables and list pages
+    examples:
+      - List of best-selling singles by year and overall
+      - List of Spotify most-streamed songs pages
+      - Album article chart tables
+    finds: Ranked sales and streaming tables with citations
+  - rank: 3
+    type: Platform charts and API-backed pages
+    examples:
+      - Spotify Charts editorial playlists and charts
+      - Apple Music and YouTube Music chart pages
+    finds: Current and weekly platform-specific rankings
+  - rank: 4
+    type: Open data and GitHub datasets
+    examples:
+      - GitHub Spotify charts CSV dumps
+      - Kaggle music streaming datasets
+    finds: Machine-readable stream and sales panels for computation
+query_patterns:
+  - pattern: "{entity} chart history weekly positions table"
+    note: Chart-history tables show peaks and longevity, not just current rank.
+  - pattern: "list of best-selling {entity} table"
+    note: Sales rankings live on Wikipedia list pages.
+  - pattern: "{entity} streams by year table"
+    note: Over-time streaming questions need per-year rows.
+  - pattern: "{entity} track length and tempo table"
+    note: Audio-feature questions need feature tables, not reviews.
+good_table:
+  expected_columns:
+    - rank
+    - title
+    - artist
+    - streams or sales
+    - date or week
+  signals:
+    - One row per song, album or week with numeric counts and a date
+    - Chart name and country stated (Billboard Hot 100, Official Charts UK)
+    - Sales units explicit (copies, equivalent album units)
+red_flags:
+  - Listicles claiming a favourite without chart data
+  - Blog opinion on who would win a music award
+  - Fan-vote pages presented as official rankings
+  - Stream counts without a date (they move daily)
+fallbacks:
+  - when: Chart sites block the history table
+    try: Search Wikipedia for the list-of page covering the same chart and year.
+  - when: Only current charts come back for a historical question
+    try: Add the year and the words chart history or archives to the query.
+  - when: Streams and sales are mixed in one ranking
+    try: Prefer a source that states equivalent units, or query both measures separately.

@@ -1,0 +1,120 @@
+# Money & currencies: exchange rates, which currency is strong or weak,
+# cash vs card, notes and coins, everyday conversions.
+area: money-currencies
+label: Money & Currencies
+primary_entity: currency
+keywords:
+  - currency
+  - currencies
+  - exchange rate
+  - forex
+  - euro
+  - dollar
+  - pound
+  - yen
+  - franc
+  - sterling
+  - currency conversion
+typical_questions:
+  - Which currency is doing well right now?
+  - Should I bring euros or dollars to my trip?
+  - Which is better between the Chinese euro and American dollar right now to buy?
+  - How much is 500 dollars in euros today?
+  - Which currency has gained the most value against the dollar this year?
+entities:
+  - name: currency
+    shapes:
+      - rankings
+      - entities with attributes
+      - over time
+  - name: country
+    shapes:
+      - entities with attributes
+measures:
+  - name: exchange rate
+    unit: rate per unit
+    shapes:
+      - over time
+      - rankings
+  - name: currency strength
+    unit: index
+    shapes:
+      - rankings
+  - name: inflation rate
+    unit: percent per year
+    shapes:
+      - over time
+data_need:
+  shape: rankings
+  columns:
+    - currency
+    - country or region
+    - exchange rate
+    - change over window
+    - date
+source_types:
+  - rank: 1
+    type: Central bank and official rate feeds
+    examples:
+      - ECB euro reference rates
+      - Federal Reserve H.10 foreign exchange release
+      - Bank of England, national central bank daily rates
+    finds: Official daily exchange-rate tables with explicit rates and dates
+  - rank: 2
+    type: Statistics and market data reference sites
+    examples:
+      - Wise, XE, OANDA rate pages and historical tables
+      - cv.cm currency strength rankings
+      - x-rates.com and exchangerates.org.uk rate tables
+      - IMF and OECD exchange-rate statistics
+    finds: Current rates plus historical rate tables per currency pair
+  - rank: 3
+    type: Wikipedia currency tables
+    examples:
+      - Euro, United States dollar, Pound sterling articles
+      - List of currencies by exchange rate pages
+    finds: Currency facts, denominations and cross-rate context tables
+  - rank: 4
+    type: Open data portals
+    examples:
+      - World Bank and IMF data portals
+      - Bank for International Settlements statistics
+    finds: Machine-readable monthly and annual rate series
+query_patterns:
+  - pattern: "{entity} exchange rate table"
+    note: Official rate pages publish clean daily tables.
+  - pattern: "currency strength ranking table"
+    note: Rankings of currency performance answer which-is-doing-well questions.
+  - pattern: "strongest currencies ranking table"
+    note: Alternative wording for the same ranking tables.
+  - pattern: "{entities} exchange rate history table"
+    note: Pair questions need one dated table containing both currencies.
+  - pattern: "currency performance against the dollar {window} table"
+    note: Strong-vs-weak questions are usually framed against the dollar.
+  - pattern: "{entity} {measure} history {window} table"
+    note: Historical rate tables need an explicit window in the query.
+  - pattern: "list of currencies by exchange rate table"
+    note: Wikipedia list pages rank currencies without a live feed.
+good_table:
+  expected_columns:
+    - currency
+    - rate
+    - date
+  signals:
+    - One row per currency or per date with an explicit numeric rate
+    - A date column matching the window (today, this year, past N years)
+    - Base and quote currency stated (per USD, per EUR)
+red_flags:
+  - Blog opinion pieces about which currency will rise next
+  - Calculators that show one conversion with no source or date
+  - Forum threads asking for travel money advice instead of rate tables
+  - Pages quoting a rate with no date (stale rates mislead comparisons)
+fallbacks:
+  - when: No live rate table is found for the currencies asked about
+    try: Search the official central bank rate page for each currency separately and compare by date.
+  - when: The question names a currency that does not exist
+    try: Flag it (see planner sanity flags); search the country's real currency instead of guessing.
+  - when: Rate tables only cover exotic codes (XDR, TRL) or one single pair
+    try: Prefer pages that rank the major currencies, or the ECB and IMF representative-rate tables.
+  - when: Only calculators come back, no tables
+    try: Add the words historical table or daily rates, and prefer central bank or IMF sources.

@@ -1,0 +1,101 @@
+# Generic: questions that fit no specific area. Hunt by the question's own
+# content words; prefer open data, statistics offices and list pages.
+area: _generic
+label: Generic
+primary_entity: ""
+keywords:
+  - data
+  - statistics
+  - dataset
+  - numbers
+typical_questions:
+  - Is there data on how many bridge tolls there are in Scotland?
+  - What do the numbers say about app usage across age groups?
+  - How many hours does the average person spend queued for things?
+  - Compare the two most common payment methods by usage share.
+entities:
+  - name: subject
+    shapes:
+      - rankings
+      - over time
+      - counts by category
+  - name: measurement
+    shapes:
+      - entities with attributes
+measures:
+  - name: count
+    unit: units
+    shapes:
+      - counts by category
+      - rankings
+  - name: share
+    unit: percent
+    shapes:
+      - counts by category
+  - name: average
+    unit: varies
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - subject
+    - measure
+    - period
+    - value
+    - unit
+source_types:
+  - rank: 1
+    type: Open data portals
+    examples:
+      - data.gov, data.europa.eu, data.worldbank.org
+      - national statistics offices' open-data sections
+    finds: Official machine-readable datasets on almost any public subject
+  - rank: 2
+    type: Statistics reference sites
+    examples:
+      - Our World in Data
+      - Macrotrends and national statistical yearbooks
+    finds: Clean tables with units, years and sources
+  - rank: 3
+    type: Wikipedia list pages and data sections
+    examples:
+      - List of ... pages
+      - article statistics sections with tables
+    finds: Compiled tables with citations when no portal covers the topic
+  - rank: 4
+    type: GitHub CSV datasets
+    examples:
+      - GitHub and Kaggle datasets matching the subject words
+    finds: Community-maintained tables for niche or technical subjects
+query_patterns:
+  - pattern: "{entity} statistics table"
+    note: The plain statistics-table query is the best generic first shot.
+  - pattern: "open data {entity} dataset"
+    note: Portals index datasets by subject words.
+  - pattern: "list of {entity} table"
+    note: Wikipedia list pages cover most enumerable subjects.
+  - pattern: "{entity} survey results table"
+    note: Survey questions need the published results table.
+good_table:
+  expected_columns:
+    - subject
+    - measure
+    - value
+    - unit
+  signals:
+    - One row per subject, period or category with numeric values
+    - Units and collection method stated
+    - A source and date behind every figure
+red_flags:
+  - Opinion articles with numbers quoted in prose only
+  - Calculators and widgets with no underlying data
+  - Forum anecdotes presented as typical values
+  - Figures with no source, unit or date
+fallbacks:
+  - when: No portal covers the subject
+    try: Search Wikipedia list pages and the subject's industry association for published tables.
+  - when: Only prose articles come back
+    try: Add the words table, dataset or statistics and retry with the subject's synonyms.
+  - when: Data exists but is paywalled
+    try: Look for the same series on an open portal, in a GitHub mirror, or in an academic appendix.

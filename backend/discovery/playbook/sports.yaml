@@ -1,0 +1,144 @@
+# Sports: any sport, any league. Player-vs-player comparisons, season stats,
+# records, standings, match results.
+area: sports
+label: Sports
+primary_entity: player
+keywords:
+  - nba
+  - nfl
+  - nhl
+  - mlb
+  - basketball
+  - football
+  - soccer
+  - tennis
+  - baseball
+  - hockey
+  - premier league
+  - champions league
+  - world cup
+  - grand prix
+  - formula 1
+  - home run
+  - super bowl
+  - goals
+  - grand slam
+typical_questions:
+  - Over the past 3 seasons, has LeBron James been worse than Victor Wembanyama?
+  - Who scored the most points in the NBA last season?
+  - Which Premier League team has the best goal difference this season?
+  - How many home runs did Aaron Judge hit in 2024?
+  - Who won the 2025 Super Bowl and what was the final score?
+entities:
+  - name: player
+    shapes:
+      - rankings
+      - over time
+      - entities with attributes
+  - name: team
+    shapes:
+      - rankings
+      - events
+  - name: league
+    shapes:
+      - entities with attributes
+  - name: match
+    shapes:
+      - events
+measures:
+  - name: points per game
+    unit: points
+    shapes:
+      - rankings
+      - over time
+  - name: rebounds per game
+    unit: rebounds
+    shapes:
+      - rankings
+  - name: assists per game
+    unit: assists
+    shapes:
+      - rankings
+  - name: goals
+    unit: goals
+    shapes:
+      - rankings
+      - over time
+  - name: winning percentage
+    unit: percent
+    shapes:
+      - rankings
+  - name: batting average
+    unit: average
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - player
+    - team
+    - season
+    - games played
+    - points per game
+    - rebounds per game
+    - assists per game
+source_types:
+  - rank: 1
+    type: Stats reference sites
+    examples:
+      - Basketball-Reference player and team season tables
+      - Baseball-Reference, Pro-Football-Reference, Hockey-Reference
+      - FBref for football leagues
+    finds: Per-season player and team stat tables with every standard measure
+  - rank: 2
+    type: Wikipedia tables and List of pages
+    examples:
+      - List of NBA career leaders
+      - Career statistics sections of player articles
+      - List of Premier League champions
+    finds: Curated record tables and season-by-season tables for famous subjects
+  - rank: 3
+    type: Official league and federation sites
+    examples:
+      - NBA.com stats and standings
+      - NFL.com, Olympics.com, national federation sites
+    finds: Official standings, season leaders and match results
+  - rank: 4
+    type: Open data portals and GitHub CSVs
+    examples:
+      - GitHub repositories of sports CSV datasets
+      - League open-data pages and data.gov sports statistics
+    finds: Machine-readable season datasets for deeper computation
+query_patterns:
+  - pattern: "{entity} career statistics by season table"
+    note: Stats-site player pages are the most reliable per-season tables.
+  - pattern: "{entity} stats table"
+    note: Short and generic; works for most players and teams.
+  - pattern: "list of {entity} records table"
+    note: Wikipedia List-of pages carry the record tables.
+  - pattern: "{entity} season leaders {window} table"
+    note: League leaders tables answer most-and-least questions.
+  - pattern: "{entities} head to head stats table"
+    note: Rivalry and comparison pages exist for famous pairings.
+good_table:
+  expected_columns:
+    - season
+    - team
+    - games played
+    - points per game
+  signals:
+    - One row per season or per match with numeric stat columns
+    - Measure names match the data need (points, rebounds, assists, goals)
+    - Season labels like 2023-24 or 2024 line up with the requested window
+red_flags:
+  - Opinion pieces and fan forums quoting numbers in prose
+  - Bet-preview pages summarising form without a source table
+  - Paywalled premium stats sections with no public table
+  - Articles citing only career totals when the window asked is per-season
+fallbacks:
+  - when: The first search returns news articles instead of tables
+    try: Rerun with the words table, statistics or list of added, preferring Wikipedia List pages and stats reference sites.
+  - when: The player page shows career totals but not the window asked for
+    try: Search the league season-leaders or season-stats pages for the exact year range.
+  - when: No stats site covers the sport or league
+    try: Fall back to Wikipedia season articles, which carry final standings and key stat tables.

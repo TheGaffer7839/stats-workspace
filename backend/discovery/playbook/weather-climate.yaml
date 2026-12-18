@@ -1,0 +1,119 @@
+# Weather & climate: current weather, forecasts, rainfall and temperature
+# records, climate trends, best time to visit by season.
+area: weather-climate
+label: Weather & Climate
+primary_entity: place
+keywords:
+  - weather
+  - temperature
+  - rainfall
+  - rain
+  - forecast
+  - climate
+  - heatwave
+  - snowfall
+  - humidity
+  - global warming
+  - warming
+  - hot
+  - summer
+typical_questions:
+  - Which city in Europe is hottest right now?
+  - How does this summer's rainfall compare to the 30-year average in Dublin?
+  - What is the average temperature in Reykjavik in January?
+  - Is it going to rain all weekend in London?
+  - Which country is warming fastest since 1900?
+entities:
+  - name: place
+    shapes:
+      - rankings
+      - over time
+      - entities with attributes
+  - name: weather station
+    shapes:
+      - entities with attributes
+measures:
+  - name: temperature
+    unit: celsius
+    shapes:
+      - over time
+      - rankings
+  - name: rainfall
+    unit: mm
+    shapes:
+      - over time
+      - rankings
+  - name: sunshine hours
+    unit: hours per day
+    shapes:
+      - over time
+  - name: extreme event count
+    unit: events per year
+    shapes:
+      - over time
+data_need:
+  shape: over time
+  columns:
+    - place
+    - date or month
+    - temperature
+    - rainfall
+    - normals period
+source_types:
+  - rank: 1
+    type: National weather and climate services
+    examples:
+      - Met Éireann, Met Office, NOAA, DWD climate data pages
+    finds: Official observations, normals and forecast tables per station
+  - rank: 2
+    type: Climate data reference sites
+    examples:
+      - Weather Spark, Climate-Data.org city climate tables
+      - Our World in Data climate and CO2 pages
+    finds: Monthly climate normals and comparison tables per city
+  - rank: 3
+    type: Open data portals and reanalysis datasets
+    examples:
+      - Open-Meteo and NOAA GHCN station datasets on GitHub
+      - Copernicus Climate Change Service data portal
+    finds: Machine-readable hourly and daily series for any place
+  - rank: 4
+    type: Wikipedia climate sections
+    examples:
+      - City article climate sections with normals tables
+    finds: Published climate normals tables with station and period cited
+query_patterns:
+  - pattern: "{entity} average weather by month table"
+    note: Climate normals tables give month-by-month temperature and rain.
+  - pattern: "{entity} climate normals by month table"
+    note: Climate normals are published per station and month by weather services.
+  - pattern: "list of cities by rainfall table"
+    note: Wikipedia maintains city rankings by precipitation and temperature.
+  - pattern: "{entity} rainfall records {window} table"
+    note: Record tables need the window (year, decade, station period).
+  - pattern: "{entity} historical weather data csv"
+    note: CSV hits allow exact computation instead of reading prose.
+  - pattern: "list of {entity} by temperature ranking table"
+    note: Rankings of hottest or wettest places come from lists, not articles.
+good_table:
+  expected_columns:
+    - month
+    - average high
+    - average low
+    - rainfall mm
+  signals:
+    - One row per month, day or station with numeric values and units
+    - Normals period stated (e.g. 1991-2020) for climate claims
+    - Station name and elevation for place-level data
+red_flags:
+  - Weather-widget pages with no underlying table
+  - Opinion articles about climate policy with no data table
+  - Forecast screenshots without issue time or model
+  - Single-station readings presented as a whole-country average
+fallbacks:
+  - when: The national service page is missing for the place
+    try: Use a climate normals database (Climate-Data, Weather Spark) or the nearest station's dataset.
+  - when: Only forecasts come back for a historical question
+    try: Search the place plus historical weather data or climate normals by month.
+  - when: The question compares two places
+    try: Pull the same normals table for both from one source so periods match.

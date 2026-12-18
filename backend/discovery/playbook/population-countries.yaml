@@ -1,0 +1,116 @@
+# Population & countries: population sizes and growth, density,
+# age structure, capitals and country comparison facts.
+area: population-countries
+label: Population & Countries
+primary_entity: country
+keywords:
+  - population
+  - census
+  - demographics
+  - life expectancy
+  - capital city
+  - land area
+  - population density
+  - median age
+typical_questions:
+  - What is the population of Ireland compared with Denmark?
+  - Which capital city is largest by population in the EU?
+  - What is the population density of Japan compared with the Netherlands?
+  - Which country has the oldest median age?
+  - When was the last census and what did it count?
+entities:
+  - name: country
+    shapes:
+      - rankings
+      - entities with attributes
+      - over time
+  - name: city
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: age cohort
+    shapes:
+      - counts by category
+measures:
+  - name: population
+    unit: people
+    shapes:
+      - rankings
+      - over time
+  - name: population density
+    unit: people per square kilometre
+    shapes:
+      - rankings
+  - name: median age
+    unit: years
+    shapes:
+      - rankings
+  - name: growth rate
+    unit: percent per year
+    shapes:
+      - over time
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - country or city
+    - population
+    - year
+    - density or median age
+    - source
+source_types:
+  - rank: 1
+    type: National statistics offices and UN data
+    examples:
+      - national statistical institute census tables
+      - UN World Population Prospects database
+    finds: Official population estimates, projections and census tables
+  - rank: 2
+    type: Aggregator reference sites
+    examples:
+      - worldpopulationreview and Macrotrends country tables
+      - Our World in Data population pages
+    finds: Ranked cross-country tables with explicit years and units
+  - rank: 3
+    type: Wikipedia country and list pages
+    examples:
+      - List of countries and dependencies by population
+      - country article demographic tables
+    finds: Density, age-structure and urban-agglomeration tables
+  - rank: 4
+    type: Open data portals
+    examples:
+      - World Bank and data.europa.eu population datasets
+      - GitHub census microdata summaries
+    finds: Machine-readable series for growth and projection analysis
+query_patterns:
+  - pattern: "{entity} population by year table"
+    note: Per-year rows answer growth and comparison questions exactly.
+  - pattern: "list of countries by {measure} table"
+    note: Wikipedia list pages rank countries by nearly any demographic measure.
+  - pattern: "{entity} age structure table"
+    note: Median-age questions need the age-cohort table, not a headline.
+  - pattern: "{entity} census results table"
+    note: Census questions need the published counts by region and age.
+good_table:
+  expected_columns:
+    - country
+    - year
+    - population
+    - unit
+  signals:
+    - One row per country, city or year with numeric counts
+    - Census vs estimate distinguished, with reference date
+    - Area and density units stated (km2, people per km2)
+red_flags:
+  - Blog posts quoting stale population figures with no year
+  - Projection charts presented as current counts
+  - City populations mixed with metro and administrative definitions
+  - Rankings without a source or reference date
+fallbacks:
+  - when: The national office site is missing or slow
+    try: Use the UN or World Bank database for that country and year.
+  - when: Definitions differ (city vs metro area)
+    try: Prefer one consistent definition per source and note which was used.
+  - when: The question asks for a comparison
+    try: Pull both countries from the same table so the year and method match.

@@ -1,0 +1,115 @@
+# Economy: inflation, growth, unemployment, cost of living, interest rates,
+# country and regional economic indicators.
+area: economy
+label: Economy
+primary_entity: country
+keywords:
+  - inflation
+  - gdp
+  - unemployment
+  - recession
+  - cost of living
+  - interest rate
+  - central bank
+  - economic growth
+  - trade deficit
+  - economy
+typical_questions:
+  - Which country has the highest inflation rate right now?
+  - Has the cost of living in Ireland gone up faster than in Spain?
+  - What is the unemployment rate in the EU compared to the US?
+  - Is the economy growing or shrinking this year?
+  - Which country had the highest GDP growth last decade?
+entities:
+  - name: country
+    shapes:
+      - rankings
+      - over time
+      - entities with attributes
+  - name: indicator
+    shapes:
+      - over time
+measures:
+  - name: inflation rate
+    unit: percent per year
+    shapes:
+      - over time
+      - rankings
+  - name: GDP
+    unit: USD
+    shapes:
+      - over time
+      - rankings
+  - name: unemployment rate
+    unit: percent
+    shapes:
+      - over time
+      - rankings
+  - name: interest rate
+    unit: percent
+    shapes:
+      - over time
+data_need:
+  shape: rankings
+  columns:
+    - country or region
+    - indicator
+    - period
+    - value
+    - unit
+source_types:
+  - rank: 1
+    type: Official statistics and central institutions
+    examples:
+      - Eurostat, Office for National Statistics, US BLS and BEA
+      - IMF World Economic Outlook databases
+      - World Bank World Development Indicators
+    finds: Authoritative indicator tables by country and period
+  - rank: 2
+    type: Aggregator reference sites
+    examples:
+      - Macrotrends, Trading Economics country tables
+      - Our World in Data economy pages
+    finds: Clean cross-country tables with explicit units and years
+  - rank: 3
+    type: Wikipedia economy tables
+    examples:
+      - List of countries by inflation rate
+      - Country article economy sections
+    finds: Ranked comparison tables with citations to primary sources
+  - rank: 4
+    type: Open data portals
+    examples:
+      - data.gov, data.europa.eu, data.worldbank.org APIs
+    finds: Machine-readable series for computation-heavy questions
+query_patterns:
+  - pattern: "{entity} {measure} by country table"
+    note: Cross-country tables answer ranking questions in one page.
+  - pattern: "list of countries by {measure} table"
+    note: Wikipedia list pages rank countries by nearly every indicator.
+  - pattern: "{entity} {measure} history {window} table"
+    note: Over-time questions need per-period rows with a date column.
+  - pattern: "official statistics {measure} {window} table"
+    note: Official sources settle disputes between aggregators.
+good_table:
+  expected_columns:
+    - country
+    - period
+    - value
+    - unit
+  signals:
+    - One row per country or per period with numeric values and stated units
+    - Period granularity matches the question (monthly, annual)
+    - Source and vintage noted (release date, revision status)
+red_flags:
+  - Commentary articles predicting recession with no indicator table
+  - Charts without underlying data or a source link
+  - Blog posts mixing nominal and real figures without saying so
+  - Forecast pages presented as observed data
+fallbacks:
+  - when: Aggregator tables are blocked or stale
+    try: Go to the official statistics office or IMF/World Bank database for the indicator.
+  - when: Only news coverage of the indicator comes back
+    try: Search the indicator name plus the words table, statistics or database.
+  - when: Countries are compared across incompatible vintages
+    try: Prefer one source covering all countries for the same period.

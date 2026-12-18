@@ -1,0 +1,131 @@
+# Tech products & subscriptions: AI tools, gadgets, software plans,
+# what something costs per month and what you get for it.
+area: tech-products
+label: Tech Products & Subscriptions
+primary_entity: product
+keywords:
+  - chatgpt
+  - claude
+  - gemini
+  - copilot
+  - subscription
+  - laptop
+  - iphone
+  - ipad
+  - ai tool
+  - ai assistant
+  - smartphone
+typical_questions:
+  - Is Claude premium more efficient than 3 Gemini Pro subs together?
+  - Is an AI assistant subscription worth it - Claude, Gemini or ChatGPT?
+  - Which laptop has the best battery life per euro?
+  - How much does ChatGPT Plus cost per month?
+  - Is the iPhone 17 worth upgrading from the iPhone 15?
+entities:
+  - name: product
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: subscription plan
+    shapes:
+      - entities with attributes
+      - rankings
+  - name: ai model
+    shapes:
+      - entities with attributes
+      - rankings
+  - name: laptop
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: smartphone
+    shapes:
+      - rankings
+      - entities with attributes
+measures:
+  - name: monthly price
+    unit: currency per month
+    shapes:
+      - rankings
+      - over time
+  - name: usage limits
+    unit: messages or tokens per period
+    shapes:
+      - entities with attributes
+  - name: benchmark score
+    unit: points
+    shapes:
+      - rankings
+  - name: battery life
+    unit: hours
+    shapes:
+      - rankings
+data_need:
+  shape: entities with attributes
+  columns:
+    - product or plan
+    - provider
+    - monthly price
+    - included limits
+    - key specs
+source_types:
+  - rank: 1
+    type: Official product and pricing pages
+    examples:
+      - OpenAI, Anthropic, Google pricing pages
+      - manufacturer spec pages (Apple, Dell, Lenovo)
+    finds: The definitive plan-comparison tables with prices and limits
+  - rank: 2
+    type: Review and comparison reference sites
+    examples:
+      - Notebookcheck laptop review tables
+      - CSMAI and model-comparison leaderboards
+      - Rtings and spec-search aggregator tables
+    finds: Measured specs (battery hours, benchmark points) in tables
+  - rank: 3
+    type: Wikipedia product tables
+    examples:
+      - GPT, Claude and Gemini article comparison tables
+      - Comparison of ... pages for product families
+    finds: Feature matrices across models and versions
+  - rank: 4
+    type: Open data and GitHub datasets
+    examples:
+      - LMSYS and HELM leaderboard data on GitHub
+      - spec sheets and price-history CSVs
+    finds: Machine-readable benchmark and price panels
+query_patterns:
+  - pattern: "{entity} pricing plans comparison table"
+    note: Official pricing pages publish the plan matrix directly.
+  - pattern: "{entities} benchmark comparison table"
+    note: Leaderboards give per-model scores with dates.
+  - pattern: "{entity} specs battery life review table"
+    note: Measured battery life comes from review tables, not marketing.
+  - pattern: "{entity} battery life comparison review table"
+    note: Review roundups measure every model in one table.
+  - pattern: "{entity} price history table"
+    note: Price-change questions need dated price tables.
+  - pattern: "{entity} usage limits per plan table"
+    note: Efficiency questions need the limits table, not the homepage.
+good_table:
+  expected_columns:
+    - plan
+    - price
+    - limits
+    - features
+  signals:
+    - One row per plan, model or product with explicit price and limits
+    - Currency and billing period stated (per month, annual discount)
+    - Benchmarks state the date and the run conditions
+red_flags:
+  - Marketing pages with adjectives and no spec table
+  - Affiliate review sites hiding specs behind pros-and-cons prose
+  - Forum pricing rumors (regional prices vary, verify on the official page)
+  - Benchmark screenshots without version or date
+fallbacks:
+  - when: The official pricing page is JS-only or region-locked
+    try: Search the product plus pricing table or plans comparison, and cross-check two sources.
+  - when: Benchmarks conflict between sites
+    try: Prefer the leaderboard's own published table and note the run date.
+  - when: The question compares plans across providers
+    try: Pull each provider's official limits table and align units (messages, tokens, hours).

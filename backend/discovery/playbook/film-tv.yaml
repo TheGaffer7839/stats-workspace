@@ -1,0 +1,130 @@
+# Film, TV & streaming: box office, ratings, awards, subscribers,
+# what is watchable and what it costs.
+area: film-tv
+label: Film, TV & Streaming
+primary_entity: movie
+keywords:
+  - movie
+  - movies
+  - film
+  - films
+  - tv series
+  - tv show
+  - netflix
+  - imdb
+  - box office
+  - oscar
+  - emmy
+typical_questions:
+  - Which movie has the highest box office earnings of all time?
+  - How many Netflix subscribers are there in Europe?
+  - What is the highest-rated TV series on IMDb?
+  - How much does a Netflix subscription cost per month?
+  - Which film won the most Oscars in a single year?
+entities:
+  - name: movie
+    shapes:
+      - rankings
+      - entities with attributes
+      - over time
+  - name: tv series
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: streaming service
+    shapes:
+      - entities with attributes
+      - rankings
+measures:
+  - name: box office gross
+    unit: USD
+    shapes:
+      - rankings
+      - over time
+  - name: rating
+    unit: score out of 10
+    shapes:
+      - rankings
+  - name: subscriber count
+    unit: accounts
+    shapes:
+      - over time
+      - rankings
+  - name: subscription price
+    unit: currency per month
+    shapes:
+      - rankings
+      - over time
+  - name: awards won
+    unit: count
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - title
+    - type
+    - release year
+    - rating or gross
+    - awards
+source_types:
+  - rank: 1
+    type: Film and TV reference databases
+    examples:
+      - IMDb rating and list pages
+      - Box Office Mojo gross tables
+      - The Numbers and Rotten Tomatoes review aggregates
+    finds: Per-title ratings, grosses and award tables
+  - rank: 2
+    type: Wikipedia list pages and articles
+    examples:
+      - List of highest-grossing films
+      - List of highest-rated TV shows
+      - Netflix article subscriber and price tables
+    finds: Ranked tables with sourcing for records and milestones
+  - rank: 3
+    type: Official award and industry bodies
+    examples:
+      - Academy Awards database
+      - Emmys.com winners archive
+      - national film institute statistics
+    finds: Complete winners tables by year and category
+  - rank: 4
+    type: Open data and GitHub datasets
+    examples:
+      - GitHub movie-metadata CSVs (TMDB exports)
+      - Kaggle streaming and box-office datasets
+    finds: Machine-readable panels for ratings and gross analysis
+query_patterns:
+  - pattern: "{entity} box office gross by year table"
+    note: Gross tables give per-year rows for over-time questions.
+  - pattern: "list of highest-rated {entity} table"
+    note: Rating rankings live on Wikipedia and reference-site list pages.
+  - pattern: "{entity} subscriber count history table"
+    note: Subscriber numbers need dated tables, not press-release prose.
+  - pattern: "{entity} subscription price comparison table"
+    note: Price pages list every plan with explicit monthly costs.
+  - pattern: "{entity} awards won by year table"
+    note: Award databases archive complete winners tables.
+good_table:
+  expected_columns:
+    - title
+    - year
+    - rating
+    - gross or subscribers
+  signals:
+    - One row per title, year or quarter with numeric columns
+    - Currency and territory stated for grosses (domestic vs worldwide)
+    - Ratings show vote counts alongside the score
+red_flags:
+  - Review snippets with a score but no vote count or date
+  - Streaming-catalogue blog posts with no prices or dates
+  - Fan polls presented as official rankings
+  - Box-office figures without a stated territory or currency
+fallbacks:
+  - when: Reference databases block the list pages
+    try: Search Wikipedia for the corresponding list-of page and verify with one primary source.
+  - when: Subscriber numbers are only in press releases
+    try: Search the company investor-relations page for the quarterly results table.
+  - when: Prices differ by country and the question implies one
+    try: Search the service plus pricing plans table and note the currency and region.

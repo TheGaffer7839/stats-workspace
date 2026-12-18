@@ -1,0 +1,125 @@
+# Jobs & salaries: pay by role and city, openings, working hours,
+# labour-market structure.
+area: jobs-salaries
+label: Jobs & Salaries
+primary_entity: job
+keywords:
+  - salary
+  - salaries
+  - wage
+  - wages
+  - job
+  - jobs
+  - hiring
+  - minimum wage
+  - occupation
+  - industry
+  - employ
+typical_questions:
+  - Which city pays the highest average salary for software engineers?
+  - What is the minimum wage in Ireland in 2026?
+  - How many jobs in Germany are in the car industry?
+  - Which industry has the most job openings for graduates?
+  - Do salaries in Dublin keep up with rent?
+entities:
+  - name: job
+    shapes:
+      - rankings
+      - entities with attributes
+      - counts by category
+  - name: employer or industry
+    shapes:
+      - counts by category
+      - rankings
+  - name: city or region
+    shapes:
+      - rankings
+      - over time
+measures:
+  - name: average salary
+    unit: currency per year
+    shapes:
+      - rankings
+      - over time
+  - name: minimum wage
+    unit: currency per hour
+    shapes:
+      - over time
+      - rankings
+  - name: job openings
+    unit: vacancies
+    shapes:
+      - counts by category
+      - over time
+  - name: employment by sector
+    unit: percent of workforce
+    shapes:
+      - counts by category
+data_need:
+  shape: rankings
+  columns:
+    - role or industry
+    - city or country
+    - average salary
+    - currency
+    - year
+source_types:
+  - rank: 1
+    type: National statistics labour offices
+    examples:
+      - Eurostat labour statistics, US BLS OES and O*NET tables
+      - national statistics office occupation pay surveys
+    finds: Official pay and employment tables by occupation and region
+  - rank: 2
+    type: Salary aggregate reference sites
+    examples:
+      - Glassdoor, Payscale and Levels.fyi salary tables
+      - national job-board salary surveys
+    finds: Crowdsourced and survey salary ranges per role and city
+  - rank: 3
+    type: Wikipedia and government minimum-wage pages
+    examples:
+      - Minimum wage by country tables
+      - government wage-setting announcements with effective dates
+    finds: Official rates with dates and groupings (adult, youth)
+  - rank: 4
+    type: Open data portals and GitHub datasets
+    examples:
+      - job-posting datasets on Kaggle and GitHub
+      - labour-force survey microdata portals
+    finds: Machine-readable panels for openings and pay analysis
+query_patterns:
+  - pattern: "{entity} average salary by city table"
+    note: Pay-by-city tables answer where-pays-best questions.
+  - pattern: "{entity} employment by sector statistics table"
+    note: Industry-count questions need official employment tables.
+  - pattern: "{entity} employment by industry table"
+    note: National statistics offices publish employment by industry NACE sections.
+  - pattern: "{entity} minimum wage history table"
+    note: Minimum-wage questions need the dated rate history.
+  - pattern: "{entity} job openings by region table"
+    note: Openings data comes from labour-market statistics, not job boards alone.
+good_table:
+  expected_columns:
+    - occupation
+    - region
+    - average salary
+    - year
+  signals:
+    - One row per occupation, region or year with numeric pay columns
+    - Currency and period stated (gross annual, hourly)
+    - Sample or survey basis noted for aggregate sites
+red_flags:
+  - Job adverts with salary ranges and no methodology
+  - Blog posts anecdotally ranking best-paid jobs
+  - Salary sites hiding sample sizes behind paywalls
+  - Figures mixing gross and net pay without saying so
+fallbacks:
+  - when: Aggregate sites have no data for the role-city pair
+    try: Use the national statistics office occupation survey and adjust for region.
+  - when: Only job adverts come back
+    try: Search the statistics office or collective-agreement tables for the occupation.
+  - when: Employment-by-industry counts are asked for
+    try: Go to the national statistics office (for example Destatis, Eurostat employment, CSO) or the OECD employment database.
+  - when: Comparisons span countries with different currencies
+    try: Convert with a stated rate and year, or prefer a Purchasing Power Standard source (Eurostat).

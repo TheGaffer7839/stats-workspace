@@ -1,0 +1,127 @@
+# Transport: flights and fares, rail and bus timetables and delays,
+# commute costs, traffic and network statistics.
+area: transport
+label: Transport
+primary_entity: route
+keywords:
+  - flight
+  - flights
+  - train
+  - trains
+  - bus
+  - buses
+  - metro
+  - subway
+  - commute
+  - traffic
+  - fare
+  - delay
+  - airline
+  - rail
+  - ticket
+typical_questions:
+  - Which European city has the most expensive train fares?
+  - How late are Dublin buses on average at night?
+  - What is the average delay time on European flights?
+  - Is it cheaper to commute by train or bus in Ireland?
+  - Which airline has the best on-time record this year?
+entities:
+  - name: route
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: carrier or operator
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: city or network
+    shapes:
+      - rankings
+      - over time
+measures:
+  - name: fare
+    unit: currency
+    shapes:
+      - rankings
+      - over time
+  - name: average delay
+    unit: minutes
+    shapes:
+      - rankings
+      - over time
+  - name: journey time
+    unit: minutes
+    shapes:
+      - rankings
+  - name: passenger numbers
+    unit: passengers per year
+    shapes:
+      - over time
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - route or operator
+    - mode
+    - fare or delay
+    - period
+    - currency or minutes
+source_types:
+  - rank: 1
+    type: Official transport statistics
+    examples:
+      - Eurostat transport statistics, national rail regulator reports
+      - airport authority passenger and delay statistics
+      - US BTS on-time performance tables
+    finds: Official delay, fare and passenger tables by route and period
+  - rank: 2
+    type: Fare comparison and timetables sites
+    examples:
+      - rail fare finder tables, Omio and Trainline route pages
+      - flight fare comparison tables
+    finds: Per-route fare tables with dates and carriers
+  - rank: 3
+    type: Wikipedia transport tables
+    examples:
+      - List of busiest airports pages
+      - rail-company article statistics sections
+    finds: Ranked tables of traffic, delay and capacity
+  - rank: 4
+    type: Open data portals and GitHub datasets
+    examples:
+      - general-transit open-data feeds (GTFS) and delay datasets
+      - airport and rail open-data portals
+    finds: Machine-readable schedules and performance records
+query_patterns:
+  - pattern: "{entity} fare comparison table"
+    note: Fare finders publish per-route prices with dates.
+  - pattern: "{entity} on-time performance by airline table"
+    note: Delay rankings come from regulator and authority tables.
+  - pattern: "{entity} airport arrival delay statistics table"
+    note: Airport-level delay questions need authority or Eurocontrol tables.
+  - pattern: "{entity} passenger statistics by year table"
+    note: Traffic questions need per-year rows from official statistics.
+  - pattern: "{entity} timetable journey time table"
+    note: Journey-time questions need timetable data, not blog estimates.
+good_table:
+  expected_columns:
+    - route
+    - operator
+    - fare or delay
+    - date
+  signals:
+    - One row per route, carrier or date with numeric columns
+    - Currency, class and booking window stated for fares
+    - Delay threshold and measurement period stated (minutes, per month)
+red_flags:
+  - Blog posts anecdotally ranking airlines or trains
+  - Booking sites showing one live quote with no history
+  - Forum threads comparing fares from memory
+  - Delay statistics without a cancellation policy noted
+fallbacks:
+  - when: No table exists for the exact route pair
+    try: Query each leg from the operator's fare or timetable page and compare like-for-like dates.
+  - when: Only booking widgets come back
+    try: Search the regulator or authority for the on-time or fare statistics table.
+  - when: The question spans modes (train vs bus vs flight)
+    try: Use one comparison source covering all modes, or state each mode's source and period.

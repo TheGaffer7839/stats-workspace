@@ -1,0 +1,131 @@
+# Travel & places: destinations, hotels, sights, trip costs, safety,
+# what to see and do somewhere.
+area: travel-places
+label: Travel & Places
+primary_entity: destination
+keywords:
+  - hotel
+  - hotels
+  - destination
+  - tourist
+  - vacation
+  - holiday
+  - itinerary
+  - sightseeing
+  - backpacking
+  - trip
+  - visit
+  - visitor
+  - unesco
+  - heritage
+  - capital
+typical_questions:
+  - What are the best places to visit in Ireland on a weekend?
+  - Which European capitals are cheapest for a weekend trip?
+  - How many tourist attractions does Rome have compared to Florence?
+  - What is the average hotel price in Lisbon in summer?
+  - Is Dublin or Edinburgh better for a first-time visitor?
+entities:
+  - name: destination
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: attraction
+    shapes:
+      - entities with attributes
+  - name: accommodation
+    shapes:
+      - entities with attributes
+      - rankings
+measures:
+  - name: average hotel price
+    unit: currency per night
+    shapes:
+      - rankings
+      - over time
+  - name: number of attractions
+    unit: count
+    shapes:
+      - rankings
+  - name: visitor ratings
+    unit: score out of 5
+    shapes:
+      - rankings
+  - name: flight or transport cost
+    unit: currency
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - destination
+    - country
+    - average price per night
+    - top attractions
+    - visitor rating
+source_types:
+  - rank: 1
+    type: Travel reference and review aggregates
+    examples:
+      - Numbeo city comparison tables
+      - TripAdvisor and Google Maps ranked attraction lists
+    finds: Ranked cities and attractions with prices and ratings
+  - rank: 2
+    type: Wikipedia city and tourism pages
+    examples:
+      - City articles transport and tourism sections
+      - List of tourist attractions pages per country
+    finds: Sourced attraction lists and visitor-number tables
+  - rank: 3
+    type: Heritage and registry lists
+    examples:
+      - whc.unesco.org World Heritage list in table mode
+      - national heritage registries and IUCN-style checklists
+    finds: Registry lists of sites and species with country and year columns
+  - rank: 4
+    type: Official tourism boards and statistics
+    examples:
+      - National tourism administration arrival statistics
+      - city tourist-board accommodation surveys
+    finds: Official visitor counts and accommodation price surveys
+  - rank: 5
+    type: Open data portals and GitHub datasets
+    examples:
+      - Openflight and Skyscanner-style fare datasets on GitHub
+      - open data city dashboards
+    finds: Machine-readable fare and occupancy panels
+query_patterns:
+  - pattern: "{entity} cost of living travel price table"
+    note: Cost-of-living databases carry per-city price tables.
+  - pattern: "list of UNESCO world heritage sites {entity} table"
+    note: The UNESCO list in table mode is the canonical count of sites per country.
+  - pattern: "list of world heritage sites by country table"
+    note: Country-level site counts live in the by-country list and its table mode.
+  - pattern: "list of tourist attractions {entity} table"
+    note: List pages enumerate sights with location and type.
+  - pattern: "{entities} city comparison table"
+    note: Comparison pages answer which-city questions with numbers.
+  - pattern: "{entity} average hotel price by month table"
+    note: Seasonality needs per-month rows, not one quote.
+good_table:
+  expected_columns:
+    - city
+    - category
+    - price
+    - rating
+  signals:
+    - One row per city, attraction or month with numeric price or rating
+    - Currency and date of the price survey stated
+    - Ratings show review counts, not just stars
+red_flags:
+  - Listicles with no prices or dates ("10 magical hidden gems")
+  - Influencer itinerary pages with affiliate links and no data
+  - Forum threads anecdotally ranking cities
+  - Price quotes older than a season presented as current
+fallbacks:
+  - when: No comparison table exists for the exact cities
+    try: Pull per-city price and attraction data from one database for each city and compare.
+  - when: Review sites block scraping or display widgets
+    try: Use Wikipedia attraction lists plus official tourism statistics for counts.
+  - when: Prices are seasonal and the question names a season
+    try: Search the city plus cost of living or average hotel price by month.

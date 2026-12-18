@@ -1,0 +1,122 @@
+# Science: research output, species and discoveries, space missions,
+# experiments and measurement records.
+area: science
+label: Science
+primary_entity: study
+keywords:
+  - species
+  - telescope
+  - nasa
+  - physics
+  - chemistry
+  - experiment
+  - research
+  - discovery
+typical_questions:
+  - Which telescope captured the most images of exoplanets?
+  - How many species of bee are there in Ireland?
+  - What were the results of the last CERN experiment?
+  - Which country publishes the most physics research papers?
+  - What did NASA's latest mission discover?
+entities:
+  - name: study
+    shapes:
+      - events
+      - entities with attributes
+  - name: species
+    shapes:
+      - counts by category
+      - entities with attributes
+  - name: mission or instrument
+    shapes:
+      - events
+      - entities with attributes
+measures:
+  - name: publication count
+    unit: papers per year
+    shapes:
+      - rankings
+      - over time
+  - name: species count
+    unit: species
+    shapes:
+      - counts by category
+  - name: measurement value
+    unit: varies by study
+    shapes:
+      - entities with attributes
+  - name: mission count
+    unit: missions
+    shapes:
+      - counts by category
+data_need:
+  shape: entities with attributes
+  columns:
+    - subject
+    - measure
+    - value
+    - unit
+    - source and date
+source_types:
+  - rank: 1
+    type: Scientific databases and registries
+    examples:
+      - NASA and ESA mission and image databases
+      - GBIF species occurrence databases
+      - arXiv and Crossref for publications
+    finds: Queryable tables of observations, species and publications
+  - rank: 2
+    type: Open data portals for science
+    examples:
+      - data.gov science datasets
+      - Eurostat and OECD science and technology indicators
+    finds: Standardised indicator tables by country and year
+  - rank: 3
+    type: Wikipedia science tables and list pages
+    examples:
+      - List of ... by count pages per taxon or mission
+      - article data sections with published tables
+    finds: Compiled tables with citations to the primary papers
+  - rank: 4
+    type: GitHub and journal supplements
+    examples:
+      - paper supplementary CSV tables
+      - GitHub mirrors of scientific datasets
+    finds: The exact tables behind a paper's claims
+query_patterns:
+  - pattern: "{entity} occurrence dataset csv"
+    note: Species and observation counts live in occurrence datasets (GBIF-style).
+  - pattern: "list of described {entity} species table"
+    note: Taxonomic checklists give described-species counts.
+  - pattern: "{entity} statistics by country table"
+    note: Research-output questions need per-country indicator tables.
+  - pattern: "list of {entity} by count table"
+    note: Ranking lists answer most-and-least science questions.
+  - pattern: "{entity} recent discoveries list"
+    note: Discovery questions need dated mission or journal listings.
+  - pattern: "{entity} discoveries {window} table"
+    note: Dated discovery questions need a per-period table, e.g. a year-in-science page.
+  - pattern: "{entity} measurement results table"
+    note: Experiment questions need the published results table, not the press release.
+good_table:
+  expected_columns:
+    - subject
+    - value
+    - unit
+    - date
+  signals:
+    - One row per observation, species, mission or paper with numeric values
+    - Units and measurement conditions stated
+    - Primary source (paper, database) named and dated
+red_flags:
+  - Press releases with rounded numbers and no table
+  - Science journalism summarising a study without its data
+  - Listicles mixing measured facts with speculation
+  - Datasets without a version or retrieval date
+fallbacks:
+  - when: The database is query-only with no table export
+    try: Search for the dataset's open-data mirror or the paper's supplementary files.
+  - when: Only news coverage of the study comes back
+    try: Search the study title plus pdf or supplementary data, then read the results table.
+  - when: Counts differ between taxonomic or mission sources
+    try: Prefer the authoritative registry (GBIF, NASA) and note the cutoff date.

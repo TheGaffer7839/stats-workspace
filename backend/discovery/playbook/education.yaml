@@ -1,0 +1,123 @@
+# Education: schools, universities, exam results, tuition,
+# attainment and student numbers.
+area: education
+label: Education
+primary_entity: school
+keywords:
+  - school
+  - schools
+  - university
+  - universities
+  - degree
+  - degrees
+  - grades
+  - exam
+  - exams
+  - student
+  - students
+  - tuition
+  - education
+typical_questions:
+  - Which university has the highest graduation rate in Europe?
+  - What is the average class size in Irish primary schools?
+  - How much does tuition cost at US universities for international students?
+  - Which country's students score highest in international exam comparisons?
+  - What percentage of adults complete third-level education in Ireland?
+entities:
+  - name: school
+    shapes:
+      - entities with attributes
+      - rankings
+  - name: university
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: student cohort
+    shapes:
+      - over time
+      - counts by category
+measures:
+  - name: tuition cost
+    unit: currency per year
+    shapes:
+      - rankings
+      - over time
+  - name: graduation rate
+    unit: percent
+    shapes:
+      - rankings
+  - name: exam score
+    unit: points
+    shapes:
+      - rankings
+      - over time
+  - name: student count
+    unit: students
+    shapes:
+      - counts by category
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - institution or country
+    - level
+    - year
+    - measure
+    - value
+source_types:
+  - rank: 1
+    type: Official education statistics
+    examples:
+      - OECD Education at a Glance tables
+      - Eurostat education statistics, national education ministry data
+    finds: Standardised cross-country tables of costs, scores and attainment
+  - rank: 2
+    type: Wikipedia education tables and league pages
+    examples:
+      - List of highest tuition fees pages
+      - university article rankings sections
+    finds: Ranked tables with citations for fees and outcomes
+  - rank: 3
+    type: Assessment body results pages
+    examples:
+      - PISA, state exam and leaving-cert results tables
+    finds: Official result distributions by school and year
+  - rank: 4
+    type: Open data portals and GitHub datasets
+    examples:
+      - data.gov and data.europa.eu education datasets
+      - GitHub exam-results CSVs
+    finds: Machine-readable school and cohort panels
+query_patterns:
+  - pattern: "{entity} statistics by year table"
+    note: Official statistics pages publish per-year tables.
+  - pattern: "list of {entity} by {measure} ranking table"
+    note: Ranking list pages answer which-is-best questions.
+  - pattern: "university graduation rate comparison table"
+    note: Graduation-rate rankings live in education statistics and comparison pages.
+  - pattern: "{entity} tuition fees by country table"
+    note: Fee comparisons need per-country rows with currency stated.
+  - pattern: "{entity} exam results distribution table"
+    note: Score questions need distributions, not headlines.
+good_table:
+  expected_columns:
+    - institution or country
+    - year
+    - measure
+    - value
+  signals:
+    - One row per institution, country or year with numeric columns
+    - Education level stated (primary, second-level, third-level)
+    - Currency and year of fee data explicit
+red_flags:
+  - University marketing pages with unverifiable rankings
+  - Opinion pieces on exam grading without results tables
+  - League tables that hide methodology
+  - Fee figures without currency or year
+fallbacks:
+  - when: A university does not publish its own table
+    try: Search the national statistics office or OECD education tables for that country.
+  - when: Rankings conflict between providers
+    try: Prefer official assessment results (exam boards, ministries) over reputation surveys.
+  - when: The question mixes levels (school vs university)
+    try: Query each level separately from its official source and compare like-for-like.

@@ -1,0 +1,117 @@
+# Housing: rents, house prices, mortgages, affordability,
+# tenure and empty-home statistics.
+area: housing
+label: Housing
+primary_entity: property market
+keywords:
+  - rent
+  - rents
+  - rented
+  - mortgage
+  - apartment
+  - housing
+  - landlord
+  - house price
+  - property price
+typical_questions:
+  - What is the average rent in Dublin?
+  - Which European capital has the highest house prices compared with incomes?
+  - What is the average mortgage size for first-time buyers in Ireland?
+  - Has rent growth outpaced wage growth in Berlin?
+  - What share of housing in Spain is rent rather than ownership?
+entities:
+  - name: city or region
+    shapes:
+      - rankings
+      - over time
+  - name: property type
+    shapes:
+      - entities with attributes
+      - rankings
+measures:
+  - name: average rent
+    unit: currency per month
+    shapes:
+      - rankings
+      - over time
+  - name: house price
+    unit: currency
+    shapes:
+      - over time
+      - rankings
+  - name: rent-to-income ratio
+    unit: percent
+    shapes:
+      - rankings
+  - name: ownership share
+    unit: percent of households
+    shapes:
+      - counts by category
+data_need:
+  shape: rankings
+  columns:
+    - city or region
+    - period
+    - average rent
+    - average house price
+    - currency
+source_types:
+  - rank: 1
+    type: National statistics and housing agencies
+    examples:
+      - Eurostat housing statistics, national census housing tables
+      - residential properties and rent-index pages (e.g. the Irish PRTB rent index)
+      - US HUD and CBO housing datasets
+    finds: Official rent indexes, price indexes and tenure tables
+  - rank: 2
+    type: Property market reference sites
+    examples:
+      - Numbeo cost-of-living rent and price-per-sqm tables
+      - global property guides with city price tables
+    finds: Cross-city price and rent comparison tables
+  - rank: 3
+    type: Wikipedia housing statistics pages
+    examples:
+      - country housing articles and "housing statistics by country" tables
+    finds: Tenure, vacancy and price-to-income tables with citations
+  - rank: 4
+    type: Open data portals
+    examples:
+      - data.gov and data.europa.eu housing datasets
+      - GitHub rent-index CSVs
+    finds: Machine-readable listing and price panels
+query_patterns:
+  - pattern: "{entity} average rent by month table"
+    note: Rent indexes publish per-period tables with explicit units.
+  - pattern: "{entity} cost of living rent table"
+    note: Cost-of-living databases carry rent-per-city tables that render as HTML.
+  - pattern: "{entity} house price index history table"
+    note: Price-growth questions need dated index rows, not one quote.
+  - pattern: "list of cities by house price table"
+    note: Cross-city rankings live on list and comparison pages.
+  - pattern: "{entity} housing tenure statistics table"
+    note: Ownership-share questions need official tenure tables.
+good_table:
+  expected_columns:
+    - region
+    - period
+    - rent or price
+    - currency
+  signals:
+    - One row per city, quarter or year with numeric columns and a currency
+    - Property type stated (apartment vs house, per square metre vs per unit)
+    - Index base period noted for growth comparisons
+red_flags:
+  - Estate-agency marketing pages with cherry-picked listings
+  - Forum threads anecdotally quoting what a neighbour pays
+  - Price articles without a date or currency
+  - Averages computed from asking prices presented as sold prices
+fallbacks:
+  - when: No table exists for the exact city
+    try: Use a national rent or price index and adjust to the city, or compare with one peer city from the same source.
+  - when: The rent index is a blocked PDF or a JS dashboard
+    try: Look for an HTML news summary or citation table quoting the index figures for the same period.
+  - when: Only listing sites come back
+    try: Search the national statistics office or the housing regulator for the official index.
+  - when: The question compares two cities
+    try: Pull both from the same source and period so the units match.

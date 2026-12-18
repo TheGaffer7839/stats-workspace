@@ -13,6 +13,7 @@ from contract import Design, Model, Result
 from contract.experiments import Sweep, SweepHistory, SweepRequest
 from evidence import MonidClient, MonidError, football_evidence
 from evidence.discovery import Discovery, csv_bytes
+from discovery.planner import plan as plan_discovery
 from evidence.entities import entity_comparison
 from llm.client import Client, ProviderError
 from llm.interpret import Interpretation, interpret
@@ -69,6 +70,10 @@ class DiscoveryPreview(Model):
 
 class DiscoveryImport(Model):
     preview_id: str = Field(min_length=32, max_length=32)
+
+
+class DiscoverPlan(Model):
+    question: str = Field(min_length=3, max_length=400)
 
 
 class ShoppingSearch(Model):
@@ -270,6 +275,11 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
                 "question": item["question"], "units": {}, "profile": profile,
                 "sufficiency": None, "analysis": analysis, "analysis_error": None,
                 "meta": item["meta"], "comparison": comparison}
+
+    @app.post("/discover/plan")
+    def discover_plan(body: DiscoverPlan):
+        """Plan the data need and the search before any search runs (ops 023/024)."""
+        return plan_discovery(body.question, llm=app.state.llm)
 
     @app.post("/evidence/shopping")
     def shopping(body: ShoppingSearch):

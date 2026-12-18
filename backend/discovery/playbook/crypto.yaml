@@ -1,0 +1,115 @@
+# Crypto: prices, market caps, supply, halving events, exchange listings.
+area: crypto
+label: Crypto
+primary_entity: coin
+keywords:
+  - bitcoin
+  - ethereum
+  - crypto
+  - cryptocurrencies
+  - cryptocurrency
+  - stablecoin
+  - usdt
+  - altcoin
+  - blockchain
+  - market cap
+  - solana
+  - dogecoin
+typical_questions:
+  - What is the bitcoin price today and how has it moved this year?
+  - Which cryptocurrency has the largest market cap?
+  - How many bitcoins exist and how many are left to mine?
+  - Is ethereum proof-of-stake faster than bitcoin?
+  - Which stablecoin has the highest trading volume?
+entities:
+  - name: coin
+    shapes:
+      - rankings
+      - entities with attributes
+      - over time
+  - name: exchange
+    shapes:
+      - entities with attributes
+measures:
+  - name: price
+    unit: USD per coin
+    shapes:
+      - over time
+      - rankings
+  - name: market capitalisation
+    unit: USD
+    shapes:
+      - rankings
+  - name: trading volume
+    unit: USD per day
+    shapes:
+      - rankings
+  - name: circulating supply
+    unit: coins
+    shapes:
+      - entities with attributes
+data_need:
+  shape: rankings
+  columns:
+    - coin
+    - symbol
+    - price
+    - market capitalisation
+    - 24h volume
+    - circulating supply
+    - date
+source_types:
+  - rank: 1
+    type: Crypto data reference sites
+    examples:
+      - CoinMarketCap and CoinGecko market tables
+      - CoinPaprika public API listings
+    finds: Ranked tables of every coin with price, cap, volume and supply
+  - rank: 2
+    type: Exchange market pages and APIs
+    examples:
+      - Binance, Coinbase, Kraken market data pages
+    finds: Exchange-specific price and volume tables with timestamps
+  - rank: 3
+    type: Wikipedia crypto tables
+    examples:
+      - Bitcoin, Ethereum articles
+      - Comparison of cryptocurrency platforms tables
+    finds: Background facts, supply schedules and protocol comparisons
+  - rank: 4
+    type: Open data and GitHub datasets
+    examples:
+      - Kaggle and GitHub historical crypto price CSVs
+      - Our World in Data crypto energy pages
+    finds: Historical OHLC series for over-time analysis
+query_patterns:
+  - pattern: "{entity} price market capitalisation table"
+    note: Reference-site listings are the cleanest ranked tables.
+  - pattern: "cryptocurrency market cap ranking table"
+    note: Rankings answer which-coin-is-biggest questions directly.
+  - pattern: "{entity} historical price data csv"
+    note: CSV hits feed over-time questions without scraping.
+  - pattern: "{entity} circulating supply and halving schedule table"
+    note: Supply questions need issuance tables, not articles.
+good_table:
+  expected_columns:
+    - coin
+    - price
+    - market cap
+    - volume
+  signals:
+    - One row per coin or per date with explicit numeric columns
+    - A timestamp or date column for current-vs-historical claims
+    - Supply figures stated as circulating vs maximum
+red_flags:
+  - Price-prediction blog posts with no data table
+  - Promotional exchange pages hiding fees behind marketing copy
+  - Forum sentiment threads presented as market analysis
+  - Stale snapshots with no date (crypto moves hourly)
+fallbacks:
+  - when: Reference-site tables are blocked or paywalled
+    try: Search GitHub for the coin symbol plus csv, or the exchange public API docs page.
+  - when: Only news articles come back
+    try: Add the words price table, market cap or historical data and retry.
+  - when: The coin name is ambiguous (same ticker, several coins)
+    try: Search the coin symbol plus the full name and confirm on a listing table before computing.

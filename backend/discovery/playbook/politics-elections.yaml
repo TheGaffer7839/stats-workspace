@@ -1,0 +1,121 @@
+# Politics & elections: results, turnout, seat counts, polls,
+# referendums and who represents whom.
+area: politics-elections
+label: Politics & Elections
+primary_entity: election
+keywords:
+  - election
+  - elections
+  - vote
+  - votes
+  - voter
+  - parliament
+  - congress
+  - senate
+  - referendum
+  - prime minister
+  - polls
+typical_questions:
+  - What was the voter turnout in the last general election in Ireland?
+  - Which party won the most seats in the European parliament election?
+  - How many seats does each party have in the US Congress?
+  - What was the referendum result and what was the turnout?
+  - Which country has the highest voter participation rate?
+entities:
+  - name: election
+    shapes:
+      - events
+      - over time
+  - name: party
+    shapes:
+      - rankings
+      - counts by category
+  - name: country
+    shapes:
+      - rankings
+      - entities with attributes
+measures:
+  - name: seats won
+    unit: seats
+    shapes:
+      - rankings
+      - counts by category
+  - name: vote share
+    unit: percent
+    shapes:
+      - rankings
+      - over time
+  - name: voter turnout
+    unit: percent
+    shapes:
+      - over time
+      - rankings
+  - name: poll rating
+    unit: percent
+    shapes:
+      - over time
+data_need:
+  shape: events
+  columns:
+    - election or body
+    - country
+    - date
+    - party or side
+    - seats or percent
+    - turnout
+source_types:
+  - rank: 1
+    type: Official electoral bodies
+    examples:
+      - national election commission results pages
+      - parliament and congress official seat directories
+    finds: Authoritative result tables by candidate, party and district
+  - rank: 2
+    type: Election reference sites and aggregators
+    examples:
+      - election database sites with per-election result tables
+      - poll aggregators with dated poll tables
+    finds: Comparable results and poll averages across elections
+  - rank: 3
+    type: Wikipedia election result tables
+    examples:
+      - Electoral results sections of country articles
+      - List of elections pages per country
+    finds: Full result tables with turnout and seat changes, cited
+  - rank: 4
+    type: Open data portals
+    examples:
+      - election results open-data files (CSV/XLSX from commissions)
+      - Inter-Parliamentary Union handbook statistics
+    finds: Machine-readable result and composition files
+query_patterns:
+  - pattern: "{entity} official results by party table"
+    note: Commission pages publish the full result table with votes and seats.
+  - pattern: "{entity} turnout by constituency table"
+    note: Turnout questions need per-constituency rows, not one national number.
+  - pattern: "list of {entity} results table"
+    note: Wikipedia list pages compare across years and countries.
+  - pattern: "{entity} poll averages table"
+    note: Poll questions need dated averages, not single polls.
+good_table:
+  expected_columns:
+    - party or candidate
+    - votes
+    - percent
+    - seats
+  signals:
+    - One row per party, candidate or district with votes and percentages
+    - Election date and body named (Dáil, Congress, European Parliament)
+    - Turnout reported alongside results
+red_flags:
+  - Commentary predicting a winner with no results table
+  - Poll screenshots without pollster, sample or dates
+  - Partisan blogs presenting projections as official counts
+  - Results pages missing districts or with vote totals that do not sum
+fallbacks:
+  - when: The commission site is slow or JS-only
+    try: Search Wikipedia for the election's results page and verify totals against one official statement.
+  - when: Only national numbers exist for a district question
+    try: Search the electoral commission's district results files (often CSV or XLSX downloads).
+  - when: Polls conflict
+    try: Use an aggregator's dated average table and note the weighting method.

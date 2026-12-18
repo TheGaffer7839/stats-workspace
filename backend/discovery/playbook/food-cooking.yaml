@@ -1,0 +1,118 @@
+# Food & cooking: recipes, meal ideas, ingredients, nutrition, food prices,
+# what people actually eat in a place.
+area: food-cooking
+label: Food & Cooking
+primary_entity: dish
+keywords:
+  - recipe
+  - recipes
+  - meal
+  - meals
+  - cook
+  - cooking
+  - dish
+  - dishes
+  - cuisine
+  - ingredients
+  - restaurant
+  - eat
+  - portion
+typical_questions:
+  - What's the best meal to cook in an Irish home on the weekends?
+  - What do people in Italy commonly eat for a Sunday lunch?
+  - Which dishes are cheapest to prepare per portion in the UK?
+  - What is a typical portion of pasta in an Italian home?
+  - What are the most popular home-cooked dishes in Ireland?
+entities:
+  - name: dish
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: ingredient
+    shapes:
+      - entities with attributes
+      - over time
+  - name: country or region cuisine
+    shapes:
+      - entities with attributes
+measures:
+  - name: calories
+    unit: kcal per portion
+    shapes:
+      - entities with attributes
+      - rankings
+  - name: price per portion
+    unit: currency per portion
+    shapes:
+      - rankings
+  - name: preparation time
+    unit: minutes
+    shapes:
+      - rankings
+  - name: popularity
+    unit: rank or mentions
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - dish
+    - cuisine or country
+    - main ingredients
+    - typical price per portion
+    - calories per portion
+source_types:
+  - rank: 1
+    type: Recipe and food reference sites
+    examples:
+      - Allrecipes, BBC Good Food, national food agency recipe databases
+    finds: Per-recipe tables of ingredients, portions, nutrition and time
+  - rank: 2
+    type: Wikipedia list of dishes and national cuisine pages
+    examples:
+      - List of Irish dishes
+      - Irish cuisine, Italian cuisine articles
+    finds: What a cuisine actually eats, with sourced dish lists
+  - rank: 3
+    type: Nutrition and dietary reference data
+    examples:
+      - USDA FoodData Central
+      - national nutrition surveys and tables
+    finds: Calories and nutrients per portion or per 100 g
+  - rank: 4
+    type: Open data and grocery price datasets
+    examples:
+      - Numbeo cost-of-living food entries
+      - GitHub recipe datasets (CSV of ingredients and ratings)
+    finds: Price and rating panels across many dishes or countries
+query_patterns:
+  - pattern: "{entity} traditional dishes list table"
+    note: List-of-dishes pages answer what-a-place-eats questions.
+  - pattern: "{entity} recipe nutrition calories table"
+    note: Nutrition columns come from recipe databases, not blogs.
+  - pattern: "most popular {entity} {window} ranking table"
+    note: Popularity rankings need a ranked source, not a opinion listicle.
+  - pattern: "{entity} cost per portion table"
+    note: Price-per-portion tables exist in cost-of-living databases.
+good_table:
+  expected_columns:
+    - dish
+    - ingredients
+    - servings
+    - nutrition or price
+  signals:
+    - One row per dish or recipe with structured ingredient or nutrition columns
+    - Portions and units stated (per portion, per 100 g)
+    - Source or survey named for popularity claims
+red_flags:
+  - Listicles with no measurements ("top 10 yummiest dishes")
+  - Affiliate roundup pages pushing gadgets over data
+  - Forum threads anecdotally claiming what is healthy or cheap
+  - Recipe pages hiding nutrition behind ads with no table
+fallbacks:
+  - when: No table exists for the exact meal-and-place question
+    try: Search the country plus traditional dishes or cuisine, then rank dishes by the available measure.
+  - when: Nutrition data is per 100 g but the question is per portion
+    try: Find portion sizes in the same source and compute, or prefer a per-portion database.
+  - when: Popularity is claimed without data
+    try: Use recipe-site rating counts or search-volume style datasets as a proxy, and say so.

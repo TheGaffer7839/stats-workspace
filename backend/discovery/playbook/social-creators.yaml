@@ -1,0 +1,118 @@
+# Social media & creators: follower counts, views, engagement,
+# creator earnings, platform reach.
+area: social-creators
+label: Social Media & Creators
+primary_entity: creator
+keywords:
+  - youtube
+  - tiktok
+  - twitch
+  - instagram
+  - influencer
+  - follower
+  - followers
+  - subscriber count
+  - streamer
+  - creator
+  - podcast
+typical_questions:
+  - How many followers does the most-followed Instagram account have?
+  - Which YouTube channel gained the most subscribers in one year?
+  - What is the most-subscribed Twitch channel?
+  - How many podcast listeners are there in Ireland?
+  - Which TikTok creator earns the most per sponsored post?
+entities:
+  - name: creator
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: channel or account
+    shapes:
+      - rankings
+      - over time
+  - name: platform
+    shapes:
+      - entities with attributes
+      - rankings
+measures:
+  - name: follower count
+    unit: accounts
+    shapes:
+      - rankings
+      - over time
+  - name: views per video
+    unit: views
+    shapes:
+      - rankings
+  - name: engagement rate
+    unit: percent
+    shapes:
+      - rankings
+  - name: sponsorship earnings
+    unit: currency per post
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - creator or channel
+    - platform
+    - followers or subscribers
+    - average views
+    - date
+source_types:
+  - rank: 1
+    type: Social analytics reference sites
+    examples:
+      - Social Blade channel statistics pages
+      - HypeAuditor and similar influencer ranking tables
+    finds: Per-channel follower, view and earnings tables with history
+  - rank: 2
+    type: Wikipedia list pages and platform articles
+    examples:
+      - List of most-followed Instagram accounts
+      - List of most-subscribed YouTube channels
+    finds: Ranked tables with citations and dates
+  - rank: 3
+    type: Platform public counters and APIs
+    examples:
+      - public subscriber counts on channel pages
+      - platform newsroom statistics releases
+    finds: First-party counts at a point in time
+  - rank: 4
+    type: Open data and GitHub datasets
+    examples:
+      - Social Blade scrape datasets on GitHub and Kaggle
+      - academic social-media research dumps
+    finds: Machine-readable panels for growth-over-time analysis
+query_patterns:
+  - pattern: "list of most-followed {entity} accounts table"
+    note: Wikipedia list pages rank accounts per platform.
+  - pattern: "{entity} subscriber statistics history table"
+    note: Analytics sites keep dated subscriber tables per channel.
+  - pattern: "{entity} views per video ranking table"
+    note: Views rankings answer most-popular questions.
+  - pattern: "{entity} earnings per post table"
+    note: Earnings estimates come from analytics tables, not interviews.
+good_table:
+  expected_columns:
+    - channel
+    - platform
+    - subscribers
+    - date
+  signals:
+    - One row per channel or account with counts and a date
+    - Growth shown per month or year, not just a snapshot
+    - Platform named (counts are not comparable across platforms)
+red_flags:
+  - Influence-pricing blog posts with invented rates
+  - Viral-metric articles without dates or platform breakdown
+  - Engagement-rate calculators with no underlying counts
+  - Screenshots of counters with no timestamp
+fallbacks:
+  - when: Analytics sites block the statistics table
+    try: Search Wikipedia for the platform's most-followed list page and cross-check the top counter.
+  - when: Only current counts exist for a growth question
+    try: Search the channel plus Social Blade or subscriber history, and note the snapshot dates.
+  - when: Earnings are asked about
+    try: Prefer published rate-card tables or platform newsroom data; label estimates as estimates.

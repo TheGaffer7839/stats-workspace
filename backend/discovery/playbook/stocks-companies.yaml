@@ -1,0 +1,122 @@
+# Stocks & companies: share prices, valuations, revenue, dividends,
+# head-to-head company comparisons.
+area: stocks-companies
+label: Stocks & Companies
+primary_entity: company
+keywords:
+  - stock
+  - stocks
+  - share price
+  - shares outstanding
+  - market cap
+  - earnings
+  - dividend
+  - revenue
+  - nasdaq
+  - nyse
+  - s&p 500
+  - ipo
+typical_questions:
+  - Which company has the highest market cap right now?
+  - How has Apple stock performed over the past 5 years?
+  - Is Tesla more profitable than Toyota by revenue?
+  - Which S&P 500 company pays the highest dividend yield?
+  - What were Nvidia's earnings last quarter?
+entities:
+  - name: company
+    shapes:
+      - rankings
+      - entities with attributes
+      - over time
+  - name: stock
+    shapes:
+      - over time
+measures:
+  - name: share price
+    unit: currency per share
+    shapes:
+      - over time
+  - name: market capitalisation
+    unit: USD
+    shapes:
+      - rankings
+  - name: revenue
+    unit: USD per year
+    shapes:
+      - over time
+      - rankings
+  - name: net income
+    unit: USD per year
+    shapes:
+      - rankings
+  - name: dividend yield
+    unit: percent
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - company
+    - ticker
+    - share price
+    - market cap
+    - revenue
+    - net income
+    - fiscal year
+source_types:
+  - rank: 1
+    type: Financial data reference sites
+    examples:
+      - Yahoo Finance, Macrotrends, CompaniesMarketCap tables
+      - Stock Analysis dividend and valuation screens
+    finds: Ranked and historical tables of price, cap, revenue and yields
+  - rank: 2
+    type: Company filings and investor relations
+    examples:
+      - SEC EDGAR full-text filings and exhibits
+      - Company annual report pages
+    finds: Primary financial statements with exact figures and periods
+  - rank: 3
+    type: Stock exchange sites
+    examples:
+      - NYSE and Nasdaq listed-company pages
+    finds: Official listings, share counts and closing prices
+  - rank: 4
+    type: Open data and GitHub datasets
+    examples:
+      - GitHub financial-statement CSVs
+      - Kaggle S&P 500 accounting datasets
+    finds: Multi-company panels for computation-heavy comparisons
+query_patterns:
+  - pattern: "{entity} stock market cap revenue table"
+    note: Reference-site profile pages carry the whole fundamentals table.
+  - pattern: "list of largest companies by market cap table"
+    note: Rankings pages answer most-and-least questions in one table.
+  - pattern: "{entity} annual revenue by year table"
+    note: Over-time questions need per-year rows, not one summary number.
+  - pattern: "{entities} financial comparison table"
+    note: Head-to-head pages exist for famous rival companies.
+  - pattern: "{entity} dividend yield history table"
+    note: Yield questions need the payout history, not the current quote alone.
+good_table:
+  expected_columns:
+    - fiscal year
+    - revenue
+    - net income
+    - market cap
+  signals:
+    - One row per fiscal year or per quarter with explicit numeric columns
+    - Currency and period stated (TTM, FY2024, Q3)
+    - Ticker disambiguates the company (same name, several listings)
+red_flags:
+  - Stock-pick newsletter opinion with no figures
+  - Forum threads (Reddit, X) quoting unverified numbers
+  - Press releases with adjusted numbers and no reconciliation table
+  - Pages showing a delayed quote as if it were live
+fallbacks:
+  - when: Reference sites block the profile table
+    try: Search SEC EDGAR for the ticker plus 10-K, or the company investor-relations financials page.
+  - when: Only quote pages come back for a historical question
+    try: Add historical prices or annual results table and prefer Macrotrends-style pages.
+  - when: Two companies with similar names confuse results
+    try: Rerun with the ticker symbol added to the query.

@@ -1,0 +1,129 @@
+# Games: video and board games, player counts, sales, reviews,
+# platforms, mods and esports.
+area: games
+label: Games
+primary_entity: game
+keywords:
+  - video game
+  - minecraft
+  - fortnite
+  - playstation
+  - xbox
+  - nintendo
+  - steam
+  - console
+  - board game
+  - esports
+typical_questions:
+  - How many concurrent players does Fortnite have?
+  - Which Minecraft version has the most downloaded mods?
+  - Is the Steam Deck worth it compared with a gaming laptop?
+  - What is the best-selling console of all time?
+  - Which board game has the most reviews on BoardGameGeek?
+entities:
+  - name: game
+    shapes:
+      - rankings
+      - entities with attributes
+      - over time
+  - name: console
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: platform
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: mod
+    shapes:
+      - entities with attributes
+      - rankings
+measures:
+  - name: concurrent players
+    unit: players
+    shapes:
+      - over time
+      - rankings
+  - name: units sold
+    unit: copies
+    shapes:
+      - rankings
+      - over time
+  - name: review score
+    unit: score out of 100 or 10
+    shapes:
+      - rankings
+  - name: download count
+    unit: downloads
+    shapes:
+      - rankings
+data_need:
+  shape: rankings
+  columns:
+    - game
+    - platform
+    - release date
+    - players or sales
+    - review score
+source_types:
+  - rank: 1
+    type: Game data reference sites
+    examples:
+      - Steam store and SteamDB charts
+      - Metacritic and OpenCritic review aggregates
+    finds: Per-game player, price and review tables with history
+  - rank: 2
+    type: Wikipedia list pages
+    examples:
+      - List of best-selling video game consoles
+      - List of most-played multiplayer games
+    finds: Ranked sales and player tables with citations
+  - rank: 3
+    type: Official platform and publisher pages
+    examples:
+      - Nintendo and PlayStation sales dashboards
+      - game official status pages for live player counts
+    finds: First-party sales figures and live concurrent-player numbers
+  - rank: 4
+    type: Open data and GitHub datasets
+    examples:
+      - Steam API dumps and GitHub player-count CSVs
+      - BoardGameGeek rating datasets on Kaggle
+    finds: Machine-readable panels for players, ratings and mods
+query_patterns:
+  - pattern: "{entity} concurrent players history table"
+    note: Player-count questions need time series, not current snapshots.
+  - pattern: "list of best-selling {entity} table"
+    note: Sales rankings live on Wikipedia list pages and publisher reports.
+  - pattern: "highest rated board games ranking table"
+    note: Rating rankings answer highest-rated questions; communities mirror the data.
+  - pattern: "boardgamegeek ratings dataset github csv"
+    note: When the community blocks automated access, use a ratings dataset mirror.
+  - pattern: "{entity} review score by platform table"
+    note: Aggregates break scores down per platform.
+  - pattern: "{entity} most downloaded mods ranking table"
+    note: Mod rankings come from workshop and mod-site listings.
+good_table:
+  expected_columns:
+    - game
+    - platform
+    - date
+    - players or units sold
+  signals:
+    - One row per game, platform or date with numeric columns
+    - Player counts state region and timestamp (global, EU, daily peak)
+    - Sales units explicit (copies, lifetime vs first week)
+red_flags:
+  - Hype articles with no numbers
+  - Forum threads estimating player counts from vibes
+  - Review scores without vote counts or platform
+  - Pre-order pages presenting wishlists as sales
+fallbacks:
+  - when: Live player counts are behind a widget
+    try: Search SteamDB or Steam charts pages for the game, which publish tables.
+  - when: Sales are only in quarterly reports
+    try: Search the publisher plus investor relations for the platform sales table.
+  - when: BoardGameGeek or similar communities block automated access
+    try: Search GitHub for a BoardGameGeek ratings dataset mirror, or a Wikipedia list of top-rated games.
+  - when: The game exists on many platforms and the question implies one
+    try: Query each platform separately and compare like-for-like rows.

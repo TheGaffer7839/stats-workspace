@@ -1,0 +1,119 @@
+# World news & conflict: wars, ceasefires, displacement,
+# casualties and humanitarian statistics.
+area: world-news-conflict
+label: World News & Conflict
+primary_entity: conflict
+keywords:
+  - war
+  - wars
+  - conflict
+  - conflicts
+  - ceasefire
+  - refugee
+  - refugees
+  - displaced
+  - military
+typical_questions:
+  - How many refugees has Europe taken in since 2021?
+  - Which conflicts have the highest displaced-person counts?
+  - What is the current ceasefire status in Sudan?
+  - How many battles took place in a given week of the war in Ukraine?
+  - Which country spends the most on its military as a share of GDP?
+entities:
+  - name: conflict
+    shapes:
+      - events
+      - over time
+  - name: country
+    shapes:
+      - rankings
+      - entities with attributes
+  - name: displacement flow
+    shapes:
+      - over time
+      - counts by category
+measures:
+  - name: displaced persons
+    unit: people
+    shapes:
+      - over time
+      - rankings
+  - name: refugee admissions
+    unit: people per year
+    shapes:
+      - counts by category
+      - over time
+  - name: military spending
+    unit: USD or percent of GDP
+    shapes:
+      - rankings
+      - over time
+  - name: battle or event count
+    unit: events
+    shapes:
+      - counts by category
+      - over time
+data_need:
+  shape: over time
+  columns:
+    - conflict or country
+    - date
+    - displaced or admissions
+    - source
+source_types:
+  - rank: 1
+    type: UN and humanitarian agencies
+    examples:
+      - UNHCR global appeal and displacement datasets
+      - OCHA situation reports with data annexes
+      - IOM migration statistics
+    finds: Authoritative displacement and admissions tables by origin and host
+  - rank: 2
+    type: Conflict monitors and arms trackers
+    examples:
+      - ACLED conflict event data
+      - Stockholm International Peace Research Institute (SIPRI) military spending database
+    finds: Event-level and spending tables with explicit methodology
+  - rank: 3
+    type: Wikipedia conflict articles and timelines
+    examples:
+      - war articles with casualty and timeline tables
+      - List of wars by death toll pages
+    finds: Compiled tables with citations to primary reports
+  - rank: 4
+    type: Open data portals
+    examples:
+      - Humanitarian Data Exchange (data.humdata.org)
+      - Kaggle and GitHub conflict-event datasets
+    finds: Machine-readable event and displacement panels
+query_patterns:
+  - pattern: "{entity} displacement statistics by year table"
+    note: Agency datasets give per-year rows by origin and host country.
+  - pattern: "{entity} military spending comparison table"
+    note: Spending rankings come from institute databases, not news.
+  - pattern: "{entity} conflict event data table"
+    note: Event counts need monitors' datasets with stated methodology.
+  - pattern: "list of {entity} table"
+    note: Wikipedia list pages rank conflicts and tolls with sources.
+good_table:
+  expected_columns:
+    - conflict or country
+    - date
+    - value
+    - unit
+  signals:
+    - One row per date, country or event with numeric counts
+    - Methodology and coverage window stated (verified vs estimated)
+    - Origin and host distinguished for displacement figures
+red_flags:
+  - Opinion pieces on who is winning with no numbers
+  - Social media claims presented as casualty counts
+  - Maps without underlying data or date ranges
+  - Figures mixing verified and unverified estimates without saying so
+fallbacks:
+  - when: Agency portals are blocked or slow
+    try: Search Wikipedia for the conflict's statistics section and follow its citations to the primary tables.
+  - when: Only news articles come back
+    try: Add the agency name (UNHCR, OCHA, SIPRI, ACLED) and the words data or table.
+  - when: Counts conflict between sources
+    try: Prefer the source with stated methodology and coverage, and report the range.
