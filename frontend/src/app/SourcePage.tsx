@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -80,6 +80,12 @@ export function Provenance({ snap }: { snap: SourceSnapshot }) {
 
 export default function SourcePage() {
   const [snap, setSnap] = useState<SourceSnapshot | "missing" | null>(null);
+  const [adjusted, setAdjusted] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const onAdjustedChange = useCallback((value: boolean) => {
+    setAdjusted(value);
+    setShowOriginal(false);
+  }, []);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -138,7 +144,7 @@ export default function SourcePage() {
           )}
           <span>·</span>
           <span>
-            {snap.profile.n.toLocaleString("en-US")} rows · dataset{" "}
+            {adjusted ? "Original source · " : ""}{snap.profile.n.toLocaleString("en-US")} rows · dataset{" "}
             {snap.dataset_id.slice(0, 8)}
           </span>
         </div>
@@ -150,7 +156,15 @@ export default function SourcePage() {
         {snap.why && <p className={styles.why}>{snap.why}</p>}
 
         {snap.comparison?<EntityComparison data={snap.comparison} question={snap.question}/>:<>
-        {snap.question && <AnswerCard datasetId={snap.dataset_id} question={snap.question} />}
+        {snap.question && <AnswerCard datasetId={snap.dataset_id} question={snap.question} onAdjustedChange={onAdjustedChange} />}
+
+        {adjusted && <div className={styles.card}>
+          <button type="button" className={styles.originalToggle} aria-expanded={showOriginal} aria-controls="original-analysis" onClick={() => setShowOriginal(v => !v)}>
+            <span>{showOriginal ? "Hide" : "Explore"} original analysis · {snap.profile.n.toLocaleString("en-US")} rows</span><ChevronDown size={16}/>
+          </button>
+          <p className={styles.why}>The original cutoff and advanced methods use the unadjusted source, not your current answer.</p>
+        </div>}
+        <div id="original-analysis" hidden={adjusted && !showOriginal}>
 
         {snap.sufficiency && !snap.sufficiency.ok && (
           <div className={styles.banner}>
@@ -202,6 +216,7 @@ export default function SourcePage() {
           numeric={snap.analysis?.numeric ?? null}
           defaultOpen={snap.origin === "demo"}
         />}
+        </div>
         </>}
         <Provenance snap={snap} />
         <div className={styles.links}>
@@ -215,8 +230,8 @@ export default function SourcePage() {
             Open the analysis lab <ArrowUpRight size={13} />
           </Link>
         </div>
-        {snap.analysis&&<p className={styles.fineprint}>
-          Every number on this page was computed by the server for all{" "}
+        {snap.analysis&&(!adjusted||showOriginal)&&<p className={styles.fineprint}>
+          The original cutoff curve was computed by the server for all{" "}
           {snap.analysis?.points.length ?? 0} cutoffs at once; moving the slider
           selects an actual calculated cutoff. A reversal between samples is a bracket, not an exact observed tie. Nothing here
           is fetched on slider movement.

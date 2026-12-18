@@ -9,7 +9,7 @@ import AdjustPanel from "./AdjustPanel";
 import { ThinkingMaze } from "@/components/thinking";
 import styles from "./advanced.module.css";
 
-type Props = { datasetId: string; question: string; lab?: boolean };
+type Props = { datasetId: string; question: string; lab?: boolean; onAdjustedChange?: (adjusted: boolean) => void };
 
 /** A follow-up step: what was typed, and the answer it produced. */
 type Step = { text: string; answer: Answer; datasetId: string; question: string };
@@ -18,7 +18,7 @@ export function AnswerCard(props: Props) {
   return <AnswerBody key={JSON.stringify([props.datasetId, props.question])} {...props} />;
 }
 
-function AnswerBody({ datasetId, question, lab }: Props) {
+function AnswerBody({ datasetId, question, lab, onAdjustedChange }: Props) {
   const [answer, setAnswer] = useState<Answer>();
   const [error, setError] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
@@ -36,6 +36,8 @@ function AnswerBody({ datasetId, question, lab }: Props) {
   const ran = [...steps].reverse().find((s) => s.answer.status === "answered");
   const base = { datasetId: ran?.datasetId ?? datasetId, question: ran?.question ?? question };
   const current = steps.length ? steps[steps.length - 1].answer : answer;
+  const adjusted = !!ran;
+  useEffect(() => { onAdjustedChange?.(adjusted); }, [adjusted, onAdjustedChange]);
 
   return (
     <section className={[styles.root, lab ? styles.lab : ""].join(" ")} aria-label="Answer" aria-live="polite">
@@ -77,7 +79,7 @@ function AnswerBody({ datasetId, question, lab }: Props) {
           />
         )}
       </div>
-      {current?.status === "answered" && !current.view && ran?.answer.followup?.change?.kind !== "measure" && ran?.answer.followup?.change?.kind !== "group" && (
+      {current?.status === "answered" && !current.view && !steps.some(s => s.answer.status === "answered" && (s.answer.followup?.change?.kind === "measure" || s.answer.followup?.change?.kind === "group")) && (
         <DefaultView key={base.datasetId} datasetId={base.datasetId} question={base.question} lab={lab} />
       )}
     </section>

@@ -11,6 +11,9 @@ const display = (s: string) => s.replaceAll("_", " ");
 const numeric = (c: AdjustColumn) => Number.isFinite(c.min) && Number.isFinite(c.max);
 const matches = (c: AdjustColumn, mode: Mode) => mode === "measure" ? c.can_measure :
   mode === "group" ? c.can_group : numeric(c) || !!c.values?.length;
+// Prefer useful group filters over long ID lists and constant columns.
+const filterPriority = (c: AdjustColumn) => c.can_group ? 0 : numeric(c) && c.min !== c.max ? 1 :
+  c.values && c.values.length > 1 && !c.more_values ? 2 : 3;
 
 export default function AdjustPanel({datasetId, busy, onApply}: {
   datasetId: string; busy: boolean;
@@ -36,6 +39,7 @@ function Options({datasetId,busy,onApply}: Parameters<typeof AdjustPanel>[0]) {
     return ()=>{active=false;};
   },[datasetId]);
   const options=columns?.filter(c=>matches(c,mode))??[];
+  if(mode==="filter")options.sort((a,b)=>filterPriority(a)-filterPriority(b));
   const selected=options.find(c=>c.name===column)??options[0];
   const isNumber=selected?numeric(selected):false;
   const valid=!!selected&&(mode!=="filter"||(isNumber?value.trim()!==""&&Number.isFinite(Number(value)):selected.values?.includes(value)));

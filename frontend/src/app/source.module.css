@@ -19,6 +19,8 @@
 
 .card{background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:16px 18px;margin-top:18px}
 .cardTitle{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.originalToggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0;background:none;border:0;color:var(--ink);font:inherit;font-weight:650;text-align:left;cursor:pointer}
+.originalToggle[aria-expanded=true] svg{transform:rotate(180deg)}
 .prov{display:grid;grid-template-columns:118px minmax(0,1fr);row-gap:7px;column-gap:14px;margin:0;font-size:13px}
 .prov dt{color:var(--muted)}
 .prov dd{margin:0;overflow-wrap:anywhere}
