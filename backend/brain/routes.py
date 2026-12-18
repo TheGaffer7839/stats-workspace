@@ -23,7 +23,7 @@ from evidence.discovery import csv_bytes
 from llm.client import ProviderError
 from sources import SourceFetchError, fetch_entry, get_entry, public, _today
 
-from . import quick, decision, research, charts, recommend
+from . import quick, decision, research
 from .interpret import Depth, Interpretation, blocking, interpret
 from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
 
@@ -199,8 +199,10 @@ def table_fact(item: Interpretation, candidates: list[dict], parse) -> tuple[dic
         if not column or not _terms(" ".join([item.measure or "", item.unit or ""])) & _terms(column.replace("_", " ")):
             continue
         fact = quick.frame_fact(df, {}, item, column)
-        if fact:
-            return charts.decorate(fact,{},item), index, df
+        # A lookup that matched no named row can degrade to an unrelated
+        # table maximum. Let the existing passage step look for the value.
+        if fact and not (item.comparison == "lookup" and fact["kind"] == "rank"):
+            return fact, index, df
     return None
 
 
@@ -259,6 +261,23 @@ def reading_json(item: Interpretation, question: str) -> dict:
     return out
 
 
+def with_chart(answer, question, **evidence):
+    """Presentation is optional. Even a serialization failure must leave the answer usable."""
+    if answer.get("status") != "answered":
+        return answer
+    try:
+        from .charts import from_evidence
+
+        chart = from_evidence(answer, question, **evidence)
+        if chart:
+            json.dumps(chart, allow_nan=False)
+            return {**answer, "chart": chart}
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("Skipped optional chart (%s)", type(exc).__name__)
+    return answer
+
+
 def register(app, *, store, discovery, parse):
     decisions = TTL()
     sources_cache = TTL(size=64, seconds=900)
@@ -271,19 +290,12 @@ def register(app, *, store, discovery, parse):
         try:
             decision_id = None
             if body.answer_first:
-                supplied = recommend.supplied(body.question)
-                if supplied:
-                    return {"answer": supplied}
                 plan, answer = decision.decide(client(), body)
                 if answer:
-                    if plan.path=="compute":
-                        answer["chart"]=recommend.recommend(charts.calculation(plan,answer.get("table")),body.question)
-                    return {"answer": answer}
+                    return {"answer": with_chart(answer, body.question, plan=plan)}
                 decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,
                         depth=body.depth)
-            if decision_id and plan.analysis and item.comparison != "over time":
-                item = item.model_copy(update={"comparison":plan.analysis})
         except ProviderError as exc:
             raise HTTPException(503, f"I could not read the question right now: {exc}") from None
         return {"reading": reading_json(item, body.question), "need": need(item), "decision_id": decision_id}
@@ -301,24 +313,13 @@ def register(app, *, store, discovery, parse):
             raise HTTPException(422, "Please ask the question again.")
         plan = saved[1] if saved else None
         estimate = None
-        if item.comparison in charts.ANALYTIC and not blocking(item):
-            try:
-                result = charts.analyse(body.question, item, client(), app.state.http)
-            except (ProviderError, SourceFetchError, LookupError, ValueError):
-                # A catalogue miss still leaves derived and web evidence available.
-                pass
-            else:
-                result["offers"] = decision.offers(plan) if plan else []
-                token = sources_cache.put(uuid4().hex, {"analytic": result, "question": body.question})
-                return {"source_id": token, "route": "analysis", "depth": item.depth,
-                        "need": need(item), "tried": ["Catalogue"]}
         if plan and not blocking(item):
             estimate = research.derived(plan, body.question, item, client(), app.state.http, component)
         if estimate:
             result = {"route":"estimate", "need":need(item), "tried":plan.parts}
         else:
             search = research.Search(discovery,item) if plan else discovery
-            result = source(client(), item, discovery=search, http=app.state.http, today=today)
+            result = source(client(), item, question=body.question, discovery=search, http=app.state.http, today=today)
         if result["route"] == "catalogue":
             pick = result["catalogue"]
             entry = get_entry(pick["entry_id"])
@@ -346,7 +347,7 @@ def register(app, *, store, discovery, parse):
         out["depth"] = item.depth
         return out
 
-    def catalogue_fact(question, item, pick):
+    def catalogue_fact(question, item, pick, evidence=None):
         entry = get_entry(pick["entry_id"])
         params = dict(pick["params"])
         try:
@@ -364,9 +365,6 @@ def register(app, *, store, discovery, parse):
                 f"No data for the current season yet, so this is last season ({params['season']}).")
             pick["params"] = params
         df = pd.DataFrame(fetched.rows, columns=fetched.columns)
-        if entry.id == "fx-frankfurter" and {"start","end"} <= params.keys():
-            # The ECB may return the previous business day for a weekend start.
-            df = df[df.date.between(str(params["start"]),str(params["end"]))]
         if df.empty:
             return None, None, None
         if entry.id == "world-bank":
@@ -387,9 +385,6 @@ def register(app, *, store, discovery, parse):
                 fact.update(kind="lookup", line=f"{row.country} ({row.year}) — {row.indicator}: {quick.fmt(row['value'])} {row.unit}.")
             else:
                 fact["line"] = f"{df.year.iloc[0]} — " + fact["line"]
-        if item.comparison=="over time" and column in df and (entry.id=="fx-frankfurter" or (fact and fact["kind"] in ("series","lookup","rank","mean"))):
-            fact=charts.series(df,column,fetched.units.get(column)) or fact
-        fact=charts.decorate(fact,fetched.units,item)
         has_time = bool(entry.params and {"start", "season", "year"} & set(entry.params.model_fields))
         offers = quick.offers(item, df, column, fact, has_time=has_time)
         prov = public(entry)["provenance"]
@@ -398,6 +393,8 @@ def register(app, *, store, discovery, parse):
         url = meta.get("url") or (fetched.provenance or {}).get("url") or prov.get("url") or prov.get("source_url")
         league = params.get("league") or meta.get("league")
         name = entry.name + (f" · {league}" if league else "")
+        if evidence is not None and fact:
+            evidence.update(fact=fact, item=item, frame=df, units=fetched.units)
         return fact, offers, {"name": name, "url": url, "provenance": dict(prov, url=url),
                               "period": (fact or {}).get("period") or meta.get("period")}
 
@@ -405,7 +402,7 @@ def register(app, *, store, discovery, parse):
         item = read(client(), question)
         if blocking(item):
             return None
-        data = source(client(),item,discovery=research.Search(discovery,item),http=app.state.http)
+        data = source(client(),item,question=question,discovery=research.Search(discovery,item),http=app.state.http)
         if data["route"]=="catalogue" and data["catalogue"]["covers"]=="fully":
             fact,_,src = catalogue_fact(question,item,data["catalogue"])
         else:
@@ -425,19 +422,16 @@ def register(app, *, store, discovery, parse):
         saved = sources_cache.get(body.source_id)
         if saved is None:
             raise HTTPException(404, "This search expired; ask again.")
-        answer = get_answer(saved)
-        if answer.get("chart"):
-            return dict(answer, chart=recommend.recommend(answer["chart"], saved.get("question","")))
-        return answer
+        evidence = {}
+        answer = finish(saved, evidence)
+        return with_chart(answer, saved["question"], **evidence)
 
-    def get_answer(saved):
-        if "analytic" in saved:
-            return saved["analytic"]
+    def finish(saved, evidence):
         question, item, result = saved["question"], saved["item"], saved["result"]
         plan = saved.get("plan")
         if saved.get("estimate"):
             return saved["estimate"]
-        answer = resolve(question,item,result,plan)
+        answer = resolve(question,item,result,plan,evidence)
         # A complete match takes precedence over optional component ideas.
         partial = result.get("catalogue", {}).get("covers") == "partly"
         if plan and (answer["status"]=="missing" or partial) and not blocking(item):
@@ -454,8 +448,8 @@ def register(app, *, store, discovery, parse):
                 try:
                     alt = read(client(), plan.proxy)
                     if not blocking(alt):
-                        other = source(client(),alt,discovery=research.Search(discovery,alt),http=app.state.http)
-                        candidate = resolve(plan.proxy,alt,other,plan)
+                        other = source(client(),alt,question=plan.proxy,discovery=research.Search(discovery,alt),http=app.state.http)
+                        candidate = resolve(plan.proxy,alt,other,plan,evidence)
                         if candidate["status"]=="answered":
                             candidate["line"]="Closest available measure — "+candidate["line"]
                             candidate["caveats"].insert(0,f"This answers “{plan.proxy}” instead of measuring {item.measure} directly.")
@@ -466,7 +460,7 @@ def register(app, *, store, discovery, parse):
             answer["line"]=f"I couldn’t verify {item.measure or item.restatement}. A reliable answer needs {result['need']['summary']}."
         return answer
 
-    def resolve(question,item,result,plan):
+    def resolve(question,item,result,plan,evidence):
         route = result["route"]
         if not plan and item.depth == "analysis" and route == "catalogue":
             pick = result["catalogue"]
@@ -482,7 +476,7 @@ def register(app, *, store, discovery, parse):
             pick = result["catalogue"]
             notes += pick.get("notes", [])
             try:
-                fact, offers, src = catalogue_fact(question, item, pick)
+                fact, offers, src = catalogue_fact(question, item, pick, evidence)
                 notes += [n for n in pick.get("notes", []) if n not in notes]
                 problem = None if fact else "no value matched the question"
             except (SourceFetchError, ValueError, LookupError) as exc:
@@ -492,12 +486,12 @@ def register(app, *, store, discovery, parse):
             if not fact:
                 # One more pick, told what failed: another entry may hold the same answer.
                 try:
-                    second = choose_catalogue(client(), item, result["need"], tried={pick["entry_id"]: problem})
+                    second = choose_catalogue(client(), item, result["need"], question=question, tried={pick["entry_id"]: problem})
                 except ProviderError:
                     second = None
                 if second:
                     try:
-                        fact, offers, src = catalogue_fact(question, item, second)
+                        fact, offers, src = catalogue_fact(question, item, second, evidence)
                         if fact:
                             pick = second
                             notes = [n for n in notes if not n.startswith("Covers only part")]
@@ -510,7 +504,7 @@ def register(app, *, store, discovery, parse):
                 if fact.get("scope"):
                     notes.append(fact["scope"])
                 table = pd.DataFrame(fact["rows"]).head(5).astype(object)
-                return {"status": "answered", "line": fact["line"], "kind": fact["kind"], "chart":fact.get("chart"),
+                return {"status": "answered", "line": fact["line"], "kind": fact["kind"],
                         "source": src, "offers": offers, "caveats": notes,
                         "table": {"columns": list(table.columns),
                                   "rows": table.where(table.notna(), None).values.tolist()},
@@ -525,13 +519,14 @@ def register(app, *, store, discovery, parse):
         found = table_fact(item, candidates, parse) if not blocking(item) else None
         if found:
             fact, index, df = found
+            evidence.update(fact=fact, item=item, frame=df)
             c = candidates[index]
             table = pd.DataFrame(fact["rows"]).head(5).astype(object)
             nxt = {"kind": "web", "preview_id": c["preview_id"], "title": c["title"], "url": c["url"]} \
                 if c.get("preview_id") else None
             if fact.get("scope"):
                 notes.append(fact["scope"])
-            return {"status": "answered", "line": fact["line"], "kind": fact["kind"], "chart":fact.get("chart"),
+            return {"status": "answered", "line": fact["line"], "kind": fact["kind"],
                     "source": {"name": c["title"], "url": c["url"]},
                     "offers": quick.offers(item, df, fact["column"], fact, has_time=False), "caveats": notes,
                     "table": {"columns": list(table.columns), "rows": table.where(table.notna(), None).values.tolist()},

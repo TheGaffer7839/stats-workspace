@@ -317,7 +317,7 @@ def games(p, http, standings):
             )
     rows = []
     for team, c in stats.items():
-        for name in ("wins", "draws", "losses", "played"):
+        for name in ("wins", "draws", "losses", "played", "scored", "conceded"):
             c[name] = c["home_" + name] + c["away_" + name]
         for side in ("home_", "away_", ""):
             n = c[side + "played"]
@@ -341,7 +341,7 @@ def games(p, http, standings):
 STATS = {
     "points": "points",
     "win_pct": "percent",
-    **numbers("played wins draws losses"),
+    **numbers("played wins draws losses scored conceded"),
 }
 for side in ("home", "away"):
     STATS.update(

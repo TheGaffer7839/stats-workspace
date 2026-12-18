@@ -50,8 +50,6 @@ def combine(plan, question, parts):
         line, table = calculate(plan, question, values)
     except (ValueError, DecimalException):
         return None
-    from .charts import calculation
-    chart = calculation(plan, table)
     table["rows"] = [
         [f"p{i + 1}", part["label"], part.get("period", ""), str(part["value"])]
         for i, part in enumerate(parts)
@@ -60,7 +58,6 @@ def combine(plan, question, parts):
         "status": "answered",
         "line": "Estimate — " + line,
         "kind": "estimate",
-        "chart": dict(chart, table=table) if chart else None,
         "table": table,
         "source": {"name": "Combined published observations"},
         "references": [part["source"] for part in parts],

@@ -50,7 +50,12 @@ PAGEVIEW_WORDS = re.compile(r"\b(page ?views?|views|wikipedia|wiki)\b", re.IGNOR
 FOOTBALL_WORDS = re.compile(
     r"\b(premier league|\bepl\b|\bpl\b|soccer|football|pass share|possession)\b", re.IGNORECASE
 )
-SEASON = re.compile(r"\b2015/?16\b|\b15/?16\b|\b2015\b")
+SEASON = re.compile(r"\b(?:2015\s*[/–—-]\s*(?:20)?16|15[/–—-]16|2015\s+to\s+2016)\b", re.I)
+
+
+def pinned_season(question: str) -> bool:
+    return bool(SEASON.search(question)) and not ({int(y) for y in YEAR.findall(question)} - {2015, 2016})
+
 PLACE = re.compile(r"\b(?:in|at|for)\s+[\"'“]?([A-Z][A-Za-z .'\-]{1,45})")
 
 # Words that end a captured place or title run.
@@ -265,7 +270,7 @@ def fast_path(question: str, http=None) -> SourceProposal | None:
             why=f"Pageviews question with no recognizable article title; name the page, {start:%Y-%m} to {end:%Y-%m}.",
         )
 
-    if FOOTBALL_WORDS.search(q) and not WEATHER_WORDS.search(q) and re.search(r"\b(possession|pass share)\b", q, re.I) and re.search(r"\b(win|wins|winning|won|beat|opponent|opponents)\b", q, re.I):
+    if pinned_season(q) and FOOTBALL_WORDS.search(q) and not WEATHER_WORDS.search(q) and re.search(r"\b(possession|pass share)\b", q, re.I) and re.search(r"\b(win|wins|winning|won|beat|opponent|opponents)\b", q, re.I):
         years = {int(y) for y in YEAR.findall(q)}
         # A general possession question or an explicit Premier League/pass
         # share query fits. A named club elsewhere does not establish scope.
@@ -275,10 +280,9 @@ def fast_path(question: str, http=None) -> SourceProposal | None:
             return None
         if years - {2015, 2016}:
             return None
-        note = "" if SEASON.search(q) else " (only the 2015/16 season is pinned in this catalogue)"
         return SourceProposal(
             entry_id="football-pl-2015-16", params={},
-            why="Premier League possession/win question; using the pinned 2015/16 snapshot" + note + ".",
+            why="Premier League possession/win question; using the pinned 2015/16 snapshot.",
         )
     return None
 
@@ -323,7 +327,8 @@ def suggest(client, question: str, http=None) -> SourceProposal:
         return SourceProposal(entry_id=None, fallback=_fallback(question),
                               why="No catalogue entry matches this question.", matched="none")
     # Catalogue examples are UI copy, never selection inputs.
-    entries = [{k: v for k, v in item.items() if k != "example"} for item in list_entries()]
+    entries = [{k: v for k, v in item.items() if k != "example"} for item in list_entries()
+               if item["id"] != "football-pl-2015-16" or pinned_season(question)]
     payload = {"question": question, "entries": entries}
     try:
         raw = structured(client, _Model, SELECT_INSTRUCTION, payload, 400)
@@ -336,7 +341,7 @@ def suggest(client, question: str, http=None) -> SourceProposal:
         entry = None
     if entry is not None and entry.id == "football-pl-2015-16":
         years = {int(y) for y in YEAR.findall(question)}
-        if years - {2015, 2016} or not re.search(r"\b(premier league|EPL|pass share)\b", question, re.I) or re.search(r"\b(world cup|champions league|IPL|la liga|bundesliga|serie a|ligue 1)\b", question, re.I):
+        if not pinned_season(question) or years - {2015, 2016} or not re.search(r"\b(premier league|EPL|pass share)\b", question, re.I) or re.search(r"\b(world cup|champions league|IPL|la liga|bundesliga|serie a|ligue 1)\b", question, re.I):
             entry = None
     if entry is not None and entry.id == "wikipedia-pageviews" and re.search(r"\b(youtube|tiktok|instagram)\b", question, re.I) and not re.search(r"\b(wikipedia|wiki)\b", question, re.I):
         entry = None

@@ -6,8 +6,7 @@ from brain import charts, recommend
 
 
 def pick(q):
-    result = recommend.supplied(q)
-    c = result["chart"]
+    c = recommend.supplied_chart(q)
     assert c["why"] and all(a["why"] for a in c["alternatives"])
     return c
 
@@ -90,4 +89,4 @@ def test_map_coverage_and_ranking():
     ],
 )
 def test_bad_rows_are_not_plotted(q):
-    assert recommend.supplied(q) is None
+    assert recommend.supplied_chart(q) is None

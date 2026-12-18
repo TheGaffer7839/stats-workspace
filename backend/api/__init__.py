@@ -320,7 +320,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
                 proposal = SourceProposal(entry_id=None, why=stop[0].message, fallback="text", matched="none")
             else:
                 need = data_need(item)
-                pick = choose_catalogue(app.state.llm, item, need)
+                pick = choose_catalogue(app.state.llm, item, need, question=body.question)
                 if pick:
                     proposal = SourceProposal(entry_id=pick["entry_id"], params=pick["params"], why=pick["why"],
                                               fallback="none", matched="model")

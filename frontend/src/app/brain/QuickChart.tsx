@@ -1,6 +1,6 @@
 "use client";
 
-import {useState} from "react";
+import {Component, useState} from "react";
 import {Activity, ArrowRight, BarChart3, Calculator, ChartScatter, ListOrdered, Rows3, SlidersHorizontal, TrendingUp} from "lucide-react";
 import {ShapeView} from "@/components/advanced/ShapeViews";
 import type {ViewData} from "@/lib/advanced";
@@ -133,7 +133,20 @@ function Plot({c}:{c:Display}) {
   </div>)}</div>;
 }
 
-export default function QuickChart({chart:c}:{chart:ChartData}) {
+// A presentation failure must never unmount the answer or its sources.
+class ChartBoundary extends Component<{chart:ChartData}, {failed:boolean}> {
+  state = {failed:false};
+  static getDerivedStateFromError() { return {failed:true}; }
+  render() {
+    return this.state.failed ? null : <ChartBody chart={this.props.chart}/>;
+  }
+}
+
+export default function QuickChart({chart}:{chart:ChartData}) {
+  return <ChartBoundary key={chart.kind+chart.title+chart.value} chart={chart}/>;
+}
+
+function ChartBody({chart:c}:{chart:ChartData}) {
   const [detail,setDetail]=useState<"stats"|"rows"|null>(null);
   const [index,setIndex]=useState(0);
   const choices=[c,...(c.alternatives??[])];

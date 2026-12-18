@@ -277,7 +277,6 @@ def timeline(df, question, percent):
     totals = values.sum(axis=1)
     last = df.iloc[-1]
     leader = values.iloc[-1].idxmax()
-    line = f"In {last.iloc[0]}, {leader} was highest at {charts.number(last[leader])}{'%' if percent else ''}."
     if (
         SHARES.search(question)
         and values.min().min() >= 0
@@ -318,10 +317,10 @@ def timeline(df, question, percent):
         ],
         table=charts.table(df),
     )
-    return line, choose(c, options, kind)
+    return choose(c, options, kind)
 
 
-def supplied(question):
+def supplied_chart(question):
     """Read a short delimited table or labeled shares, never infer missing cells."""
     prompt, sep, body = question.partition("?")
     if not sep or not body.strip():
@@ -365,12 +364,6 @@ def supplied(question):
         or df.iloc[:, 1:].abs().max().max() > 1e100
     ):
         return None
-    result = {
-        "status": "answered",
-        "source": {"name": "Your supplied rows"},
-        "offers": [],
-        "caveats": [],
-    }
     if (
         len(header) == 3
         and re.search(
@@ -380,13 +373,12 @@ def supplied(question):
         and SPREAD.search(prompt)
     ):
         try:
-            result.update(
-                charts.statistics(df, header[1:], header[1:], key, "Your observations")
+            result = charts.statistics(
+                df, header[1:], header[1:], key, "Your observations"
             )
         except ValueError:
             return None
-        result["chart"] = recommend(result["chart"], prompt)
-        return result
+        return recommend(result["chart"], prompt)
     if key.lower() in ("year", "month", "date", "week", "quarter", "day", "time"):
         import calendar
 
@@ -402,14 +394,14 @@ def supplied(question):
             return None
         df = df.loc[dates.sort_values().index]
         if len(header) > 2:
-            line, c = timeline(df, prompt, percent)
+            return timeline(df, prompt, percent)
         else:
             fact = charts.series(
                 df, col, col + " (%)" if percent else col, ordered_by=key
             )
             if not fact:
                 return None
-            line, c = fact["line"], recommend(fact["chart"], prompt)
+            return recommend(fact["chart"], prompt)
     elif len(header) == 2:
         ordered = df.sort_values(
             col,
@@ -419,9 +411,6 @@ def supplied(question):
         )
         first = ordered.iloc[0]
         suffix = "%" if percent else ""
-        line = f"{first[key]} {'is lowest' if first[col] < ordered[col].iloc[-1] else 'leads'} at {charts.number(first[col])}{suffix}."
-        if percent and SHARES.search(prompt):
-            line += f" The listed shares total {charts.number(math.fsum(df[col]))}%."
         c = charts.card(
             "bars",
             col,
@@ -438,4 +427,4 @@ def supplied(question):
         c = recommend(c, prompt)
     else:
         return None
-    return dict(result, kind=c["kind"], line=line, chart=c)
+    return c

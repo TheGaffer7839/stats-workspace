@@ -276,7 +276,7 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         line = (f"{'Lowest' if low else 'Highest'} {measure}{when(top)}: {name_of(top)} with "
                 f"{fmt(top[column])}{unit_text}." + (f" Next: {rest}." if rest else ""))
         return {"line": line, "value": float(top[column]), "kind": "rank",
-                "rows": [r for _, r in ordered.iterrows()], "column": column}
+                "rows": [r for _, r in ordered.iloc[:3].iterrows()], "column": column}
     if not labels and tcol:
         ordered = clean.sort_values(tcol)
         last, first = ordered.iloc[-1], ordered.iloc[0]

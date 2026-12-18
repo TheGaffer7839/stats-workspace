@@ -12,11 +12,15 @@ Read the plain answer first. A soft indigo panel pairs one number with a visual.
 | Distribution | Equal-width histogram with the median bin highlighted | Median and valid sample size | Inspect quartiles and range, then open underlying rows | Compare another group or period |
 | User numbers | Step sequence highlighting the result, or costs immediately before and after crossover | Computed result or first cheaper use | Trace each operation and input | Ask a what-if with changed assumptions |
 
+## Answer first
+
+The calculator, decision, research and evidence paths finish before presentation. The chart helper receives the completed answer and any verified rows already in memory. It cannot ask the model for another reading or fetch more rows. A failure in chart preparation, JSON encoding or rendering leaves the original answer available. The browser checks below describe the earlier prototype. In particular, an input table cannot short-circuit calculation, and a relationship chart requires two identifiable measures in the same evidence.
+
 ## Evidence and interaction
 
 - The client draws geometry. Python selects rows, orders categories, computes the statistics, histogram bins and fitted endpoints, and returns the evidence used. No generated code or model-provided chart values.
 - Use the existing per-shape view payloads from 838ef9d and renderers from 58cbd86 for time and head-to-head. Keep charts local to the answer so expanding a detail never searches again.
-- A new question uses the same brain. Show a source and any exclusions. A second measure must match the same observation. Join country indicators on country code and reporting year. Reject constant columns, missing pairs and unverified data. Never use a quoted passage as a statistical sample.
+- A new question uses the same brain. Show a source and any exclusions. A second measure must match the same observation. Use only pairs already present in the evidence. Reject constant columns, missing pairs and unverified data. Never use a quoted passage as a statistical sample.
 - Definitions and clarifications stay text only. A comparison without suitable data explains what is missing.
 
 ## Ten questions selected before prototyping
@@ -70,7 +74,7 @@ Start asks Python for one recommended display, a one-line reason and the valid a
 
 The bundled outlines in `backend/brain/world.json` are rounded equirectangular SVG paths from [Natural Earth 1:110m admin-0 countries](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_admin_0_countries.geojson), public domain. Unmatched territories are never assigned another country's data.
 
-For a small supplied table, put a question mark before the header and separate rows with semicolons or newlines. Use commas or tabs between columns. The first column identifies observations or periods. Supply comparable series in the same unit. Short lists of labeled percentages are supported too. This parser works within Start's existing 400-character limit.
+When the calculator has answered and supplied a table, a last-resort display can read the question's labeled rows. For that format, put a question mark before the header and separate rows with semicolons or newlines. Use commas or tabs between columns. The first column identifies observations or periods. Supply comparable series in the same unit. Short lists of labeled percentages are supported too. This parser works within Start's existing 400-character limit.
 
 ### Recommender browser checks
 
@@ -88,3 +92,20 @@ The following ten Start questions used the isolated ports 3200 and 8200. Screens
 | rec-08-histogram | What is the spread of delivery times in minutes? Trip,Minutes; A,12; B,17; C,14; D,13; E,28; F,18; G,20; H,16; I,22 |
 | rec-09-map | Map urban population share across countries in 2023. |
 | rec-10-figure | What was the GDP per capita of Uruguay in 2022? |
+
+## Answer parity check against 3635bcc
+
+I ran this same set through the live interpret, source and answer endpoints in separate processes on port 8200. Each process used the original question for the full flow. Timing includes remote providers. The baseline median-age result was recorded on a rerun because the timing script first tried to read a field on a null follow-up.
+
+1. A video subscription costs $14 per month or $145 per year. Which costs less over 12 months and by how much?
+2. I shipped 460 orders and 23 were returned. What percentage were returned?
+3. What does median age mean?
+4. What is the median age of the world's population?
+5. Which Premier League club has scored the most goals this season?
+6. Compare the populations of Belgium and Austria in 2023.
+7. Which countries had the highest GDP per capita in 2022?
+8. How did the Canadian dollar change against the US dollar over the last 30 days?
+9. Are daily high temperatures related to daily low temperatures in Madrid in June 2025?
+10. How many visits make a $36 membership plus $5 per visit cheaper than paying $11 per visit?
+
+Both runs returned an answer for all ten. Median latency was 7.8 seconds for 3635bcc and 6.5 seconds with optional charts. The definition and world median age stayed text-only. The weather answer on both versions described just one series. The chart added a correlation of +0.832 from 30 paired days. The currency answers used reciprocal quote conventions. The baseline gave a partial club result, while the current standings gave a tie at 30 after adding home and away goals.

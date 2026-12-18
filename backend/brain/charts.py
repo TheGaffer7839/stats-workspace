@@ -5,19 +5,10 @@ import re
 
 import numpy as np
 import pandas as pd
-from pydantic import Field
 from scipy import stats
 
 from advanced import views
-from contract import Model
-from llm.client import structured
-from sources import _today, fetch_entry, get_entry, public
-from sources.public_data import INDICATORS
-
 from . import quick
-from .source import _clean_params, cards
-
-ANALYTIC = ("relationship", "distribution")
 
 
 def table(df):
@@ -133,14 +124,6 @@ def decorate(fact, units, item):
         if len(rows) < 2:
             return fact
         pair = fact["kind"] == "versus"
-        if pair and len(rows) == 2 and {"indicator", "year"} <= set(rows.columns):
-            first, second = rows.iloc[0], rows.iloc[1]
-            fact["line"] = (
-                f"{first[label]} and {second[label]} had equal {item.measure} in {first.year}."
-                if first[col] == second[col]
-                else f"{first[label]} had higher {item.measure} than {second[label]} in {first.year}."
-            )
-
         gap = abs(rows[col].iloc[0] - rows[col].iloc[1])
         info = [
             ("Observations", len(rows)),
@@ -361,97 +344,100 @@ def statistics(df, columns, labels, key, scope):
     }
 
 
-class Selection(Model):
-    entry_id: str
-    params: dict = Field(default_factory=dict)
-    columns: list[str] = Field(max_length=2)
+def from_evidence(
+    answer, question, *, plan=None, fact=None, item=None, frame=None, units=None
+):
+    """Only local observations can decorate an already completed answer."""
+    from . import recommend
 
-
-def analyse(question, item, client, http):
-    count = 2 if item.comparison == "relationship" else 1
-    choice = structured(
-        client,
-        Selection,
-        "Select one matching catalogue and parameters. Copy exact identifiers without parentheses or units. Use exactly the requested number of distinct numeric column names, in question order. For world-bank use indicator codes as columns instead of value; supply the year in params. Use the requested place and ISO dates for daily data. Require identical scope. Do not substitute concepts. If unavailable set entry_id to empty and columns to [].",
-        {
-            "question": question,
-            "count": count,
-            "period": item.time.model_dump(mode="json"),
-            "entries": cards(),
-            "indicators": INDICATORS,
-        },
-        400,
-    )
-    entry = get_entry(choice.entry_id)
-    columns = [c.split(" (")[0].strip() for c in choice.columns]
-    if not entry or len(set(columns)) != count or len(columns) != count:
-        raise ValueError("No matching measures in the catalogue.")
-    params, _ = _clean_params(entry, choice.params, _today(), item)
-    refs = []
-    if entry.id == "world-bank":
-        frame = None
-        labels = []
-        for code in columns:
-            if code not in INDICATORS:
-                raise ValueError("Unknown indicator.")
-            data = fetch_entry(entry.id, dict(params, indicator=code), http)
-            rows = pd.DataFrame(data.rows, columns=data.columns)
-            part = rows[["country", "iso3", "year", "value"]].rename(
-                columns={"value": code}
-            )
-            frame = (
-                part
-                if frame is None
-                else frame.merge(
-                    part.drop(columns="country"),
-                    how="outer",
-                    on=["iso3", "year"],
-                    validate="one_to_one",
+    if answer.get("kind") == "compute":
+        c = calculation(plan, answer.get("table"))
+        if c is None and answer.get("table"):
+            return recommend.supplied_chart(question)
+    elif answer.get("kind") == "estimate":
+        evidence = answer["table"]
+        steps = [{"name": r[1], "value": str(r[-1])} for r in evidence["rows"]]
+        c = card(
+            "steps",
+            "Calculation",
+            steps[-1]["name"],
+            steps[-1]["value"],
+            [(r[1], r[2]) for r in evidence["rows"]],
+            steps=steps,
+            table=evidence,
+        )
+    elif fact is not None:
+        c = None
+        units = units or {}
+        column = fact["column"]
+        if frame is not None and column in frame:
+            if item.comparison == "relationship":
+                # Only use the two measures when both can be identified in the
+                # source. Never pick arbitrary numeric columns or request more data.
+                numeric = list(frame.select_dtypes(include="number"))
+                cols = [
+                    k
+                    for k in numeric
+                    if k not in quick.TIME
+                    and re.search(
+                        r"\b" + re.escape(k.replace("_", " ")) + r"\b", question, re.I
+                    )
+                ]
+                # Resolve source field names against the original wording only.
+                for k in numeric:
+                    m = re.fullmatch(r"temperature_2m_(min|max|mean)", k)
+                    if m and re.search(r"\btemperatures?\b", question, re.I):
+                        terms = {
+                            "min": "low|lows|min|minimum",
+                            "max": "high|highs|max|maximum",
+                            "mean": "mean|average",
+                        }
+                        if (
+                            re.search(r"\b(?:" + terms[m[1]] + r")\b", question, re.I)
+                            and k not in cols
+                        ):
+                            cols.append(k)
+                if len(cols) == 2:
+                    key = quick.time_column(frame) or next(
+                        iter(quick.label_columns(frame, numeric)), None
+                    )
+                    if key:
+                        return recommend.recommend(
+                            statistics(
+                                frame,
+                                cols,
+                                [
+                                    k.replace("_", " ") + f" ({units[k]})"
+                                    if units.get(k)
+                                    else k
+                                    for k in cols
+                                ],
+                                key,
+                                "Paired observations",
+                            )["chart"],
+                            question,
+                        )
+                return None
+            if fact["kind"] == "series" or item.comparison == "over time":
+                trend = series(frame, column, units.get(column))
+                if trend and trend["value"] == fact["value"]:
+                    c = trend["chart"]
+            if (
+                fact["kind"] == "rank"
+                and not fact.get("scope")
+                and len(frame) > len(fact["rows"])
+            ):
+                # Preserve the brain's short preview; expand only if the source
+                # has the same ungrouped ranking and a single observation period.
+                ordered = frame.dropna(subset=[column]).sort_values(
+                    column, ascending=item.direction == "lowest"
                 )
-            )
-            label, unit = INDICATORS[code]
-            labels.append(f"{label} ({unit})")
-            refs.append({"name": "World Bank · " + label, "url": data.meta["url"]})
-        if frame.year.nunique() != 1:
-            raise ValueError("The measures do not cover the same year.")
-        key = "country"
-        scope = f"Reporting countries · {frame.year.iloc[0]}"
+                if not quick.time_column(frame) and pd.DataFrame(fact["rows"]).equals(
+                    ordered.head(len(fact["rows"]))
+                ):
+                    fact = dict(fact, rows=[r for _, r in ordered.iterrows()])
+        if c is None:
+            c = decorate(dict(fact), units, item).get("chart")
     else:
-        approved = {c["name"] for c in entry.schema if c["kind"] == "quantity"}
-        if not set(columns) <= approved:
-            raise ValueError("The requested fields did not match the table schema.")
-        data = fetch_entry(entry.id, params, http)
-        frame = pd.DataFrame(data.rows, columns=data.columns)
-        key = next((c for c in data.columns if c not in approved), None)
-        if not key:
-            raise ValueError("No row labels.")
-        labels = [
-            c.replace("_", " ")
-            .replace("temperature 2m mean", "mean temperature")
-            .replace("precipitation sum", "total precipitation")
-            + (f" ({data.units[c]})" if data.units.get(c) else "")
-            for c in columns
-        ]
-        scope = (
-            " · ".join(
-                str(params.get(c))
-                for c in ("place", "start", "end", "season", "year")
-                if params.get(c)
-            )
-            or entry.name
-        )
-        refs = [
-            {
-                "name": entry.name,
-                "url": data.meta.get("url") or public(entry)["provenance"].get("url"),
-            }
-        ]
-    result = statistics(frame, columns, labels, key, scope)
-    if "iso3" in frame and count == 1:
-        from .recommend import geography
-
-        result["chart"]["geo"] = geography(
-            frame.dropna(subset=columns), key, columns[0]
-        )
-    result.update(source=refs[0], references=refs[1:])
-    return result
+        return None
+    return recommend.recommend(c, question)

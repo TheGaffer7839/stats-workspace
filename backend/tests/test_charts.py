@@ -76,43 +76,20 @@ def test_calculation_trace_uses_real_results():
     ]
 
 
-def test_join_pairs_on_year_and_identity(monkeypatch):
-    a, b = "SP.DYN.LE00.IN", "SP.POP.TOTL"
-    monkeypatch.setattr(
-        charts,
-        "structured",
-        lambda *args: charts.Selection(
-            entry_id="world-bank", columns=[a, b], params={"year": 2022}
-        ),
+def test_relationship_only_draws_measures_in_existing_rows():
+    frame = pd.DataFrame(
+        {"place": list("abcd"), "height": [1, 2, 3, 4], "weight": [2, 4, 6, None]}
     )
-
-    def fetch(_, params, http):
-        first = params["indicator"] == a
-        rows = (
-            [
-                ["A", "AAA", 2022, 1],
-                ["B", "BBB", 2022, 2],
-                ["C", "CCC", 2022, 3],
-                ["D", "DDD", 2022, 4],
-            ]
-            if first
-            else [["C", "CCC", 2022, 6], ["B", "BBB", 2022, 4], ["A", "AAA", 2022, 2]]
-        )
-        return SimpleNamespace(
-            columns=["country", "iso3", "year", "value"],
-            rows=rows,
-            meta={"url": "https://example.org"},
-        )
-
-    monkeypatch.setattr(charts, "fetch_entry", fetch)
-    item = SimpleNamespace(
-        comparison="relationship",
-        time=SimpleNamespace(model_dump=lambda **kw: {}, end=None, default_used=False),
+    evidence = dict(
+        fact={"column": "height"},
+        frame=frame,
+        item=SimpleNamespace(comparison="relationship"),
     )
-    result = charts.analyse("Relationship", item, None, None)
-    assert result["chart"]["value"] == "+1.000"
-    assert len(result["chart"]["points"]) == 3
-    assert len(result["references"]) == 1
+    chart = charts.from_evidence({}, "Does height correlate with weight?", **evidence)
+    assert chart["value"] == "+1.000" and len(chart["points"]) == 3
+    assert (
+        charts.from_evidence({}, "Does height correlate with age?", **evidence) is None
+    )
 
 
 def test_unused_steps_never_reach_chart_or_evidence():
@@ -147,6 +124,6 @@ def test_world_bank_comparison_uses_scoped_values():
         "rows": [row for _, row in frame.iterrows()],
     }
     result = charts.decorate(fact, {}, SimpleNamespace(unit="%", measure="growth"))
-    assert "2024" in result["line"]
+    assert "line" not in result
     assert result["chart"]["value"] == "10"
     assert result["chart"]["view"]["entities"] == ["East", "West"]
