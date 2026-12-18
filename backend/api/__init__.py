@@ -22,10 +22,26 @@ from llm.planning import (
 from registry import METHODS
 from registry.catalogue import catalogue
 from store import Store
+from textdata import TextRequest, make_preview, to_csv
+from textdata import units as text_units
 
 
 class Changes(Model):
     params: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class TextConfirm(Model):
+    session_id: str | None = None
+
+
+def profile_of(raw):
+    df = parse(raw)
+    return {
+        "columns": list(df),
+        "dtypes": df.dtypes.astype(str).to_dict(),
+        "missing": df.isna().sum().to_dict(),
+        "n": len(df),
+    }
 
 
 class Run(Changes):
@@ -104,16 +120,29 @@ def create_app(path=None, llm_client=None):
         raw = file.file.read(10 * 1024 * 1024 + 1)
         if len(raw) > 10 * 1024 * 1024:
             raise HTTPException(413, "CSV exceeds 10 MiB")
-        df = parse(raw)
-        return dict(
-            **store.upload(raw, session_id),
-            profile={
-                "columns": list(df),
-                "dtypes": df.dtypes.astype(str).to_dict(),
-                "missing": df.isna().sum().to_dict(),
-                "n": len(df),
-            },
-        )
+        profile = profile_of(raw)
+        return dict(**store.upload(raw, session_id), profile=profile)
+
+    @app.post("/datasets/from-text")
+    def from_text(body: TextRequest):
+        """Preview a table read from plain text. Nothing is stored as a dataset yet."""
+        if body.session_id is not None:
+            store.session_exists(body.session_id)
+        preview = make_preview(app.state.llm, body)
+        store.save_preview(preview)
+        return preview
+
+    @app.post("/datasets/from-text/{id}/confirm")
+    def confirm_text(id: str, body: TextConfirm | None = None):
+        preview, _ = store.preview(id)
+        if preview["status"] == "unreadable":
+            raise HTTPException(422, "Nothing readable to save; edit the text and try again.")
+        raw = to_csv(preview)
+        sid = (body.session_id if body else None) or preview.get("session_id")
+        units = text_units(preview)
+        info, created = store.confirm_preview(id, raw, sid, units)
+        return dict(**info, profile=profile_of(raw), units=units,
+                    source="text", created=created)
 
     def execute(body, parent=None):
         if body.method not in METHODS:
@@ -180,7 +209,12 @@ def create_app(path=None, llm_client=None):
         if ds["session_id"] != body.session_id:
             raise HTTPException(404, "Dataset not found in session")
         try:
-            item = make_plan(app.state.llm, body.question, parse(ds["file"]))
+            item = make_plan(
+                app.state.llm,
+                body.question,
+                parse(ds["file"]),
+                store.units(body.dataset_id),
+            )
         except InvalidPlan as exc:
             raise HTTPException(422, detail=exc.args[0]) from exc
         store.save_plan(body.dataset_id, item)

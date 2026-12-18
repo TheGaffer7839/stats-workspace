@@ -1,4 +1,5 @@
 import json
+import re
 from uuid import uuid4
 
 import numpy as np
@@ -8,6 +9,7 @@ from contract import Design, Model, Sampling, Variable, optional
 from llm.client import structured
 from registry import METHODS, WelchParams
 from registry.catalogue import catalogue, roles
+from textdata.units import threshold_from_question
 
 
 class PlanRequest(Model):
@@ -64,8 +66,9 @@ class Confirmation(Model):
     column_roles: dict[str, str] | None = optional()
 
 
-def profile(df):
+def profile(df, units=None):
     return {
+        "units": units or {},
         "columns": list(df),
         "n": len(df),
         "dtypes": df.dtypes.astype(str).to_dict(),
@@ -187,8 +190,16 @@ PLAN_INSTRUCTION = (
     "Map every role of a method to an exact column name. "
     "sampling must be one of each method's designs; reasoning: one sentence. "
     "At most 2 clarifying questions, only if needed; at most 3 short assumptions. "
-    "Never invent a reference mean or population SD. params must be {} unless the method lists required_params; then give only those."
+    "Never invent a reference mean or population SD. params must be {} unless the method lists required_params; then give only those. "
+    "For questions about chance, how likely, odds or probability, rank empirical_threshold, distribution_tail and, "
+    "when the question names a group or condition (such as a weekday), conditional_probability with condition_value. "
+    "Their params are threshold (a number in the column unit from profile.units) and direction ('above' or 'below')."
 )
+
+PROBABILITY = re.compile(
+    r"\b(chance|chances|probab\w*|how likely|likelihood|odds|risk of)\b", re.IGNORECASE
+)
+PROBABILITY_METHODS = ("empirical_threshold", "conditional_probability", "distribution_tail")
 
 
 def check_plan(plan, df):
@@ -205,12 +216,12 @@ def check_plan(plan, df):
     return valid, reasons
 
 
-def make_plan(client, question, df):
+def make_plan(client, question, df, units=None):
     key = uuid4().hex
     payload = {
         "plan_id": key,
         "question": question,
-        "profile": profile(df),
+        "profile": profile(df, units),
         "catalogue": compact_catalogue(df),
     }
     for attempt in range(2):
@@ -224,15 +235,122 @@ def make_plan(client, question, df):
             "rejected": reasons or ["No candidates proposed"],
             "request": "Every candidate was rejected. Propose valid candidates.",
         }
+    plan = plan.model_copy(update={"plan_id": key, "question": question})
+    if PROBABILITY.search(question):
+        valid = probability_hints(plan, valid, df, units or {})
     if not valid:
         raise InvalidPlan(reasons or ["No candidates proposed"])
     return plan.model_copy(
-        update={
-            "plan_id": key,
-            "question": question,
-            "candidates": [valid[i] for i in sorted(valid)],
-        }
+        update={"candidates": [valid[i] for i in sorted(valid)]}
     )
+
+
+def mentioned_level(question, df, kinds):
+    """A categorical level named in the question, e.g. 'Saturday' in a day column."""
+    q = question.lower()
+    for name, k in kinds.items():
+        if "numeric" in k:
+            continue
+        for level in df[name].dropna().astype(str).str.strip().unique():
+            if len(level) > 1 and re.search(rf"\b{re.escape(level.lower())}\b", q):
+                return name, level
+    return None
+
+
+def probability_hints(plan, valid, df, units):
+    """Make sure probability questions get the probability methods.
+
+    The model may skip them or misread the threshold, so Python reads the
+    threshold from the question and raises a clarifying question when the
+    question names a small subgroup. Every added candidate is validated like a
+    model candidate.
+    """
+    kinds = column_kinds(df)
+    llm = [c for c in valid.values() if c.method in PROBABILITY_METHODS]
+    numeric = [c for c, k in kinds.items() if "numeric" in k and "binary" not in k]
+    if llm:
+        column = llm[0].column_roles.get("value")
+    elif len(units) == 1:
+        column = next(iter(units))
+    elif len(numeric) == 1:
+        column = numeric[0]
+    else:
+        column = None
+    if column not in df:
+        plan.clarifying_questions.append(Clarification(
+            id="probability_column", text="Which column should the probability be about?",
+            options=numeric[:6] or None))
+        return valid
+    found = threshold_from_question(plan.question, units.get(column))
+    params = None
+    if found:
+        value, direction, phrase = found
+        params = {"threshold": value, "direction": direction}
+        unit = units.get(column)
+        plan.assumptions_to_state.append(
+            f"Threshold read from the question: '{phrase}' = {value:g}"
+            + (f" {unit}" if unit else "") + f" in {column}."
+        )
+    elif llm and isinstance(llm[0].params.get("threshold"), (int, float)):
+        params = {"threshold": llm[0].params["threshold"],
+                  "direction": llm[0].params.get("direction", "above")}
+    if params is None:
+        plan.clarifying_questions.append(Clarification(
+            id="probability_threshold",
+            text=f"What threshold for {column}" + (f" (in {units[column]})" if column in units else "") + "?"))
+        return valid
+    level = mentioned_level(plan.question, df, kinds)
+    if level:
+        cond, value = level
+        n = int((df[cond].astype(str).str.strip() == value).sum())
+        plan.clarifying_questions.append(Clarification(
+            id="condition_scope",
+            text=f"Use only rows where {cond} is {value} (n={n}) or all {len(df)} rows?"
+            + (" With so few rows the conditional estimate is very uncertain." if n < 5 else ""),
+            options=[f"only {value}", "all rows"],
+        ))
+    wanted = [("empirical_threshold", {"value": column}, {})]
+    if level:
+        wanted.append(("conditional_probability", {"value": column, "condition": level[0]},
+                       {"condition_value": level[1]}))
+    wanted.append(("distribution_tail", {"value": column}, {}))
+    out = dict(valid)
+    for rank, c in list(out.items()):
+        if c.method in PROBABILITY_METHODS:
+            extra = {}
+            if (
+                c.method == "conditional_probability"
+                and level
+                and c.column_roles.get("condition") == level[0]
+                and not c.params.get("condition_value")
+            ):
+                extra = {"condition_value": level[1]}  # the level the question names
+            fixed = c.model_copy(update={"params": {**c.params, **params, **extra}})
+            try:
+                validate_candidate(fixed, plan.proposed_design.sampling, df)
+                out[rank] = fixed
+            except ValueError:
+                del out[rank]
+    present = {c.method for c in out.values()}
+    sampling = plan.proposed_design.sampling
+    for method, columns, extra in wanted:
+        if method in present:
+            continue
+        candidate = Candidate(
+            method=method, column_roles=columns, params={**params, **extra},
+            rank=max(out, default=0) + 1,
+            why="Added for a probability question: " + {
+                "empirical_threshold": "observed share with a Wilson interval.",
+                "conditional_probability": f"the share within {level[1] if level else 'a group'}.",
+                "distribution_tail": "model-based tail probability and how much it depends on the model.",
+            }[method],
+        )
+        try:
+            validate_candidate(candidate, sampling, df)
+        except ValueError:
+            continue
+        out[candidate.rank] = candidate
+    return out
 
 
 class InvalidPlan(ValueError):
