@@ -28,7 +28,8 @@ chart = CompareGroups(active, base, "observations", 8)
 controls = ParamsPanel(active, $confidence, $groupA, $groupB, 4)
 mainRow = Grid([chart, controls], 12)
 diff = RunCompareCard(cmp, 12)
-root = Stack([insight, mainRow, diff])`;
+sweep = SweepCard(base, "confidence_level", 0.9, 0.99, 12)
+root = Stack([insight, mainRow, diff, sweep])`;
   }
 
   return `base = Query("get_result", { run_id: ${JSON.stringify(result.id)} }, {})

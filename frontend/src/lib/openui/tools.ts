@@ -1,6 +1,18 @@
 import type { ToolSpec } from "@openuidev/lang-core";
 import { api } from "@/lib/api";
-import type { CompareResponse, IntegritySnapshot, Result, Scalar } from "@/types/result";
+import type {
+  CompareResponse,
+  IntegritySnapshot,
+  Preprocessing,
+  Result,
+  Scalar,
+} from "@/types/result";
+import {
+  emptyPreprocessing,
+  isPreprocessingActive,
+  preprocessingKey,
+} from "@/lib/preprocessing";
+import { isSimulatedRun, type SimDataset } from "@/lib/sim";
 
 export const OPENUI_TOOL_SPECS: ToolSpec[] = [
   {
@@ -43,7 +55,7 @@ export const OPENUI_TOOL_SPECS: ToolSpec[] = [
   {
     name: "rerun",
     description:
-      "Re-execute an existing run with updated parameter values (e.g. confidence_level, group_a, group_b) via POST /api/backend/runs/{run_id}/rerun. Returns a child Result (or the base Result if parameters match the base run unchanged).",
+      "Re-execute an existing run with updated parameter values (e.g. confidence_level, group_a, group_b) via POST /api/backend/runs/{run_id}/rerun. Returns a child Result (or the base Result if parameters match the base run unchanged). An optional preprocessing object (filters/outliers/transforms/resampling) may ride along in params; the workspace merges the active preprocessing draft automatically.",
     inputSchema: {
       type: "object",
       properties: {
@@ -75,6 +87,41 @@ export const OPENUI_TOOL_SPECS: ToolSpec[] = [
       description: "Child Result object with updated CI/stats and parent_id.",
     },
     annotations: { readOnlyHint: false },
+  },
+  {
+    name: "sweep",
+    description:
+      "Exploratory sensitivity sweep via POST /api/backend/runs/{run_id}/sweep with {param, values}. Returns {sweep_id, param, exploratory: true, points: [{value, estimate, ci_lower, ci_upper, p, n_used, status}]}. Sweeps never create runs or hypotheses and never count as session tests.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        run_id: {
+          type: "string",
+          description: "Run ID to sweep around.",
+        },
+        param: {
+          type: "string",
+          description:
+            "Parameter name to sweep, e.g. confidence_level or outlier_threshold.",
+        },
+        values: {
+          type: "array",
+          items: { type: "number" },
+          description: "Parameter values to evaluate.",
+        },
+      },
+      required: ["run_id", "param", "values"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        sweep_id: { type: "string" },
+        param: { type: "string" },
+        exploratory: { type: "boolean" },
+        points: { type: "array" },
+      },
+    },
+    annotations: { readOnlyHint: true },
   },
   {
     name: "compare",
@@ -153,6 +200,12 @@ export interface ToolProviderCallbacks {
   onRerunCreated?: (child: Result) => void;
   onIntegrityFetched?: (integrity: IntegritySnapshot) => void;
   onCompareFetched?: (comparison: CompareResponse) => void;
+  /** Active preprocessing draft (filters/outliers/transforms/resampling). */
+  getPreprocessing?: () => Preprocessing | null;
+  /** Parsed attached dataset for the simulator fallback. */
+  getSimDataset?: () => SimDataset | null;
+  /** True when GET /methods reports preprocessing_support (contract live). */
+  preprocessingLive?: () => boolean;
 }
 
 function normalizeRerunParams(
@@ -250,33 +303,78 @@ export function createBackendToolProvider(callbacks: ToolProviderCallbacks) {
         if (other) nextParams.group_b = other;
       }
 
-      // Avoid creating a redundant child run when reactive defaults match base params
-      if (paramsMatchRun(base, nextParams)) {
+      const pp = callbacks.getPreprocessing?.() ?? null;
+      const ppActive = isPreprocessingActive(pp);
+      const simDataset = callbacks.getSimDataset?.() ?? null;
+      const live = callbacks.preprocessingLive?.() ?? false;
+      // While the contract is absent, reruns stay on the simulator whenever
+      // preprocessing is active or the base run itself was simulated.
+      const useSim = !live && (ppActive || isSimulatedRun(base));
+
+      // Avoid creating a redundant child run when reactive defaults match base
+      // params and no preprocessing is involved.
+      if (!useSim && !ppActive && paramsMatchRun(base, nextParams)) {
         return base;
       }
 
       const cacheKey = `${runId}:${JSON.stringify(
         Object.entries(nextParams).sort()
-      )}`;
+      )}:${ppActive ? preprocessingKey(pp) : ""}`;
       const existingChild = rerunCache.get(cacheKey);
       if (existingChild) return existingChild;
 
-      const child = await api.rerunWithParams(
-        runId,
-        nextParams,
-        callbacks.useMock
-      );
+      const child = useSim
+        ? await api.rerunWithPreprocessing(
+            base,
+            nextParams,
+            pp ?? emptyPreprocessing(),
+            { useMock: callbacks.useMock, live: false, sim: simDataset }
+          )
+        : ppActive
+          ? await api.rerunWithPreprocessing(
+              base,
+              nextParams,
+              pp ?? emptyPreprocessing(),
+              {
+                useMock: callbacks.useMock,
+                live: true,
+                sim: simDataset,
+              }
+            )
+          : await api.rerunWithParams(runId, nextParams, callbacks.useMock);
       rerunCache.set(cacheKey, child);
       runCache.set(child.id, child);
       callbacks.onRerunCreated?.(child);
 
-      // Refresh live session integrity after rerun
-      api
-        .getSessionIntegrity(child.session_id, callbacks.useMock)
-        .then((integ) => callbacks.onIntegrityFetched?.(integ))
-        .catch(() => {});
+      // Refresh live session integrity after a real rerun. Simulated children
+      // never reach the backend — the workspace merges them into integrity.
+      if (!isSimulatedRun(child)) {
+        api
+          .getSessionIntegrity(child.session_id, callbacks.useMock)
+          .then((integ) => callbacks.onIntegrityFetched?.(integ))
+          .catch(() => {});
+      }
 
       return child;
+    },
+
+    sweep: async (args: Record<string, unknown>) => {
+      const runId = String(args.run_id ?? "");
+      if (!runId) throw new Error("sweep requires run_id");
+      if (runId !== callbacks.base?.id) throw new Error("Invalid sweep base");
+      const base = await fetchRun(runId);
+      const param = String(args.param ?? "");
+      if (!param) throw new Error("sweep requires param");
+      const values = (Array.isArray(args.values) ? args.values : [])
+        .map((v) => Number(v))
+        .filter((v) => Number.isFinite(v));
+      if (values.length === 0) throw new Error("sweep requires numeric values");
+      const pp = callbacks.getPreprocessing?.() ?? emptyPreprocessing();
+      return api.sweep(base, param, values, pp, {
+        useMock: callbacks.useMock,
+        live: callbacks.preprocessingLive?.() ?? false,
+        sim: callbacks.getSimDataset?.() ?? null,
+      });
     },
 
     compare: async (args: Record<string, unknown>) => {

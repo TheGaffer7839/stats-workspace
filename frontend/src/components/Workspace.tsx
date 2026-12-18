@@ -10,6 +10,7 @@ import {
   MOCK_DATASET_LABEL,
   MOCK_INTEGRITY_SNAPSHOT,
   MOCK_SESSION_ID,
+  MOCK_SIM_DATASET,
   MOCK_WELCH_RESULT,
 } from "@/data/mockResult";
 import { buildFixtureOpenUIProgram } from "@/lib/openui/fixtureProgram";
@@ -24,8 +25,11 @@ import type {
   DatasetUploadResponse,
   Design,
   IntegritySnapshot,
+  Preprocessing,
+  PreprocessingSupport,
   Result,
   Scalar,
+  SweepResponse,
 } from "@/types/result";
 import type {
   InterpretationState,
@@ -46,6 +50,24 @@ import { InsightCard } from "./instruments/InsightCard";
 import { CompareGroups } from "./instruments/CompareGroups";
 import { ParamsPanel } from "./instruments/ParamsPanel";
 import { RunCompareCard } from "./instruments/RunCompareCard";
+import { SweepCard, type SweepParamOption } from "./instruments/SweepCard";
+import {
+  emptyPreprocessing,
+  isPreprocessingActive,
+  methodSupportsPreprocessing,
+  OUTLIER_BOUNDS,
+  PreprocessingRejectedError,
+} from "@/lib/preprocessing";
+import {
+  isSimulatedRun,
+  mergeSimIntegrity,
+  parseSimCsv,
+  planPreprocessing,
+  rolesFromResult,
+  SIM_METHODS,
+  SimValidationError,
+  type SimDataset,
+} from "@/lib/sim";
 
 type ComposeMode = "idle" | "streaming" | "openui" | "fixture" | "fallback";
 
@@ -156,6 +178,16 @@ export function Workspace() {
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Preprocessing experiment state — host-driven, never LLM-reactive. The
+  // uploaded CSV is parsed client-side so the simulator can run without the
+  // backend preprocessing contract.
+  const [simDataset, setSimDataset] = useState<SimDataset | null>(null);
+  const [preprocessing, setPreprocessing] =
+    useState<Preprocessing>(() => emptyPreprocessing());
+  const [preprocessingErrors, setPreprocessingErrors] = useState<
+    Record<string, string>
+  >({});
+
   const commandInputRef = useRef<HTMLInputElement | null>(null);
   const composeAbortRef = useRef<AbortController | null>(null);
 
@@ -223,9 +255,118 @@ export function Workspace() {
     return runs.find((r) => r.id === activeRunId) ?? runs[0] ?? null;
   }, [runs, activeRunId]);
 
+  // --- Preprocessing / simulator wiring -------------------------------------
+
+  const activeMethodSpec = useMemo(
+    () =>
+      activeRun && methods
+        ? methods.find((m) => m.id === activeRun.method) ?? null
+        : null,
+    [activeRun, methods]
+  );
+
+  /** Support reported by GET /methods; null while the contract is absent. */
+  const backendPreprocessingSupport = useMemo(
+    () => methodSupportsPreprocessing(activeMethodSpec),
+    [activeMethodSpec]
+  );
+  const preprocessingLive = backendPreprocessingSupport !== null;
+
+  /** Backend support when reported, else full support for simulator methods. */
+  const supportForMethod = useCallback(
+    (method: string): PreprocessingSupport | null => {
+      const spec = methods?.find((m) => m.id === method) ?? null;
+      const reported = methodSupportsPreprocessing(spec);
+      if (reported) return reported;
+      if (SIM_METHODS.has(method)) {
+        return {
+          filters: true,
+          outliers: true,
+          transforms: true,
+          resampling: true,
+        };
+      }
+      return null;
+    },
+    [methods]
+  );
+
+  const activePreprocessingSupport = useMemo(
+    () => (activeRun ? supportForMethod(activeRun.method) : null),
+    [activeRun, supportForMethod]
+  );
+
+  /** Dataset the simulator runs over: uploaded CSV, else the mock fixture. */
+  const simDatasetForRun = useMemo(
+    () => simDataset ?? MOCK_SIM_DATASET,
+    [simDataset]
+  );
+
+  /** Live row accounting + field-level validation for the current draft. */
+  const prepPlan = useMemo(() => {
+    if (!activeRun) {
+      return { steps: null, error: null as SimValidationError | null };
+    }
+    try {
+      const plan = planPreprocessing(
+        simDatasetForRun,
+        preprocessing,
+        rolesFromResult(activeRun)
+      );
+      return { steps: plan.steps, error: null as SimValidationError | null };
+    } catch (err) {
+      if (err instanceof SimValidationError) {
+        return { steps: null, error: err };
+      }
+      return { steps: null, error: null as SimValidationError | null };
+    }
+  }, [activeRun, simDatasetForRun, preprocessing]);
+
+  const panelPreprocessingErrors = useMemo(() => {
+    if (prepPlan.error && Object.keys(prepPlan.error.fields).length > 0) {
+      return prepPlan.error.fields;
+    }
+    return preprocessingErrors;
+  }, [prepPlan, preprocessingErrors]);
+
+  const prepStepsLive =
+    prepPlan.steps != null &&
+    prepPlan.steps.length > 0 &&
+    isPreprocessingActive(preprocessing);
+
+  const datasetColumns = useMemo(() => {
+    if (simDataset) return simDataset.columns;
+    if (dataset) return dataset.profile.columns;
+    return null;
+  }, [simDataset, dataset]);
+
+  const numericDatasetColumns = useMemo(() => {
+    if (simDataset) {
+      return simDataset.columns.filter((c) => simDataset.numeric[c]);
+    }
+    if (dataset) {
+      return dataset.profile.columns.filter((c) =>
+        /^(float|int)/.test(dataset.profile.dtypes[c] ?? "")
+      );
+    }
+    return null;
+  }, [simDataset, dataset]);
+
+  /** Sim children never reach the backend; merge them into the integrity view
+   *  so confirmed sim tests join the family and exploratory ones only bump
+   *  the exploratory count. */
+  const simRuns = useMemo(() => runs.filter(isSimulatedRun), [runs]);
+  const mergedIntegrity = useMemo(
+    () =>
+      simRuns.length > 0 ? mergeSimIntegrity(integrity, simRuns) : integrity,
+    [integrity, simRuns]
+  );
+
   // Interpret each run and rerun once it is active. Slider drags create many
-  // children, so wait until the active run settles.
-  const activeRunIdForInterpret = activeRun?.id ?? null;
+  // children, so wait until the active run settles. Simulated runs never
+  // reach the backend, so they are never interpreted.
+  const activeRunIdForInterpret =
+    activeRun && !isSimulatedRun(activeRun) ? activeRun.id : null;
   useEffect(() => {
     if (isMock || !activeRunIdForInterpret) return;
     const id = activeRunIdForInterpret;
@@ -241,15 +382,20 @@ export function Workspace() {
   const activeIntegrityEntry = useMemo(() => {
     if (!activeRun?.test) return null;
     return (
-      integrity.tests.find(
+      mergedIntegrity.tests.find(
         (t) => t.hypothesis_id === activeRun.test?.hypothesis_id
       ) ?? null
     );
-  }, [activeRun, integrity.tests]);
+  }, [activeRun, mergedIntegrity.tests]);
 
   // Fetch comparison in fallback mode when activeRun & compareRunId differ
   useEffect(() => {
-    if (!activeRun || !compareRunId || compareRunId === activeRun.id) {
+    // Simulated runs have no backend counterpart: skip the fetch and let
+    // activeComparison derive null (its ids never match a fetched pair).
+    if (!activeRun || isSimulatedRun(activeRun)) {
+      return;
+    }
+    if (!compareRunId || compareRunId === activeRun.id) {
       return;
     }
     let cancelled = false;
@@ -436,6 +582,8 @@ export function Workspace() {
       setComposeMode("idle");
       setOpenuiProgram(null);
       setComposeReason(null);
+      setPreprocessing(emptyPreprocessing());
+      setPreprocessingErrors({});
       setNotice(
         "Switched to Live FastAPI backend (http://localhost:8000). Upload a CSV to start."
       );
@@ -456,6 +604,8 @@ export function Workspace() {
       setComposeMode("fallback");
       setOpenuiProgram(null);
       setComposeReason("mock mode active");
+      setPreprocessing(emptyPreprocessing());
+      setPreprocessingErrors({});
       setNotice("Switched to local mock Welch t-test fixture.");
     }
   }, [isMock]);
@@ -472,10 +622,24 @@ export function Workspace() {
       setIsUploading(true);
       setNotice(null);
       try {
-        const [uploaded, preview] = await Promise.all([
+        const [uploaded, preview, csvText] = await Promise.all([
           api.uploadDataset(file, sessionId ?? undefined, false),
           parseCsvSample(file),
+          file.text().catch(() => ""),
         ]);
+        // Parse the CSV client-side so the preprocessing simulator can run
+        // over the exact attached rows while the backend contract is absent.
+        let parsedSim: SimDataset | null = null;
+        if (csvText) {
+          try {
+            parsedSim = parseSimCsv(csvText);
+          } catch {
+            parsedSim = null;
+          }
+        }
+        setSimDataset(parsedSim);
+        setPreprocessing(emptyPreprocessing());
+        setPreprocessingErrors({});
         setDataset(uploaded);
         setSessionId(uploaded.session_id);
         setDatasetFilename(file.name);
@@ -516,6 +680,8 @@ export function Workspace() {
         });
         setRuns((prev) => [...prev, created]);
         setActiveRunId(created.id);
+        setPreprocessing(emptyPreprocessing());
+        setPreprocessingErrors({});
         // Summary and layout start together, right after the run.
         if (!isMock) requestInterpretation(created.id);
         void composeWithOpenUI(created);
@@ -585,6 +751,8 @@ export function Workspace() {
         setActiveRunId(created.id);
         setCompareRunId(null);
         setPinnedRunId(null);
+        setPreprocessing(emptyPreprocessing());
+        setPreprocessingErrors({});
         // Summary and layout start together, right after the run.
         requestInterpretation(created.id);
         void composeWithOpenUI(created);
@@ -606,33 +774,77 @@ export function Workspace() {
   );
 
   const handleRerun = useCallback(
-    async (changedParams: Record<string, Scalar>) => {
+    async (changedParams: Record<string, Scalar>, pp?: Preprocessing | null) => {
       if (!activeRun) return;
       setIsRerunning(true);
       setNotice(null);
       try {
-        const child = await api.rerunWithParams(
-          activeRun.id,
-          changedParams,
-          isMock
-        );
+        const effectivePp = pp ?? preprocessing;
+        const ppActive = isPreprocessingActive(effectivePp);
+        // While the backend contract is absent, preprocessing reruns — and
+        // any rerun of a simulated base — stay on the labelled frontend
+        // simulator over the attached dataset.
+        const useSim =
+          !preprocessingLive && (ppActive || isSimulatedRun(activeRun));
+
+        let child: Result;
+        if (useSim) {
+          child = await api.rerunWithPreprocessing(
+            activeRun,
+            changedParams,
+            effectivePp,
+            { useMock: isMock, live: false, sim: simDatasetForRun }
+          );
+        } else if (ppActive && preprocessingLive) {
+          child = await api.rerunWithPreprocessing(
+            activeRun,
+            changedParams,
+            effectivePp,
+            { useMock: isMock, live: true, sim: simDatasetForRun }
+          );
+        } else {
+          child = await api.rerunWithParams(
+            activeRun.id,
+            changedParams,
+            isMock
+          );
+        }
+
         setRuns((prev) => [...prev, child]);
         setActiveRunId(child.id);
-        if (!isMock) requestInterpretation(child.id);
+        if (!isMock && !isSimulatedRun(child)) requestInterpretation(child.id);
         setCompareRunId(pinnedRunId ?? activeRun.id);
-        const nextIntegrity = await api.getSessionIntegrity(
-          child.session_id,
-          isMock
-        );
-        setIntegrity(nextIntegrity);
+        setPreprocessingErrors({});
+        // Simulated children never reach the backend: mergedIntegrity picks
+        // them up client-side instead of refetching session integrity.
+        if (!isSimulatedRun(child)) {
+          const nextIntegrity = await api.getSessionIntegrity(
+            child.session_id,
+            isMock
+          );
+          setIntegrity(nextIntegrity);
+        }
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Rerun failed";
-        setNotice(`Rerun error: ${msg}`);
+        if (err instanceof PreprocessingRejectedError) {
+          setPreprocessingErrors(err.fields);
+          setNotice(`Preprocessing rejected: ${err.message}`);
+        } else {
+          const msg = err instanceof Error ? err.message : "Rerun failed";
+          setNotice(`Rerun error: ${msg}`);
+        }
       } finally {
         setIsRerunning(false);
       }
     },
-    [activeRun, isMock, pinnedRunId, requestInterpretation]
+    [
+      activeRun,
+      isMock,
+      pinnedRunId,
+      requestInterpretation,
+      preprocessing,
+      preprocessingLive,
+      simDatasetForRun,
+    ]
   );
 
   const handlePinCompare = useCallback(() => {
@@ -722,6 +934,77 @@ export function Workspace() {
     [activeRun, composeWithOpenUI, dataset, handleAskQuestion, handleUploadFile, isMock]
   );
 
+  // --- Sensitivity sweep ------------------------------------------------------
+
+  const sweepParamOptionsFor = useCallback(
+    (result: Result): SweepParamOption[] => {
+      const opts: SweepParamOption[] = [];
+      for (const [key, p] of Object.entries(result.params)) {
+        if (
+          p.type === "number" &&
+          p.editable &&
+          typeof p.min === "number" &&
+          typeof p.max === "number" &&
+          p.max > p.min
+        ) {
+          opts.push({ value: key, label: key, min: p.min, max: p.max });
+        }
+      }
+      // The simulator can sweep the outlier threshold while outlier removal
+      // is enabled; the backend contract will expose the same param name.
+      if (preprocessing.outliers) {
+        const bounds = OUTLIER_BOUNDS[preprocessing.outliers.method];
+        if (bounds) {
+          opts.push({
+            value: "outlier_threshold",
+            label: "outlier_threshold",
+            min: bounds.min,
+            max: bounds.max,
+            hint: "frontend sim",
+          });
+        }
+      }
+      return opts;
+    },
+    [preprocessing]
+  );
+
+  const sweepCurrentValueFor = useCallback(
+    (result: Result, param: string): number | null => {
+      if (param === "outlier_threshold") {
+        return preprocessing.outliers?.threshold ?? null;
+      }
+      const p = result.params[param];
+      return p && typeof p.value === "number" ? p.value : null;
+    },
+    [preprocessing]
+  );
+
+  const runSweep = useCallback(
+    async (
+      runId: string,
+      param: string,
+      values: number[]
+    ): Promise<SweepResponse> => {
+      const parent = runs.find((r) => r.id === runId);
+      if (!parent) throw new Error("Unknown run for sweep");
+      return api.sweep(parent, param, values, preprocessing, {
+        useMock: isMock,
+        live: preprocessingLive,
+        sim: simDatasetForRun,
+      });
+    },
+    [runs, preprocessing, preprocessingLive, isMock, simDatasetForRun]
+  );
+
+  const fallbackSweepOptions = useMemo(
+    () => (activeRun ? sweepParamOptionsFor(activeRun) : []),
+    [activeRun, sweepParamOptionsFor]
+  );
+
+  // The OpenUI runtime wraps the tool provider in a stable proxy, so
+  // recreating it when the preprocessing draft changes is safe: queries are
+  // never re-executed and tool calls dispatch to the latest instance.
   const toolProvider = useMemo(
     () =>
       createBackendToolProvider({
@@ -740,8 +1023,11 @@ export function Workspace() {
         onIntegrityFetched: (nextInteg) => {
           setIntegrity(nextInteg);
         },
+        getPreprocessing: () => preprocessing,
+        getSimDataset: () => simDatasetForRun,
+        preprocessingLive: () => preprocessingLive,
       }),
-    [isMock, compositionBase]
+    [isMock, compositionBase, preprocessing, simDatasetForRun, preprocessingLive]
   );
 
   const hostBridgeValue = useMemo<OpenUIHostContextValue>(
@@ -749,7 +1035,7 @@ export function Workspace() {
       source: toolProvider,
       onActiveRun: setActiveRunId,
       isMock,
-      integrity,
+      integrity: mergedIntegrity,
       dataset,
       datasetFilename,
       sampleRows,
@@ -765,10 +1051,24 @@ export function Workspace() {
       onConfirmPlan: handleConfirmPlan,
       interpretation: (runId: string) => interpretations[runId] ?? null,
       onCloseExplorer: () => setExplorer(null),
-      onHostRerun: (params) => {
+      preprocessing,
+      onPreprocessingChange: (pp: Preprocessing) => {
+        setPreprocessing(pp);
+        setPreprocessingErrors({});
+      },
+      preprocessingErrors: panelPreprocessingErrors,
+      preprocessingSteps: prepPlan.steps,
+      preprocessingStepsLive: prepStepsLive,
+      datasetColumns,
+      numericDatasetColumns,
+      preprocessingSupportFor: supportForMethod,
+      sweepParamOptions: sweepParamOptionsFor,
+      sweepCurrentValueFor,
+      runSweep,
+      onHostRerun: (params, pp) => {
         setComposeMode("fallback");
         setComposeReason("control has no reactive binding");
-        void handleRerun(params);
+        void handleRerun(params, pp);
       },
       onPinCompare: handlePinCompare,
       onCloseCompare: () => {
@@ -779,7 +1079,7 @@ export function Workspace() {
     [
       toolProvider,
       isMock,
-      integrity,
+      mergedIntegrity,
       dataset,
       datasetFilename,
       sampleRows,
@@ -796,6 +1096,16 @@ export function Workspace() {
       interpretations,
       handleRerun,
       handlePinCompare,
+      preprocessing,
+      panelPreprocessingErrors,
+      prepPlan.steps,
+      prepStepsLive,
+      datasetColumns,
+      numericDatasetColumns,
+      supportForMethod,
+      sweepParamOptionsFor,
+      sweepCurrentValueFor,
+      runSweep,
     ]
   );
 
@@ -832,7 +1142,7 @@ export function Workspace() {
       <TopBar
         datasetLabel={headerLabel}
         runCount={runs.length}
-        testCount={integrity.session_test_count}
+        testCount={mergedIntegrity.session_test_count}
         isMock={isMock}
         hasActiveRun={activeRun !== null}
         onToggleMockMode={handleToggleMockMode}
@@ -1034,8 +1344,36 @@ export function Workspace() {
                     index={2}
                     onRerun={handleRerun}
                     onPinCompare={handlePinCompare}
+                    methodSpec={activeMethodSpec}
+                    preprocessing={preprocessing}
+                    onPreprocessingChange={(pp: Preprocessing) => {
+                      setPreprocessing(pp);
+                      setPreprocessingErrors({});
+                    }}
+                    preprocessingSupport={activePreprocessingSupport}
+                    preprocessingErrors={panelPreprocessingErrors}
+                    preprocessingSteps={prepPlan.steps}
+                    preprocessingStepsLive={prepStepsLive}
+                    datasetColumns={datasetColumns}
+                    numericDatasetColumns={numericDatasetColumns}
                   />
                 </div>
+
+                {fallbackSweepOptions.length > 0 && (
+                  <div className="col-span-12">
+                    <SweepCard
+                      key={`sweep-${activeRun.id}`}
+                      result={activeRun}
+                      paramOptions={fallbackSweepOptions}
+                      currentValueFor={(param: string) =>
+                        sweepCurrentValueFor(activeRun, param)
+                      }
+                      runSweep={runSweep}
+                      isMock={isMock}
+                      index={3}
+                    />
+                  </div>
+                )}
 
                 {activeComparison && (
                   <div className="col-span-12">
@@ -1057,7 +1395,7 @@ export function Workspace() {
         <IntegrityRail
           result={activeRun}
           runs={runs}
-          integrity={integrity}
+          integrity={mergedIntegrity}
           isMock={isMock}
           onOpenProvenance={() => setProvenanceOpen(true)}
           onSelectAlternative={(method) =>

@@ -80,6 +80,27 @@ export const RunCompareCardSchema = z.object({
   span: z.number().optional().describe("12-column grid span (default 12)."),
 });
 
+export const SweepCardSchema = z.object({
+  result: QueryPayloadSchema.describe(
+    "Result object from get_result Query. The sweep re-executes this run across a parameter range."
+  ),
+  param: z
+    .string()
+    .optional()
+    .describe(
+      'Parameter name to sweep, e.g. "confidence_level" or "outlier_threshold". Omit to use the first numeric parameter.'
+    ),
+  min: z
+    .number()
+    .optional()
+    .describe("Sweep range minimum. A control default, never a statistic."),
+  max: z
+    .number()
+    .optional()
+    .describe("Sweep range maximum. A control default, never a statistic."),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
 export const DataPreviewCardSchema = z.object({
   dataset: QueryPayloadSchema.optional().describe(
     "Optional dataset upload profile payload."
@@ -117,6 +138,8 @@ export const COMPONENT_DESCRIPTIONS = {
     "Interactive controls panel for rerunning with updated confidence_level or group contrast. Bind confidence_level, group_a, and group_b to $variables so slider/select changes re-run the rerun Query with no LLM call.",
   RunCompareCard:
     "Side-by-side A | B | Delta comparison table from compare(a, b) Query, highlighting changed inputs and labelling non-comparable metrics.",
+  SweepCard:
+    "Sensitivity sweep card: draws the estimate with a CI band across a parameter range, marks the current setting, and is labelled exploratory. Sweeps never create runs or hypotheses and never count as session tests.",
   DataPreviewCard:
     "Displays uploaded dataset column profile (columns, dtypes, missingness, n).",
   DesignConfirmCard:

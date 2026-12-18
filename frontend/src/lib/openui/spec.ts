@@ -10,6 +10,7 @@ import {
   InsightCardSchema,
   ParamsPanelSchema,
   RunCompareCardSchema,
+  SweepCardSchema,
 } from "./schemas";
 
 const noop = () => null;
@@ -49,6 +50,13 @@ const RunCompareCardSpec = defineComponent({
   component: noop,
 });
 
+const SweepCardSpec = defineComponent({
+  name: "SweepCard",
+  description: COMPONENT_DESCRIPTIONS.SweepCard,
+  props: SweepCardSchema,
+  component: noop,
+});
+
 const DataPreviewCardSpec = defineComponent({
   name: "DataPreviewCard",
   description: COMPONENT_DESCRIPTIONS.DataPreviewCard,
@@ -76,6 +84,7 @@ const LeafUnion = z.union([
   CIRulerSpec.ref,
   ParamsPanelSpec.ref,
   RunCompareCardSpec.ref,
+  SweepCardSpec.ref,
   DataPreviewCardSpec.ref,
   DesignConfirmCardSpec.ref,
   FunctionExplorerSpec.ref,
@@ -104,6 +113,7 @@ const StackSpec = defineComponent({
           CIRulerSpec.ref,
           ParamsPanelSpec.ref,
           RunCompareCardSpec.ref,
+          SweepCardSpec.ref,
           DataPreviewCardSpec.ref,
           DesignConfirmCardSpec.ref,
           FunctionExplorerSpec.ref,
@@ -125,6 +135,7 @@ const serverSpecLibrary = createLibrary({
     CIRulerSpec,
     ParamsPanelSpec,
     RunCompareCardSpec,
+    SweepCardSpec,
     DataPreviewCardSpec,
     DesignConfirmCardSpec,
     FunctionExplorerSpec,

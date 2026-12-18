@@ -31,7 +31,7 @@ const context = z.object({
 });
 
 const examples = {
-  welch_t: `root = Stack([summary,row,diff])
+  welch_t: `root = Stack([summary,row,diff,sweep])
 $confidence = 0.95
 $a = "A"
 $b = "B"
@@ -42,7 +42,8 @@ summary = InsightCard(active,null,base,12)
 row = Grid([chart,controls],12)
 chart = CompareGroups(active,base,"observations",8)
 controls = ParamsPanel(active,$confidence,$a,$b,4)
-diff = RunCompareCard(cmp,12)`,
+diff = RunCompareCard(cmp,12)
+sweep = SweepCard(base,"confidence_level",0.9,0.99,12)`,
   pearson: `root = Stack([row,summary])
 $confidence = 0.95
 base = Query("get_result",{run_id:"r_1"},{})
@@ -74,7 +75,7 @@ function buildSystemPrompt(method: string): string {
         family === "pearson"
           ? "Lead with scatter and controls, then summary. Bind $confidence in both rerun and ParamsPanel. Omit group parameters."
           : family === "welch_t"
-            ? "Lead with summary, then chart and controls, then comparison. Set $a and $b to group_labels in order. Bind all three controls in both rerun and ParamsPanel."
+            ? "Lead with summary, then chart and controls, then comparison, then an exploratory confidence_level sweep. Set $a and $b to group_labels in order. Bind all three controls in both rerun and ParamsPanel. The sweep is exploratory: it never creates hypotheses."
             : "Use get_result without rerun for a descriptive summary.",
       ],
       toolExamples: [examples[family]],

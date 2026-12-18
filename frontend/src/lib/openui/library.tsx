@@ -15,8 +15,12 @@ import type {
   DatasetUploadResponse,
   Design,
   IntegritySnapshot,
+  Preprocessing,
+  PreprocessingStep,
+  PreprocessingSupport,
   Result,
   Scalar,
+  SweepResponse,
 } from "@/types/result";
 import type {
   InterpretationState,
@@ -39,6 +43,10 @@ import { InsightCard as BaseInsightCard } from "@/components/instruments/Insight
 import { ParamsPanel as BaseParamsPanel } from "@/components/instruments/ParamsPanel";
 import { RunCompareCard as BaseRunCompareCard } from "@/components/instruments/RunCompareCard";
 import {
+  SweepCard as BaseSweepCard,
+  type SweepParamOption,
+} from "@/components/instruments/SweepCard";
+import {
   CIRulerSchema,
   COMPONENT_DESCRIPTIONS,
   CompareGroupsSchema,
@@ -48,6 +56,7 @@ import {
   InsightCardSchema,
   ParamsPanelSchema,
   RunCompareCardSchema,
+  SweepCardSchema,
 } from "./schemas";
 
 export interface OpenUIHostContextValue {
@@ -74,9 +83,29 @@ export interface OpenUIHostContextValue {
   onConfirmPlan: (planId: string, body: PlanConfirmation) => void;
   interpretation: (runId: string) => InterpretationState | null;
   onCloseExplorer?: () => void;
-  onHostRerun: (params: Record<string, Scalar>) => void;
+  onHostRerun: (
+    params: Record<string, Scalar>,
+    preprocessing?: Preprocessing
+  ) => void;
   onPinCompare: () => void;
   onCloseCompare: () => void;
+  // Preprocessing contract state (host-driven; not LLM-reactive).
+  preprocessing: Preprocessing;
+  onPreprocessingChange: (pp: Preprocessing) => void;
+  preprocessingErrors: Record<string, string>;
+  preprocessingSteps: PreprocessingStep[] | null;
+  preprocessingStepsLive: boolean;
+  datasetColumns: string[] | null;
+  numericDatasetColumns: string[] | null;
+  preprocessingSupportFor: (method: string) => PreprocessingSupport | null;
+  // Sensitivity sweep.
+  sweepParamOptions: (result: Result) => SweepParamOption[];
+  sweepCurrentValueFor: (result: Result, param: string) => number | null;
+  runSweep: (
+    runId: string,
+    param: string,
+    values: number[]
+  ) => Promise<SweepResponse>;
 }
 
 const OpenUIHostContext = createContext<OpenUIHostContextValue | null>(null);
@@ -309,7 +338,7 @@ function OpenUIParamsPanel({
         }
         controlledValues={controlledValues}
         onParamChange={handleParamChange}
-        onRerun={(changed) => host?.onHostRerun(changed)}
+        onRerun={(changed, pp) => host?.onHostRerun(changed, pp)}
         onPinCompare={() => {
           triggerAction("Pin & compare", undefined, {
             type: "pin_compare",
@@ -317,6 +346,17 @@ function OpenUIParamsPanel({
           });
           host?.onPinCompare();
         }}
+        methodSpec={host?.methods?.find((m) => m.id === result.method) ?? null}
+        preprocessing={host?.preprocessing}
+        onPreprocessingChange={host?.onPreprocessingChange}
+        preprocessingSupport={
+          host ? host.preprocessingSupportFor(result.method) : null
+        }
+        preprocessingErrors={host?.preprocessingErrors ?? {}}
+        preprocessingSteps={host?.preprocessingSteps ?? null}
+        preprocessingStepsLive={host?.preprocessingStepsLive ?? false}
+        datasetColumns={host?.datasetColumns ?? null}
+        numericDatasetColumns={host?.numericDatasetColumns ?? null}
       />
     </div>
   );
@@ -402,6 +442,36 @@ function OpenUIFunctionExplorer({
   );
 }
 
+function OpenUISweepCard({
+  props,
+}: ComponentRenderProps<z.infer<typeof SweepCardSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  const result = isResultLike(props.result) ? host?.source.result(props.result.id) : undefined;
+  if (!result || !host) {
+    return (
+      <div className={spanClass(props.span, 12)}>
+        <SkeletonCard tag="sweep.sensitivity" />
+      </div>
+    );
+  }
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <BaseSweepCard
+        key={result.id}
+        result={result}
+        paramOptions={host.sweepParamOptions(result)}
+        currentValueFor={(param) => host.sweepCurrentValueFor(result, param)}
+        runSweep={host.runSweep}
+        isMock={host.isMock}
+        index={4}
+        initialParam={props.param}
+        initialMin={props.min}
+        initialMax={props.max}
+      />
+    </div>
+  );
+}
+
 export const FunctionExplorerComponent = defineComponent({
   name: "FunctionExplorer",
   description: COMPONENT_DESCRIPTIONS.FunctionExplorer,
@@ -444,6 +514,13 @@ export const RunCompareCardComponent = defineComponent({
   component: (renderProps) => <OpenUIRunCompareCard {...renderProps} />,
 });
 
+export const SweepCardComponent = defineComponent({
+  name: "SweepCard",
+  description: COMPONENT_DESCRIPTIONS.SweepCard,
+  props: SweepCardSchema,
+  component: (renderProps) => <OpenUISweepCard {...renderProps} />,
+});
+
 export const DataPreviewCardComponent = defineComponent({
   name: "DataPreviewCard",
   description: COMPONENT_DESCRIPTIONS.DataPreviewCard,
@@ -464,6 +541,7 @@ const LeafUnion = z.union([
   CIRulerComponent.ref,
   ParamsPanelComponent.ref,
   RunCompareCardComponent.ref,
+  SweepCardComponent.ref,
   DataPreviewCardComponent.ref,
   DesignConfirmCardComponent.ref,
   FunctionExplorerComponent.ref,
@@ -496,6 +574,7 @@ export const StackComponent = defineComponent({
           CIRulerComponent.ref,
           ParamsPanelComponent.ref,
           RunCompareCardComponent.ref,
+          SweepCardComponent.ref,
           DataPreviewCardComponent.ref,
           DesignConfirmCardComponent.ref,
           FunctionExplorerComponent.ref,
@@ -520,6 +599,7 @@ export const statsOpenUILibrary = createLibrary({
     CIRulerComponent,
     ParamsPanelComponent,
     RunCompareCardComponent,
+    SweepCardComponent,
     DataPreviewCardComponent,
     DesignConfirmCardComponent,
     FunctionExplorerComponent,
