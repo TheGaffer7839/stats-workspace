@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createParser } from "@openuidev/lang-core";
 import { Renderer, type ActionEvent, type OpenUIError } from "@openuidev/react-lang";
 import { Sparkles } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, PlanRejectedError } from "@/lib/api";
+import { routeFunctionRequest, type FunctionFamily } from "@/lib/functionExplorer";
 import {
   MOCK_DATASET_LABEL,
   MOCK_INTEGRITY_SNAPSHOT,
@@ -26,6 +27,13 @@ import type {
   Result,
   Scalar,
 } from "@/types/result";
+import type {
+  InterpretationState,
+  MethodSpec,
+  Plan,
+  PlanConfirmation,
+} from "@/types/plan";
+import type { ManualRunPayload } from "./instruments/DesignConfirmCard";
 import { TopBar } from "./system/TopBar";
 import { SessionRail } from "./system/SessionRail";
 import { IntegrityRail } from "./system/IntegrityRail";
@@ -41,6 +49,7 @@ import { RunCompareCard } from "./instruments/RunCompareCard";
 type ComposeMode = "idle" | "streaming" | "openui" | "fixture" | "fallback";
 
 const COMPOSE_TIMEOUT_MS = 15_000;
+const INTERPRET_DEBOUNCE_MS = 700;
 
 function emptyIntegrity(familyId = "pending"): IntegritySnapshot {
   return {
@@ -116,6 +125,30 @@ export function Workspace() {
     initialMock ? "mock mode active" : null
   );
 
+  // Planner (POST /plan) and registry (GET /methods)
+  const [methods, setMethods] = useState<MethodSpec[] | null>(null);
+  const [methodsError, setMethodsError] = useState<string | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [planningQuestion, setPlanningQuestion] = useState<string | null>(null);
+  const [planRejection, setPlanRejection] = useState<string[] | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planKey, setPlanKey] = useState(0);
+
+  // POST /runs/{id}/interpret results, by run id
+  const [interpretations, setInterpretations] = useState<
+    Record<string, InterpretationState>
+  >({});
+  const interpretRequested = useRef<Set<string>>(new Set());
+
+  // Function explorer (no dataset needed)
+  const [explorer, setExplorer] = useState<{
+    family: FunctionFamily;
+    degree: number;
+    key: number;
+  } | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+
   const [isUploading, setIsUploading] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [isRerunning, setIsRerunning] = useState(false);
@@ -142,10 +175,62 @@ export function Workspace() {
     };
   }, []);
 
+  useEffect(() => {
+    if (isMock || methods) return;
+    let cancelled = false;
+    api
+      .getMethods()
+      .then((items) => {
+        if (!cancelled) {
+          setMethods(items);
+          setMethodsError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setMethodsError(err instanceof Error ? err.message : "GET /methods failed");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isMock, methods]);
+
+  const requestInterpretation = useCallback((runId: string) => {
+    if (interpretRequested.current.has(runId)) return;
+    interpretRequested.current.add(runId);
+    setInterpretations((prev) => ({ ...prev, [runId]: { status: "loading" } }));
+    api
+      .interpretRun(runId)
+      .then((data) => {
+        setInterpretations((prev) => ({
+          ...prev,
+          [runId]: { status: "ready", data },
+        }));
+      })
+      .catch(() => {
+        // Never invent text: show the run's own numbers and say so.
+        setInterpretations((prev) => ({
+          ...prev,
+          [runId]: { status: "unavailable" },
+        }));
+      });
+  }, []);
+
   const activeRun = useMemo(() => {
     if (!activeRunId) return runs[0] ?? null;
     return runs.find((r) => r.id === activeRunId) ?? runs[0] ?? null;
   }, [runs, activeRunId]);
+
+  // Interpret each run and rerun once it is active. Slider drags create many
+  // children, so wait until the active run settles.
+  const activeRunIdForInterpret = activeRun?.id ?? null;
+  useEffect(() => {
+    if (isMock || !activeRunIdForInterpret) return;
+    const id = activeRunIdForInterpret;
+    const timer = setTimeout(() => requestInterpretation(id), INTERPRET_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [activeRunIdForInterpret, isMock, requestInterpretation]);
 
   const ghostRun = useMemo(() => {
     if (!activeRun?.parent_id) return null;
@@ -344,6 +429,9 @@ export function Workspace() {
       setCompareRunId(null);
       setComparison(null);
       setIntegrity(emptyIntegrity());
+      setPlan(null);
+      setPlanRejection(null);
+      setPlanError(null);
       setComposeMode("idle");
       setOpenuiProgram(null);
       setComposeReason(null);
@@ -392,13 +480,17 @@ export function Workspace() {
         setDatasetFilename(file.name);
         setSampleRows(preview);
         setConfirmedDesign(null);
+        setPlan(null);
+        setPlanRejection(null);
+        setPlanError(null);
+        setPlanKey((k) => k + 1);
         const freshIntegrity = await api.getSessionIntegrity(
           uploaded.session_id,
           false
         );
         setIntegrity(freshIntegrity);
         setNotice(
-          `Dataset "${file.name}" profiled (${uploaded.profile.n} rows, ${uploaded.profile.columns.length} columns). Confirm design below to run.`
+          `Dataset "${file.name}" profiled (${uploaded.profile.n} rows, ${uploaded.profile.columns.length} columns). Ask a question below to plan an analysis.`
         );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "CSV upload failed";
@@ -411,12 +503,7 @@ export function Workspace() {
   );
 
   const handleConfirmAndRun = useCallback(
-    async (payload: {
-      dataset_id: string;
-      method: string;
-      question: string;
-      design: Design;
-    }) => {
+    async (payload: ManualRunPayload) => {
       setIsRunning(true);
       setNotice(null);
       try {
@@ -443,6 +530,75 @@ export function Workspace() {
       }
     },
     [composeWithOpenUI, isMock]
+  );
+
+  const handleAskQuestion = useCallback(
+    async (question: string) => {
+      if (!dataset || !sessionId) return;
+      setPlanning(true);
+      setPlanningQuestion(question);
+      setPlan(null);
+      setPlanRejection(null);
+      setPlanError(null);
+      setPlanKey((k) => k + 1);
+      setNotice(null);
+      mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      try {
+        const next = await api.createPlan({
+          session_id: sessionId,
+          dataset_id: dataset.dataset_id,
+          question,
+        });
+        setPlan(next);
+        setNotice("Plan ready. Check the proposed design, then Confirm & run.");
+      } catch (err: unknown) {
+        if (err instanceof PlanRejectedError) {
+          setPlanRejection(err.reasons);
+          setNotice("The planner found no valid method. Pick one manually.");
+        } else {
+          const msg = err instanceof Error ? err.message : "Planner failed";
+          setPlanError(msg);
+          setNotice(`Planner error: ${msg}`);
+        }
+      } finally {
+        setPlanKey((k) => k + 1);
+        setPlanning(false);
+      }
+    },
+    [dataset, sessionId]
+  );
+
+  const handleConfirmPlan = useCallback(
+    async (planId: string, body: PlanConfirmation) => {
+      setIsRunning(true);
+      setNotice(null);
+      try {
+        const created = await api.confirmPlan(planId, body);
+        setConfirmedDesign({
+          method: created.method,
+          question: created.question,
+          design: created.design,
+        });
+        setRuns((prev) => [...prev, created]);
+        setActiveRunId(created.id);
+        setCompareRunId(null);
+        setPinnedRunId(null);
+        const nextIntegrity = await api.getSessionIntegrity(
+          created.session_id,
+          false
+        );
+        setIntegrity(nextIntegrity);
+        void composeWithOpenUI(created);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Confirm failed";
+        setNotice(`Run error: ${msg}`);
+        // Re-open the proposal so the user can adjust and retry.
+        setPlanKey((k) => k + 1);
+      } finally {
+        setIsRunning(false);
+      }
+    },
+    [composeWithOpenUI]
   );
 
   const handleRerun = useCallback(
@@ -537,17 +693,28 @@ export function Workspace() {
         handleUploadFile(file);
         return;
       }
-      if (text) {
-        if (activeRun) {
-          void composeWithOpenUI({ ...activeRun, question: text });
-        } else {
-          setNotice(
-            `Prompt "${text}" noted. Upload a CSV and confirm a design to compose with OpenUI.`
-          );
-        }
+      if (!text) return;
+      // Keyword routing to a whitelisted family. Text is never evaluated.
+      const fn = routeFunctionRequest(text);
+      if (fn) {
+        setExplorer((prev) => ({ ...fn, key: (prev?.key ?? 0) + 1 }));
+        setNotice(`Opened the ${fn.family} function explorer.`);
+        mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+        return;
       }
+      if (!isMock && dataset) {
+        void handleAskQuestion(text);
+        return;
+      }
+      if (isMock && activeRun) {
+        void composeWithOpenUI({ ...activeRun, question: text });
+        return;
+      }
+      setNotice(
+        `Upload a CSV first to ask "${text}", or try "explore a sigmoid function".`
+      );
     },
-    [activeRun, composeWithOpenUI, handleUploadFile]
+    [activeRun, composeWithOpenUI, dataset, handleAskQuestion, handleUploadFile, isMock]
   );
 
   const toolProvider = useMemo(
@@ -586,6 +753,13 @@ export function Workspace() {
       compareRunId,
       onUploadFile: handleUploadFile,
       onConfirmAndRun: handleConfirmAndRun,
+      methods,
+      plan,
+      planning,
+      planRejection,
+      onConfirmPlan: handleConfirmPlan,
+      interpretation: (runId: string) => interpretations[runId] ?? null,
+      onCloseExplorer: () => setExplorer(null),
       onHostRerun: (params) => {
         setComposeMode("fallback");
         setComposeReason("control has no reactive binding");
@@ -609,6 +783,12 @@ export function Workspace() {
       compareRunId,
       handleUploadFile,
       handleConfirmAndRun,
+      methods,
+      plan,
+      planning,
+      planRejection,
+      handleConfirmPlan,
+      interpretations,
       handleRerun,
       handlePinCompare,
     ]
@@ -672,8 +852,28 @@ export function Workspace() {
         />
 
         {/* Centre Canvas — OpenUI generative Renderer or deterministic fallback layout */}
-        <main className="instrument-canvas flex-1 overflow-y-auto p-4">
+        <main
+          ref={mainRef}
+          className="instrument-canvas flex-1 overflow-y-auto p-4"
+        >
           <div className="mx-auto grid max-w-[1280px] grid-cols-12 gap-3">
+            {/* Function explorer, placed through the OpenUI library */}
+            {explorer && (
+              <div className="col-span-12">
+                <OpenUIHostProvider value={hostBridgeValue}>
+                  <Renderer
+                    key={explorer.key}
+                    library={statsOpenUILibrary}
+                    response={`root = Stack([fx])\nfx = FunctionExplorer(${JSON.stringify(
+                      explorer.family
+                    )}, ${explorer.degree}, 12)`}
+                    isStreaming={false}
+                    toolProvider={toolProvider.tools}
+                  />
+                </OpenUIHostProvider>
+              </div>
+            )}
+
             {/* Live mode: CSV upload / data.preview & design.confirm */}
             {!isMock && (
               <div className="col-span-12">
@@ -691,11 +891,19 @@ export function Workspace() {
             {!isMock && dataset && (
               <div className="col-span-12">
                 <DesignConfirmCard
-                  key={dataset.dataset_id}
+                  key={`${dataset.dataset_id}:${planKey}`}
                   datasetId={dataset.dataset_id}
                   profile={dataset.profile}
+                  methods={methods}
+                  methodsError={methodsError}
+                  plan={plan}
+                  planning={planning}
+                  planningQuestion={planningQuestion}
+                  planRejection={planRejection}
+                  planError={planError}
                   confirmedDesign={confirmedDesign}
                   running={isRunning}
+                  onConfirmPlan={handleConfirmPlan}
                   onConfirmAndRun={handleConfirmAndRun}
                 />
               </div>
@@ -784,6 +992,9 @@ export function Workspace() {
                     result={activeRun}
                     ghostResult={ghostRun}
                     integrityEntry={activeIntegrityEntry}
+                    interpretation={
+                      activeRun ? interpretations[activeRun.id] ?? null : null
+                    }
                     isMock={isMock}
                     index={0}
                   />
@@ -846,7 +1057,7 @@ export function Workspace() {
 
       <CommandBar
         inputRef={commandInputRef}
-        pending={isUploading || isRunning}
+        pending={isUploading || isRunning || planning}
         isMock={isMock}
         statusNotice={notice}
         onSubmit={handleCommandSubmit}

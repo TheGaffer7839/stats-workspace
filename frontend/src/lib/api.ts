@@ -13,6 +13,23 @@ import type {
   Result,
   Scalar,
 } from "@/types/result";
+import type {
+  Interpretation,
+  MethodSpec,
+  Plan,
+  PlanConfirmation,
+} from "@/types/plan";
+
+export class PlanRejectedError extends Error {
+  reasons: string[];
+  constructor(reasons: string[]) {
+    super("No valid candidate method");
+    this.reasons = reasons;
+    this.name = "PlanRejectedError";
+  }
+}
+
+let methodsRequest: Promise<MethodSpec[]> | undefined;
 
 // Default to Next.js rewrite proxy (/api/backend -> http://127.0.0.1:8000) to avoid browser CORS issues.
 // Can be overridden with NEXT_PUBLIC_API_URL if CORS is enabled directly on the API.
@@ -157,10 +174,69 @@ export const api = {
     };
   },
 
-  async interpretRun(id: string) {
-    return requestJson<{ tldr: string; technical: string; caveats: string[]; warning: boolean }>(
+  async interpretRun(id: string): Promise<Interpretation> {
+    return requestJson<Interpretation>(
       `/runs/${encodeURIComponent(id)}/interpret`, { method: "POST" }
     );
+  },
+
+  async getMethods(): Promise<MethodSpec[]> {
+    methodsRequest ??= requestJson<MethodSpec[]>("/methods").catch((err) => {
+      methodsRequest = undefined;
+      throw err;
+    });
+    return methodsRequest;
+  },
+
+  /** POST /plan. A 422 (no valid candidate) throws PlanRejectedError with the backend's reasons. */
+  async createPlan(payload: {
+    session_id: string;
+    dataset_id: string;
+    question: string;
+  }): Promise<Plan> {
+    const response = await fetch(`${API_BASE_URL}/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (response.status === 422) {
+      let reasons: string[] = [];
+      try {
+        const body = (await response.json()) as { detail?: unknown };
+        if (Array.isArray(body.detail)) {
+          reasons = body.detail.map((item) =>
+            typeof item === "string"
+              ? item
+              : typeof item === "object" && item && "msg" in item
+                ? String((item as { msg: unknown }).msg)
+                : JSON.stringify(item)
+          );
+        } else if (typeof body.detail === "string") {
+          reasons = [body.detail];
+        }
+      } catch {
+        // keep empty reasons
+      }
+      throw new PlanRejectedError(reasons.length ? reasons : ["No valid candidate method"]);
+    }
+    if (!response.ok) {
+      let detail = `Planner failed (${response.status})`;
+      try {
+        const body = (await response.json()) as { detail?: unknown };
+        if (typeof body.detail === "string") detail = body.detail;
+      } catch {
+        // keep fallback
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as Plan;
+  },
+
+  async confirmPlan(planId: string, body: PlanConfirmation): Promise<Result> {
+    return requestJson<Result>(`/plan/${encodeURIComponent(planId)}/confirm`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   },
 
   async getRun(id: string, useMock = IS_MOCK_DEFAULT): Promise<Result> {

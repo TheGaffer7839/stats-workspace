@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Check, Clock, HelpCircle } from "lucide-react";
+import { AlertTriangle, Check, Clock, HelpCircle, Loader2 } from "lucide-react";
 import type { IntegrityTestEntry, Result } from "@/types/result";
+import type { InterpretationState } from "@/types/plan";
 import { findStat, formatNum, formatP } from "@/lib/format";
 import { CardShell } from "./CardShell";
 import { CompareGroups } from "./CompareGroups";
@@ -12,7 +13,8 @@ type InsightTab = "tldr" | "visual" | "technical";
 
 interface InsightCardProps {
   result: Result;
-  summary?: string;
+  /** From POST /runs/{id}/interpret. Never invented client-side. */
+  interpretation?: InterpretationState | null;
   ghostResult?: Result | null;
   integrityEntry?: IntegrityTestEntry | null;
   isMock?: boolean;
@@ -21,7 +23,7 @@ interface InsightCardProps {
 
 export function InsightCard({
   result,
-  summary,
+  interpretation = null,
   ghostResult = null,
   integrityEntry = null,
   isMock = false,
@@ -81,7 +83,7 @@ export function InsightCard({
               <h1 className="text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-text-hi">
                 {result.question}
               </h1>
-              {!isMock && !summary && (
+              {!isMock && interpretation?.status !== "ready" && (
                 <span className="inline-flex items-center gap-1 rounded border border-line bg-bg-2 px-2 py-0.5 font-mono text-[11px] text-text-mid">
                   <Clock className="h-3 w-3 text-accent" />
                   backend result
@@ -118,9 +120,7 @@ export function InsightCard({
                 .
               </p>
             ) : (
-              <p className="text-[14px] leading-relaxed text-text-mid">
-                {summary || "Values are read directly from the backend Result."}
-              </p>
+              <InterpretationText state={interpretation} field="tldr" />
             )}
           </div>
 
@@ -225,6 +225,25 @@ export function InsightCard({
 
       {tab === "technical" && (
         <div className="space-y-4 text-[12px]">
+          {!isMock && interpretation && (
+            <div className="rounded-lg border border-line bg-bg-0/70 p-3 space-y-2">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-text-lo">
+                Interpretation
+              </div>
+              <InterpretationText state={interpretation} field="technical" />
+              {interpretation.status === "ready" &&
+                interpretation.data.caveats.length > 0 && (
+                  <ul className="space-y-1 text-[12px] text-text-mid">
+                    {interpretation.data.caveats.map((c) => (
+                      <li key={c} className="flex gap-2">
+                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-warn" />
+                        <span>{c}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="rounded-lg border border-line bg-bg-0/70 p-3 space-y-2">
               <div className="font-mono text-[11px] uppercase tracking-wider text-text-lo">
@@ -329,5 +348,55 @@ export function InsightCard({
         </div>
       )}
     </CardShell>
+  );
+}
+
+function InterpretationText({
+  state,
+  field,
+}: {
+  state: InterpretationState | null;
+  field: "tldr" | "technical";
+}) {
+  if (!state) {
+    return (
+      <p className="text-[14px] leading-relaxed text-text-mid">
+        Values are read directly from the backend Result.
+      </p>
+    );
+  }
+  if (state.status === "loading") {
+    return (
+      <p className="inline-flex items-center gap-2 text-[13px] text-text-lo">
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+        interpreting result…
+      </p>
+    );
+  }
+  if (state.status === "unavailable") {
+    return (
+      <p className="font-mono text-[12px] text-text-lo">
+        interpretation unavailable
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      <p
+        className={
+          field === "tldr"
+            ? "text-[15px] leading-relaxed text-text-hi"
+            : "text-[12px] leading-relaxed text-text-mid"
+        }
+      >
+        {state.data[field]}
+      </p>
+      {state.data.warning && field === "tldr" && (
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-warn">
+          <AlertTriangle className="h-3 w-3" />
+          unsupported sentences were removed
+        </span>
+      )}
+    </div>
   );
 }

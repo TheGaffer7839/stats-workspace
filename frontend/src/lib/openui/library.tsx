@@ -18,13 +18,23 @@ import type {
   Result,
   Scalar,
 } from "@/types/result";
+import type {
+  InterpretationState,
+  MethodSpec,
+  Plan,
+  PlanConfirmation,
+} from "@/types/plan";
 import type { createBackendToolProvider } from "./tools";
 import { findStat } from "@/lib/format";
 import { CardShell } from "@/components/instruments/CardShell";
 import { CIRuler as BaseCIRuler } from "@/components/instruments/CIRuler";
 import { CompareGroups as BaseCompareGroups } from "@/components/instruments/CompareGroups";
 import { DataPreviewCard as BaseDataPreviewCard } from "@/components/instruments/DataPreviewCard";
-import { DesignConfirmCard as BaseDesignConfirmCard } from "@/components/instruments/DesignConfirmCard";
+import {
+  DesignConfirmCard as BaseDesignConfirmCard,
+  type ManualRunPayload,
+} from "@/components/instruments/DesignConfirmCard";
+import { FunctionExplorer as BaseFunctionExplorer } from "@/components/instruments/FunctionExplorer";
 import { InsightCard as BaseInsightCard } from "@/components/instruments/InsightCard";
 import { ParamsPanel as BaseParamsPanel } from "@/components/instruments/ParamsPanel";
 import { RunCompareCard as BaseRunCompareCard } from "@/components/instruments/RunCompareCard";
@@ -34,6 +44,7 @@ import {
   CompareGroupsSchema,
   DataPreviewCardSchema,
   DesignConfirmCardSchema,
+  FunctionExplorerSchema,
   InsightCardSchema,
   ParamsPanelSchema,
   RunCompareCardSchema,
@@ -55,12 +66,14 @@ export interface OpenUIHostContextValue {
   pinnedRunId: string | null;
   compareRunId: string | null;
   onUploadFile: (file: File) => void;
-  onConfirmAndRun: (payload: {
-    dataset_id: string;
-    method: string;
-    question: string;
-    design: Design;
-  }) => void;
+  onConfirmAndRun: (payload: ManualRunPayload) => void;
+  methods: MethodSpec[] | null;
+  plan: Plan | null;
+  planning: boolean;
+  planRejection: string[] | null;
+  onConfirmPlan: (planId: string, body: PlanConfirmation) => void;
+  interpretation: (runId: string) => InterpretationState | null;
+  onCloseExplorer?: () => void;
   onHostRerun: (params: Record<string, Scalar>) => void;
   onPinCompare: () => void;
   onCloseCompare: () => void;
@@ -139,7 +152,7 @@ function OpenUIInsightCard({
         result={result}
         ghostResult={ghostResult}
         integrityEntry={integrityEntry}
-        summary={props.interpretation?.run_id === result.id ? host?.source.summary(result.id) : undefined}
+        interpretation={host?.interpretation(result.id) ?? null}
         isMock={host?.isMock ?? false}
         index={0}
       />
@@ -362,12 +375,39 @@ function OpenUIDesignConfirmCard({
       <BaseDesignConfirmCard
         datasetId={host.dataset.dataset_id}
         profile={host.dataset.profile}
+        methods={host.methods}
+        plan={host.plan}
+        planning={host.planning}
+        planRejection={host.planRejection}
         confirmedDesign={host.confirmedDesign}
+        onConfirmPlan={host.onConfirmPlan}
         onConfirmAndRun={host.onConfirmAndRun}
       />
     </div>
   );
 }
+
+function OpenUIFunctionExplorer({
+  props,
+}: ComponentRenderProps<z.infer<typeof FunctionExplorerSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <BaseFunctionExplorer
+        family={props.family}
+        degree={props.degree}
+        onClose={host?.onCloseExplorer}
+      />
+    </div>
+  );
+}
+
+export const FunctionExplorerComponent = defineComponent({
+  name: "FunctionExplorer",
+  description: COMPONENT_DESCRIPTIONS.FunctionExplorer,
+  props: FunctionExplorerSchema,
+  component: (renderProps) => <OpenUIFunctionExplorer {...renderProps} />,
+});
 
 export const InsightCardComponent = defineComponent({
   name: "InsightCard",
@@ -426,6 +466,7 @@ const LeafUnion = z.union([
   RunCompareCardComponent.ref,
   DataPreviewCardComponent.ref,
   DesignConfirmCardComponent.ref,
+  FunctionExplorerComponent.ref,
 ]);
 
 export const GridComponent = defineComponent({
@@ -457,6 +498,7 @@ export const StackComponent = defineComponent({
           RunCompareCardComponent.ref,
           DataPreviewCardComponent.ref,
           DesignConfirmCardComponent.ref,
+          FunctionExplorerComponent.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -480,5 +522,6 @@ export const statsOpenUILibrary = createLibrary({
     RunCompareCardComponent,
     DataPreviewCardComponent,
     DesignConfirmCardComponent,
+    FunctionExplorerComponent,
   ],
 });

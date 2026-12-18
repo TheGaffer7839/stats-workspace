@@ -20,3 +20,7 @@ node_modules/
 *.tsbuildinfo
 next-env.d.ts
 .DS_Store
+
+# local browser checks
+.e2e/
+frontend/test-artifacts/
