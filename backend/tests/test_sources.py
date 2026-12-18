@@ -420,7 +420,10 @@ def test_fast_path_football_and_note():
     assert p.entry_id == "football-pl-2015-16" and p.params == {}
     assert "2015/16" in p.why and "only the" not in p.why
     p = fast_path("Does possession win Premier League games?")
-    assert "only the 2015/16 season is pinned" in p.why
+    assert p is None  # Live standings have no possession data. Allow web search.
+    assert fast_path("Did possession win Premier League games in 2015?") is None
+    assert fast_path("Did possession win Premier League games in 2015-2016?").entry_id == "football-pl-2015-16"
+    assert fast_path("Which Premier League club scored most goals this season?").entry_id == "league-standings"
 
 
 def test_fast_path_rejects_out_of_domain():

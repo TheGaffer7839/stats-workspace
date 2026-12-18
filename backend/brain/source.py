@@ -26,6 +26,10 @@ from evidence.tables import parse_tables
 from llm.client import ProviderError, structured
 from sources import SourceFetchError, get_entry, list_entries, _today
 
+from sources.select import pinned_season
+from sources.intent import league_names, sport_route
+from sources.sports import EU
+
 from .interpret import DIRECTION_WORDS, _singular, _words, row_head, Interpretation, blocking
 
 STOP = {"the", "and", "of", "in", "for", "per", "by", "a", "an", "to", "on", "at", "with", "or", "vs",
@@ -173,11 +177,34 @@ def _clean_params(entry, params: dict, today: date, item: Interpretation | None 
 
 
 def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: date | None = None,
-                     tried: dict | None = None) -> dict | None:
+                     tried: dict | None = None, question: str = "") -> dict | None:
     """Pick the catalogue entry (and params) that answers the need. `tried` maps entries that
     already failed to why, so a second pick can learn from the first."""
     today = today or _today()
     tried = tried or {}
+    # Standings carry complete club totals. Player leaderboards do not.
+    leagues = league_names(question)
+    club = (len(leagues) == 1 and leagues[0] in EU
+            and re.search(r"\b(clubs?|teams?)\b", question, re.I)
+            and not re.search(r"\b(players?|scorers?|strikers?)\b", question, re.I))
+    if (club and "league-standings" not in tried
+            and re.search(r"\bgoals?\b", question, re.I)
+            and not re.search(r"\b(expected|difference|per|average|penalt\w*|half|minutes?|against\s+\w+|last \d+|seasons|assists?)\b", question, re.I)):
+        hit = sport_route(question)
+        if hit and hit[0] == "league-standings":
+            side = "home_" if re.search(r"\bhome\b", question, re.I) else (
+                "away_" if re.search(r"\baway\b", question, re.I) else "")
+            metric = "conceded" if re.search(r"conced|allowed|against", question, re.I) else "scored"
+            entry = get_entry(hit[0])
+            return {"entry_id": entry.id, "name": entry.name, "kind": entry.kind, "params": hit[1],
+                    "measure_column": side + metric, "covers": "fully", "answer_by": "value",
+                    "group_column": "team", "why": "Club totals from completed league matches.", "notes": []}
+
+    def allowed(key):
+        if key == "football-pl-2015-16":
+            return pinned_season(question)
+        return not (club and key == "football-players")
+
     payload = {
         "reading": {"restatement": item.restatement, "measure": item.measure, "unit": item.unit,
                     "entities": [e.name for e in item.entities if e.named],
@@ -186,12 +213,12 @@ def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: da
                     "comparison": item.comparison, "direction": item.direction},
         "need": {k: data_need[k] for k in ("rows", "columns", "window", "shape")},
         "today": today.isoformat(),
-        "catalogue": [c for c in cards() if c["id"] not in tried],
+        "catalogue": [c for c in cards() if c["id"] not in tried and allowed(c["id"])],
     }
     if tried:
         payload["already_tried"] = [{"entry_id": k, "result": v[:300]} for k, v in tried.items()]
     choice = structured(client, CatalogueChoice, CHOOSE, payload, 500)
-    if not choice.entry_id or choice.covers == "no" or choice.entry_id in tried:
+    if not choice.entry_id or choice.covers == "no" or choice.entry_id in tried or not allowed(choice.entry_id):
         return None
     entry = get_entry(choice.entry_id)
     if entry is None:
@@ -477,13 +504,13 @@ def missing(item: Interpretation, data_need: dict, tried: list[str], reason: str
                         "next": ["Paste your own table", "Search the web yourself"]}}
 
 
-def source(client, item: Interpretation, *, discovery=None, http=None, today: date | None = None) -> dict:
+def source(client, item: Interpretation, *, question: str = "", discovery=None, http=None, today: date | None = None) -> dict:
     data_need = need(item)
     if blocking(item):
         return missing(item, data_need, [])
     tried = []
     try:
-        pick = choose_catalogue(client, item, data_need, today=today)
+        pick = choose_catalogue(client, item, data_need, today=today, question=question)
         tried.append("catalogue")
     except ProviderError:
         pick = None

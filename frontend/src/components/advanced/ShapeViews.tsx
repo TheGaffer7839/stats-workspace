@@ -66,7 +66,7 @@ export function LineView({ data, lab }: { data: Extract<ViewData, { view: "line"
   const y = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const path = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join(" ");
   const area = `${path} L${x(pts.length - 1).toFixed(1)},${H - B} L${x(0).toFixed(1)},${H - B} Z`;
-  const every = Math.max(1, Math.ceil(pts.length / 7));
+  const every = Math.max(1, Math.ceil(pts.length / 6));
   const gid = "g" + data.dataset_id.slice(0, 8);
   return (
     <Frame kind="line" summary={data.summary} lab={lab}>
@@ -89,8 +89,8 @@ export function LineView({ data, lab }: { data: Extract<ViewData, { view: "line"
               <title>{`${p.t}: ${fmt(p.y, 4)}${p.n > 1 ? ` (mean of ${p.n})` : ""}`}</title>
             </circle>
           ))}
-          {pts.map((p, i) => (i % every === 0 || i === pts.length - 1) && (
-            <text key={"x" + p.t} x={x(i)} y={H - 10} textAnchor="middle">{p.t.length > 10 ? p.t.slice(0, 10) : p.t}</text>
+          {pts.map((p, i) => (i === 0 || i === pts.length - 1 || (i % every === 0 && i <= pts.length - 1 - every)) && (
+            <text key={"x" + p.t} x={x(i)} y={H - 10} textAnchor={i===0?"start":i===pts.length-1?"end":"middle"}>{p.t.length > 10 ? p.t.slice(0, 10) : p.t}</text>
           ))}
         </svg>
       </div>
@@ -120,7 +120,7 @@ export function HeadToHeadView({ data, lab }: { data: Extract<ViewData, { view: 
                     <div className={[styles.fill, i % 2 ? styles.fillAlt : ""].join(" ")}
                          style={{ width: grown && s.mean != null ? `${(Math.abs(s.mean) / max) * 100}%` : 0 }} />
                   </div>
-                  <span className={styles.h2hValue}>{fmt(s.mean, 4)}<small> n={s.n}</small></span>
+                  <span className={styles.h2hValue}>{s.display ?? fmt(s.mean, 4)}<small> n={s.n}</small></span>
                 </div>
               ))}
             </div>

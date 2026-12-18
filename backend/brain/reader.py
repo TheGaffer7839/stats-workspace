@@ -84,6 +84,13 @@ def _strip(text: str) -> str:
 
 
 def _wiki_page(http, title: str) -> dict | None:
+    try:
+        return _wiki_page_raw(http, title)
+    except Exception:  # a failed fetch is just a page we could not read
+        return None
+
+
+def _wiki_page_raw(http, title: str) -> dict | None:
     status, body = _patient(http, WIKI + "action=query&prop=extracts&explaintext=1&redirects=1&titles="
                             + urlquote(title))
     pages = (body or {}).get("query", {}).get("pages", []) if status == 200 else []
@@ -105,7 +112,10 @@ def _wiki_page(http, title: str) -> dict | None:
 
 
 def _wiki_search(http, query: str) -> list[str]:
-    status, body = _patient(http, WIKI + "action=query&list=search&srlimit=2&srsearch=" + urlquote(query))
+    try:
+        status, body = _patient(http, WIKI + "action=query&list=search&srlimit=2&srsearch=" + urlquote(query))
+    except Exception:
+        return []
     return [h["title"] for h in (body or {}).get("query", {}).get("search", [])] if status == 200 else []
 
 

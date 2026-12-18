@@ -283,6 +283,38 @@ def test_web_sentence_cannot_smuggle_numbers():
         == "On average it is 228 million km away."
 
 
+def test_relationship_without_catalogue_match_reaches_web_evidence(tmp_path, monkeypatch):
+    import brain.source as src
+
+    question = "How does bus travel time compare with train travel time?"
+    quote = "Bus travel time was twice the train travel time."
+    llm = Scripted(
+        reading(comparison="relationship", measure="travel time"),
+        choice={"covers": "no"},
+        point={"found": "passage", "passage": 0, "quote": quote},
+    )
+    llm.script["Select one matching catalogue"] = {"entry_id": "", "columns": []}
+
+    def web(item, need, **kwargs):
+        assert item.comparison == "relationship"
+        return {"query": question, "tried": ["web"], "receipts": [], "candidates": [],
+                "documents": [{"title": "Transit survey", "url": "https://example.org/transit",
+                               "text": quote}]}
+
+    monkeypatch.setattr(src, "web_candidates", web)
+    client = app(tmp_path, llm)
+    read = client.post("/brain/interpret", json={"question": question}).json()
+    found = client.post("/brain/source", json={
+        "question": question, "reading": read["reading"], "decision_id": read["decision_id"]
+    }).json()
+    assert "Select one matching catalogue" not in llm.calls
+    assert "web" in found["tried"]
+    answer = client.post("/brain/answer", json={"source_id": found["source_id"]}).json()
+    assert answer["status"] == "answered" and answer["line"] == quote
+    assert answer["source"]["name"] == "Transit survey"
+    assert not answer.get("chart")
+
+
 def test_web_quote_must_exist_in_the_passage():
     docs = [{"url": "https://example.org/p", "title": "P", "text": "The planet orbits at 1.52 AU from its star on average."}]
     it = item(measure="orbit distance", entities=[{"name": "planet", "kind": "other", "status": "real"}])
@@ -638,3 +670,78 @@ def test_catalogue_clock_matches_validator_across_local_midnight(tmp_path, monke
     assert s["catalogue"]["params"]["end"] == "2026-12-18"
     from sources.select import _dates
     assert _dates("exchange rates")[1] == TODAY
+
+def test_chart_failure_never_changes_a_completed_calculation(tmp_path, monkeypatch):
+    from brain import charts
+
+    calls = []
+
+    class Calculator:
+        def complete(self, messages, max_tokens=None):
+            assert messages[0]["content"].startswith("Decide what")
+            calls.append("calculate")
+            return json.dumps({"path": "compute", "steps": [
+                {"op":"add","a":"42","b":"58","label":"Total"}], "answer":"{s1}%"})
+
+    def broken(*args, **kwargs):
+        calls.append("chart")
+        raise RuntimeError("chart unavailable")
+
+    monkeypatch.setattr(charts, "from_evidence", broken)
+    question = "What is the total of these shares? A 42%, B 58%"
+    answer = app(tmp_path, Calculator()).post("/brain/interpret", json={"question":question}).json()["answer"]
+    assert calls == ["calculate", "chart"]
+    assert answer["kind"] == "compute" and answer["line"] == "100%"
+    assert answer["table"]["rows"] and "chart" not in answer
+
+
+def test_optional_chart_rejects_unserializable_values(monkeypatch):
+    from brain import charts
+    from brain.routes import with_chart
+
+    answer = {"status":"answered", "line":"verified", "kind":"estimate", "table":{"rows":[[2]]}}
+    monkeypatch.setattr(charts, "from_evidence", lambda *a, **kw: {"value":float("nan")})
+    assert with_chart(answer, "input") is answer
+
+
+def test_lookup_does_not_take_a_maximum_from_an_unrelated_web_table():
+    from brain.routes import table_fact
+
+    rows = [["District","Income"], ["North","50"], ["South","80"]]
+    frame = pd.DataFrame({"District":["North","South"], "Income":[50,80]})
+    it = item(measure="Income", comparison="lookup")
+    assert table_fact(it, [{"rows":rows}], lambda _: frame) is None
+    ranking = it.model_copy(update={"comparison":"rank"})
+    assert table_fact(ranking, [{"rows":rows}], lambda _: frame)[0]["value"] == 80
+
+
+def test_model_cannot_select_pinned_season_by_default(tmp_path):
+    choice = {"entry_id":"football-pl-2015-16", "covers":"fully"}
+    llm = Scripted(reading(measure="pass share"), choice)
+    client = app(tmp_path, llm)
+    for when in ("this season", "in 2015", "in 2015/16"):
+        question = "Does pass share predict Premier League wins " + when + "?"
+        out = client.post("/catalogue/suggest", json={"question":question}).json()["proposal"]
+        assert out["entry_id"] == ("football-pl-2015-16" if when == "in 2015/16" else None)
+
+
+def test_club_goal_ranking_uses_both_venues_and_no_player_table(tmp_path, monkeypatch):
+    from sources import sports
+
+    def results(http, league, year):
+        assert league == "EPL" and year == sports.current("EPL")
+        return [("2025-01-01","Red","Green",2,1,False),
+                ("2025-01-02","Green","Red",2,3,False)]
+
+    monkeypatch.setattr(sports, "game_rows", results)
+    llm = Scripted(reading(comparison="rank", direction="highest", measure="goals scored"),
+                   {"entry_id":"football-players", "covers":"fully"})
+    client = app(tmp_path, llm)
+    question = "Which team has the most goals in the EPL this season?"
+    read = client.post("/brain/interpret", json={"question":question}).json()
+    found = client.post("/brain/source", json={"question":question, "reading":read["reading"],
+                                               "decision_id":read["decision_id"]}).json()
+    assert found["catalogue"]["entry_id"] == "league-standings"
+    answer = client.post("/brain/answer", json={"source_id":found["source_id"]}).json()
+    assert "Red" in answer["line"] and answer["chart"]["value"] == "5"
+    assert answer["chart"]["table"]["rows"] == [["Red",5],["Green",3]]

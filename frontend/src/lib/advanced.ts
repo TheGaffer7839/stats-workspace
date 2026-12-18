@@ -325,7 +325,7 @@ export type ViewData = ViewBase & (
   | {
       view: "head_to_head"; group: string; entities: string[];
       rows: { measure: string; label: string; unit: string | null; higher: string | null;
-              sides: { label: string; mean: number | null; n: number }[] }[];
+              sides: { label: string; mean: number | null; n: number; display?: string }[] }[];
     }
   | { view: "bars"; category: string; measure: string; hidden: number; bars: { label: string; count: number }[] }
   | (Omit<LeaderboardData, "view"> & { view: "leaderboard" })
