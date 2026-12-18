@@ -283,6 +283,38 @@ def test_web_sentence_cannot_smuggle_numbers():
         == "On average it is 228 million km away."
 
 
+def test_relationship_without_catalogue_match_reaches_web_evidence(tmp_path, monkeypatch):
+    import brain.source as src
+
+    question = "How does bus travel time compare with train travel time?"
+    quote = "Bus travel time was twice the train travel time."
+    llm = Scripted(
+        reading(comparison="relationship", measure="travel time"),
+        choice={"covers": "no"},
+        point={"found": "passage", "passage": 0, "quote": quote},
+    )
+    llm.script["Select one matching catalogue"] = {"entry_id": "", "columns": []}
+
+    def web(item, need, **kwargs):
+        assert item.comparison == "relationship"
+        return {"query": question, "tried": ["web"], "receipts": [], "candidates": [],
+                "documents": [{"title": "Transit survey", "url": "https://example.org/transit",
+                               "text": quote}]}
+
+    monkeypatch.setattr(src, "web_candidates", web)
+    client = app(tmp_path, llm)
+    read = client.post("/brain/interpret", json={"question": question}).json()
+    found = client.post("/brain/source", json={
+        "question": question, "reading": read["reading"], "decision_id": read["decision_id"]
+    }).json()
+    assert "Select one matching catalogue" in llm.calls
+    assert "web" in found["tried"]
+    answer = client.post("/brain/answer", json={"source_id": found["source_id"]}).json()
+    assert answer["status"] == "answered" and answer["line"] == quote
+    assert answer["source"]["name"] == "Transit survey"
+    assert not answer.get("chart")
+
+
 def test_web_quote_must_exist_in_the_passage():
     docs = [{"url": "https://example.org/p", "title": "P", "text": "The planet orbits at 1.52 AU from its star on average."}]
     it = item(measure="orbit distance", entities=[{"name": "planet", "kind": "other", "status": "real"}])

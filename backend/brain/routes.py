@@ -303,16 +303,15 @@ def register(app, *, store, discovery, parse):
         estimate = None
         if item.comparison in charts.ANALYTIC and not blocking(item):
             try:
-                result = charts.analyse(body.question,item,client(),app.state.http)
-                result["offers"]=decision.offers(plan) if plan else []
-                route="analysis"
-            except (ProviderError, SourceFetchError, LookupError, ValueError) as exc:
-                result={"status":"missing","line":f"I couldn’t verify enough matching rows. {exc}",
-                        "tried":["Catalogue"],"options":plan.deeper if plan else [],
-                        "need":need(item)["summary"],"caveats":[]}
-                route="missing"
-            token=sources_cache.put(uuid4().hex,{"analytic":result,"question":body.question})
-            return {"source_id":token,"route":route,"depth":item.depth,"need":need(item),"tried":["Catalogue"]}
+                result = charts.analyse(body.question, item, client(), app.state.http)
+            except (ProviderError, SourceFetchError, LookupError, ValueError):
+                # A catalogue miss still leaves derived and web evidence available.
+                pass
+            else:
+                result["offers"] = decision.offers(plan) if plan else []
+                token = sources_cache.put(uuid4().hex, {"analytic": result, "question": body.question})
+                return {"source_id": token, "route": "analysis", "depth": item.depth,
+                        "need": need(item), "tried": ["Catalogue"]}
         if plan and not blocking(item):
             estimate = research.derived(plan, body.question, item, client(), app.state.http, component)
         if estimate:
