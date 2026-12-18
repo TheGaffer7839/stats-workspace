@@ -97,3 +97,16 @@ assert.equal(validEntityReport(await entityResponse.text()),true);
 assert.equal(validEntityReport("root = EntityReport([PickEntities(), PickEntities(), ComparisonMatrix()])"),false);
 assert.equal(validEntityReport("root = EntityReport([ComparisonMatrix(), PickEntities()])"),false);
 console.log("PASS entity-only generated layout validation and data isolation");
+
+process.env.OPENUI_DISABLE_THINKING="1";
+process.env.OPENUI_MODEL="deepseek-ai/DeepSeek-V4.1-Flash-1017";
+globalThis.fetch=async(_url,{body})=>{
+  const request=JSON.parse(body);
+  assert.equal(request.model,"deepseek-ai/DeepSeek-V4.1-Flash-1017");
+  assert.equal(request.reasoning_effort,"none");
+  assert.equal(request.max_tokens,1000);
+  return new Response(sse({choices:[{delta:{content:entityProgram}}]})+"data: [DONE]\n\n");
+};
+assert.equal(await (await post({claim:"Compare two platforms",kind:"entity"})).text(),entityProgram);
+delete process.env.OPENUI_DISABLE_THINKING;
+console.log("PASS bounded fast Nebius-compatible generation");

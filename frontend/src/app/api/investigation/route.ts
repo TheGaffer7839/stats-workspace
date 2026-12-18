@@ -44,7 +44,7 @@ export async function POST(request:Request) {
   const upstream=await fetch(base+"/chat/completions",{
     method:"POST",redirect:"error",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
     signal:AbortSignal.any([request.signal,AbortSignal.timeout(30000)]),
-    body:JSON.stringify({model,stream:true,messages:[{role:"system",content:system},{role:"user",content:JSON.stringify(parsed.data)}]})
+    body:JSON.stringify({model,stream:true,...(["1","true","yes"].includes((process.env.OPENUI_DISABLE_THINKING??"").toLowerCase())?{reasoning_effort:"none",max_tokens:1000}:{}),messages:[{role:"system",content:system},{role:"user",content:JSON.stringify(parsed.data)}]})
   }).catch(()=>null);
   if(!upstream?.ok||!upstream.body)return Response.json({error:"Gateway unavailable",status:upstream?.status??null},{status:502});
   const chunks=gatewayContent(upstream),encoder=new TextEncoder();

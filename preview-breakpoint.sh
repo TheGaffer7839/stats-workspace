@@ -6,16 +6,18 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 mode=production
 live=0
 monid_only=0
+nebius=0
 for arg in "$@"; do
   case "$arg" in
     --dev) mode=dev ;;
     --live) live=1 ;;
     --monid-only) monid_only=1 ;;
-    *) echo "Usage: $0 [--dev] [--live | --monid-only]"; exit 2 ;;
+    --nebius) nebius=1 ;;
+    *) echo "Usage: $0 [--dev] [--live | --monid-only | --nebius]"; exit 2 ;;
   esac
 done
-if [[ "$live" -eq 1 && "$monid_only" -eq 1 ]]; then
-  echo "Choose either --live or --monid-only, not both."; exit 2
+if (( live + monid_only + nebius > 1 )); then
+  echo "Choose only one provider mode: --live, --monid-only, or --nebius."; exit 2
 fi
 for port in 3100 8010; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
@@ -69,6 +71,26 @@ if [[ "$live" -eq 1 ]]; then
     fi
   done
   echo "Live free Monid and configured OpenUI enabled; paid shopping route disarmed."
+elif [[ "$nebius" -eq 1 ]]; then
+  # Read individual values without evaluating the .env as shell code.
+  read_backend_env(){
+    "$ROOT/backend/.venv/bin/python" -c 'from dotenv import dotenv_values; import sys; sys.stdout.write(dotenv_values(sys.argv[1]).get(sys.argv[2]) or "")' "$ROOT/backend/.env" "$1"
+  }
+  monid_key="$(read_backend_env MONID_API_KEY)"
+  nebius_key="$(read_backend_env NEBIUS_API_KEY)"
+  nebius_base="$(read_backend_env NEBIUS_BASE_URL)"
+  nebius_model="$(read_backend_env NEBIUS_MODEL)"
+  nebius_base="${nebius_base:-https://api.tokenfactory.eu-south1.nebius.com/v1}"
+  nebius_model="${nebius_model:-deepseek-ai/DeepSeek-V4.1-Flash-1017}"
+  case "$nebius_base" in
+    https://api.tokenfactory.eu-south1.nebius.com/v1|https://api.tokenfactory.eu-south1.nebius.com/v1/|https://api.tokenfactory.nebius.com/v1|https://api.tokenfactory.nebius.com/v1/) ;;
+    *) echo "Unsupported Nebius URL. Use the official Token Factory v1 URL."; exit 1 ;;
+  esac
+  if [[ -z "$monid_key" || -z "$nebius_key" ]]; then
+    echo "Set MONID_API_KEY and NEBIUS_API_KEY in backend/.env first."; exit 1
+  fi
+  export MONID_API_KEY='' THESYS_API_KEY=''
+  echo "Nebius-powered planning and OpenUI layout generation; Monid free routes only."
 elif [[ "$monid_only" -eq 1 ]]; then
   # Load just the Monid key, not the rest of the backend or frontend env.
   # Keep the value in a non-exported shell variable until the backend starts.
@@ -84,8 +106,12 @@ else
 fi
 (
   cd "$QA/backend"
-  if [[ "$monid_only" -eq 1 ]]; then
+  if [[ "$monid_only" -eq 1 || "$nebius" -eq 1 ]]; then
     export MONID_API_KEY="$monid_key"
+  fi
+  if [[ "$nebius" -eq 1 ]]; then
+    export LLM_BASE_URL="$nebius_base" LLM_API_KEY="$nebius_key" LLM_MODEL="$nebius_model"
+    export LLM_DISABLE_THINKING=1
   fi
   exec "$ROOT/backend/.venv/bin/python" "${backend_args[@]}"
 ) &
@@ -99,6 +125,12 @@ curl -fsS http://127.0.0.1:8010/healthz >/dev/null
 cd "$QA/frontend"
 # Bash 3.2 + nounset does not support an empty array expansion.
 next_cli(){
+  if [[ "$nebius" -eq 1 ]]; then
+    # Existing OpenUI endpoints accept an OpenAI-compatible provider. Map the
+    # server-side key here; it is never exposed through NEXT_PUBLIC variables.
+    export THESYS_API_KEY="$nebius_key" OPENUI_BASE_URL="$nebius_base" OPENUI_MODEL="$nebius_model"
+    export OPENUI_DISABLE_THINKING=1
+  fi
   if [[ "$frontend_env_count" -gt 0 ]]; then
     exec node "${frontend_env[@]}" node_modules/next/dist/bin/next "$@"
   else
