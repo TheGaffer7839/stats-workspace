@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import Brand from "./Brand";
 import { SourceWorkbench } from "./SourceWorkbench";
-import { loadSourceSnapshot, type SourceSnapshot } from "@/lib/catalogue";
+import { loadSourceSnapshot, sourceEndpoint, type SourceSnapshot } from "@/lib/catalogue";
 import styles from "./source.module.css";
 
 /**
@@ -19,8 +19,9 @@ import styles from "./source.module.css";
  * from, and the exact grid the server computed. The workbench below only
  * looks the slider's value up in that grid — it never recomputes statistics.
  */
-function Provenance({ snap }: { snap: SourceSnapshot }) {
+export function Provenance({ snap }: { snap: SourceSnapshot }) {
   const e = snap.entry;
+  const endpoint = sourceEndpoint(e?.provenance?.url);
   return (
     <section className={styles.card} aria-label="Source">
       <h2 className={styles.cardTitle}>
@@ -30,13 +31,14 @@ function Provenance({ snap }: { snap: SourceSnapshot }) {
         <dl className={styles.prov}>
           <dt>Publisher</dt>
           <dd>{e.provenance.publisher}</dd>
-          <dt>Endpoint</dt>
-          <dd>
-            <a href={e.provenance.url} target="_blank" rel="noopener noreferrer">
-              {e.provenance.url.split("/").slice(0, 3).join("/")}
-              <ArrowUpRight size={11} />
-            </a>
-          </dd>
+          {endpoint && <>
+            <dt>Source link</dt>
+            <dd>
+              <a href={endpoint.href} target="_blank" rel="noopener noreferrer">
+                {endpoint.label} <ArrowUpRight size={11} />
+              </a>
+            </dd>
+          </>}
           <dt>Refresh</dt>
           <dd>{e.provenance.refresh}</dd>
           <dt>License</dt>

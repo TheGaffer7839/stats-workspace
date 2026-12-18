@@ -59,11 +59,13 @@ def test_catalogue_lists_all_entries(tmp_path):
     assert {e["id"] for e in entries} == FOUR_IDS
     for e in entries:
         assert e["schema"] and e["provenance"]["publisher"] and e["sufficiency"]["min_rows"] >= 1
+        assert e["provenance"]["url"].startswith("https://")
         if e["params"]:
             assert e["params"][0]["type"]
     # The football entry is the pinned one and takes no parameters.
     foot = next(e for e in entries if e["id"] == "football-pl-2015-16")
     assert foot["kind"] == "pinned" and foot["params"] == []
+    assert "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb" in foot["provenance"]["url"]
 
 
 # ---------------------------------------------------------------------------

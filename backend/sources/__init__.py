@@ -347,6 +347,7 @@ def fetch_football(params: dict, http: Callable) -> FetchResult:
         meta={},
         provenance={
             "publisher": "StatsBomb free dataset, Premier League 2015/16",
+            "url": "https://github.com/hudl/open-data/tree/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
             "snapshot": "pinned upstream commit 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb, imported into this repository",
             "refresh": "pinned snapshot; never re-fetched",
             "definitions": "share = a team's completed passes over both teams' completed passes, in percent; won = goals for > goals against; opponent tier = opponent's final-table tier (top 6 / middle 8 / bottom 6).",
@@ -475,6 +476,7 @@ PROVENANCE = {
     },
     "football-pl-2015-16": {
         "publisher": "StatsBomb free dataset, Premier League 2015/16",
+        "url": "https://github.com/hudl/open-data/tree/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
         "snapshot": "pinned upstream commit 4b73468fc5b0f1950f9f66fada70ad3a4f9327cb, imported into this repository",
         "refresh": "pinned snapshot; never re-fetched",
         "definitions": "share = a team's completed passes over both teams' completed passes, in percent; won = goals for > goals against; opponent tier = opponent's final-table tier (top 6 / middle 8 / bottom 6).",

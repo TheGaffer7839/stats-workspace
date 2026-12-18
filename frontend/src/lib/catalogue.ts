@@ -27,7 +27,7 @@ export interface CatalogueEntry {
   example: string;
   provenance: {
     publisher: string;
-    url: string;
+    url?: string;
     refresh: string;
     license: string;
     snapshot?: string;
@@ -498,4 +498,14 @@ export function loadSourceSnapshot(datasetId: string): SourceSnapshot | null {
   } catch {
     return null;
   }
+}
+
+/** A cached or pinned record may omit a URL. Never crash or fabricate a link. */
+export function sourceEndpoint(url: unknown): {href:string;label:string}|null {
+  if(typeof url!=="string")return null;
+  try {
+    const parsed = new URL(url);
+    if(!["https:","http:"].includes(parsed.protocol)||parsed.username||parsed.password)return null;
+    return {href:parsed.href,label:parsed.hostname};
+  } catch { return null; }
 }

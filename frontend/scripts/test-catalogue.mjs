@@ -65,3 +65,11 @@ await assert.rejects(catalogue.entries(),/Missing location/);
 globalThis.fetch=async()=>new Response("upstream error",{status:502});
 await assert.rejects(catalogue.entries(),/Request failed \(502\)/);
 console.log("PASS catalogue HTTP success/error bodies are consumed exactly once");
+
+// Pinned entries and old cached snapshots may omit the source link.
+const {sourceEndpoint}=load("lib/catalogue.ts");
+assert.equal(sourceEndpoint(undefined),null);
+assert.equal(sourceEndpoint(""),null);
+assert.equal(sourceEndpoint("javascript:alert(1)"),null);
+assert.equal(sourceEndpoint("https://github.com/hudl/open-data/tree/4b73468").label,"github.com");
+console.log("PASS pinned and older provenance records have safe optional links");
