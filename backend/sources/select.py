@@ -37,7 +37,7 @@ WEATHER_WORDS = re.compile(
 )
 PAGEVIEW_WORDS = re.compile(r"\b(page ?views?|views|wikipedia|wiki)\b", re.IGNORECASE)
 FOOTBALL_WORDS = re.compile(
-    r"\b(preier league|\bepl\b|\bpl\b|soccer|football|pass share|possession)\b", re.IGNORECASE
+    r"\b(premier league|\bepl\b|\bpl\b|soccer|football|pass share|possession)\b", re.IGNORECASE
 )
 SEASON = re.compile(r"\b2015/?16\b|\b15/?16\b|\b2015\b")
 PLACE = re.compile(r"\b(?:in|at|for)\s+[\"'“]?([A-Z][A-Za-z .'\-]{1,45})")
@@ -147,7 +147,13 @@ def fast_path(question: str) -> SourceProposal | None:
     low = " " + q.lower() + " "
 
     codes = _currency_hits(q, low)
-    if FX_WORDS.search(q) or len(codes) >= 2:
+    # A topic keyword is not a data-source match. Reject obvious cross-domain
+    # questions and other competitions/seasons rather than silently swap scope.
+    if not re.search(r"\b(wikipedia|wiki)\b", q, re.I) and re.search(r"\b(youtube|tiktok|instagram|netflix|hotstar|world cup|champions league|IPL|la liga|bundesliga|serie a|ligue 1)\b", q, re.I):
+        return None
+    if re.search(r"\b(price|cost|subscription|membership|buy|rent|salary|stock|shares|market cap)\b", q, re.I) and not re.search(r"\b(exchange rates?|forex|currency conversion)\b", q, re.I):
+        return None
+    if (FX_WORDS.search(q) and codes) or (len(codes) >= 2 and re.search(r"\b(to|vs|versus|against|exchange|rate)\b", q, re.I)):
         if codes:
             base, quote = (codes[0], codes[1]) if len(codes) >= 2 else (codes[0], "USD")
             if base == quote:
@@ -160,15 +166,7 @@ def fast_path(question: str) -> SourceProposal | None:
                 params={"base": base, "quote": quote, "start": start, "end": end},
                 why=f"Currency-rate question; using {base}/{quote}, {start} to {end}{note}.",
             )
-        # FX words but no currency named: default pair, and say so.
-        start, end, _ = _clamp(*_dates(q), 1460)
-        return SourceProposal(
-            entry_id="fx-frankfurter",
-            params={"base": "EUR", "quote": "USD", "start": start, "end": end},
-            why=f"Currency question with no named pair; defaulting to EUR/USD, {start} to {end}.",
-        )
-
-    if WEATHER_WORDS.search(q):
+    if WEATHER_WORDS.search(q) and not re.search(r"\b(wikipedia|wiki|pageviews|article)\b", q, re.I) and not FOOTBALL_WORDS.search(q) and not re.search(r"\b(forecast|tomorrow|next week|humidity|humid)\b", q, re.I):
         place_m = PLACE.search(q)
         name = _clean(place_m.group(1)) if place_m else ""
         if not name:
@@ -189,7 +187,7 @@ def fast_path(question: str) -> SourceProposal | None:
             why=f"Weather question without a named place; pick a city or coordinates, {start} to {end}.",
         )
 
-    if PAGEVIEW_WORDS.search(q):
+    if PAGEVIEW_WORDS.search(q) and (re.search(r"\b(wikipedia|wiki|article|pageviews|page views)\b", q, re.I) or re.search(r"""["“']""", q)):
         name = _title(q)
         if len(name) >= 2:
             start, end, clamped = _clamp(*_dates(q), 1825)
@@ -208,7 +206,10 @@ def fast_path(question: str) -> SourceProposal | None:
             why=f"Pageviews question with no recognizable article title; name the page, {start:%Y-%m} to {end:%Y-%m}.",
         )
 
-    if FOOTBALL_WORDS.search(q):
+    if FOOTBALL_WORDS.search(q) and not WEATHER_WORDS.search(q) and re.search(r"\b(possession|pass share)\b", q, re.I) and re.search(r"\b(win|wins|winning|won|beat|opponent|opponents)\b", q, re.I):
+        years = {int(y) for y in YEAR.findall(q)}
+        if years - {2015, 2016}:
+            return None
         note = "" if SEASON.search(q) else " (only the 2015/16 season is pinned in this catalogue)"
         return SourceProposal(
             entry_id="football-pl-2015-16", params={},
@@ -260,6 +261,12 @@ def suggest(client, question: str) -> SourceProposal:
                               why="Source selection needs the model, which is unavailable right now.",
                               matched="none")
     entry = sources.entries.get(raw.entry_id or "")
+    if entry is not None and entry.id == "football-pl-2015-16":
+        years = {int(y) for y in YEAR.findall(question)}
+        if years - {2015, 2016} or re.search(r"\b(world cup|champions league|IPL|la liga|bundesliga|serie a|ligue 1)\b", question, re.I):
+            entry = None
+    if entry is not None and entry.id == "wikipedia-pageviews" and re.search(r"\b(youtube|tiktok|instagram)\b", question, re.I) and not re.search(r"\b(wikipedia|wiki)\b", question, re.I):
+        entry = None
     if entry is None:
         return SourceProposal(
             entry_id=None, fallback=_fallback(question, raw.fallback),

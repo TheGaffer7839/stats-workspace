@@ -79,6 +79,8 @@ class CatalogueAnalyze(Model):
     outcome: str | None = Field(None, max_length=80)
     lo: float | None = None
     hi: float | None = None
+    filter_column: str | None = Field(None, max_length=80)
+    filter_value: str | None = Field(None, max_length=160)
 
 
 class CatalogueSuggest(Model):
@@ -250,10 +252,13 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         store.set_units(info["dataset_id"], result.units)
         analysis, analysis_error = None, None
         try:
+            primary = dict(entry.primary)
+            if primary.get("group") and df[primary["group"]].nunique() < 2:
+                primary["group"] = None
             analysis = (
                 football_grid(df)
                 if entry.id == "football-pl-2015-16"
-                else build_grid(df, **entry.primary)
+                else build_grid(df, **primary)
             )
         except ValueError as exc:
             analysis_error = str(exc)
@@ -274,8 +279,22 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         ds = store.dataset(body.dataset_id)
         df = parse(ds["file"])
         try:
+            group = body.group
+            if (body.filter_column is None) != (body.filter_value is None):
+                raise ValueError("Provide both a filter column and value.")
+            if body.filter_column is not None:
+                if body.filter_column not in df.columns:
+                    raise ValueError("Unknown filter column.")
+                df = df[df[body.filter_column].notna() & (df[body.filter_column].astype(str) == body.filter_value)].copy()
+                if df.empty:
+                    raise ValueError("No rows match that filter.")
+                # A selected category no longer needs a between-category view.
+                if group == body.filter_column:
+                    group = None
+            if group in df.columns and df[group].nunique() < 2:
+                group = None
             return build_grid(
-                df, body.numeric, group=body.group, outcome=body.outcome,
+                df, body.numeric, group=group, outcome=body.outcome,
                 lo=body.lo, hi=body.hi,
             )
         except ValueError as exc:

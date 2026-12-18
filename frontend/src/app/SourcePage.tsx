@@ -8,11 +8,9 @@ import {
   Database,
   Info,
   LoaderCircle,
-  Pin,
-  Radio,
 } from "lucide-react";
 import Brand from "./Brand";
-import { SourceInstrument } from "./SourceInstrument";
+import { SourceWorkbench } from "./SourceWorkbench";
 import { loadSourceSnapshot, type SourceSnapshot } from "@/lib/catalogue";
 import styles from "./source.module.css";
 
@@ -69,16 +67,14 @@ function Provenance({ snap }: { snap: SourceSnapshot }) {
 
 export default function SourcePage() {
   const [snap, setSnap] = useState<SourceSnapshot | "missing" | null>(null);
-  const [dsId, setDsId] = useState("");
-
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("ds") ?? "";
-    setDsId(id);
-    if (!id) {
-      setSnap("missing");
-      return;
-    }
-    setSnap(loadSourceSnapshot(id) ?? "missing");
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      const id = new URLSearchParams(window.location.search).get("ds") ?? "";
+      setSnap(id ? loadSourceSnapshot(id) ?? "missing" : "missing");
+    });
+    return () => { active = false; };
   }, []);
 
   let body: React.ReactNode;
@@ -123,7 +119,7 @@ export default function SourcePage() {
           <span>·</span>
           <span>
             {snap.profile.n.toLocaleString("en-US")} rows · dataset{" "}
-            {dsId.slice(0, 8)}
+            {snap.dataset_id.slice(0, 8)}
           </span>
         </div>
         <h1 className={styles.questTitle}>
@@ -142,6 +138,7 @@ export default function SourcePage() {
           </div>
         )}
 
+        {snap.analysis && !snap.analysis.outcome && <p className={styles.why}>This source provides observations for exploring a threshold. It does not by itself establish a trend or causal effect.</p>}
         <Provenance snap={snap} />
 
         {snap.analysis_error && (
@@ -160,7 +157,7 @@ export default function SourcePage() {
         )}
 
         {snap.analysis && !snap.analysis_error && (
-          <SourceInstrument grid={snap.analysis} units={snap.units} />
+          <SourceWorkbench snap={snap} grid={snap.analysis} />
         )}
 
         <div className={styles.links}>
@@ -177,8 +174,8 @@ export default function SourcePage() {
         <p className={styles.fineprint}>
           Every number on this page was computed by the server for all{" "}
           {snap.analysis?.points.length ?? 0} cutoffs at once; moving the slider
-          only looks up and blends the two exact points around it. Nothing here
-          is estimated, rounded for effect, or fetched on the fly.
+          selects an actual calculated cutoff. A reversal between samples is a bracket, not an exact observed tie. Nothing here
+          is fetched on slider movement.
         </p>
       </>
     );

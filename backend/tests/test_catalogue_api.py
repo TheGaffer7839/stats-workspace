@@ -311,3 +311,21 @@ def test_guard_catalogue_reads_free_writes_quota_capped(tmp_path, monkeypatch):
     big = client.post("/catalogue/fetch",
                       json={"entry_id": "fx-frankfurter", "params": "x" * 20000})
     assert big.status_code == 413
+
+def test_followup_filter_reuses_pinned_dataset(tmp_path):
+    client = make_app(tmp_path, http=no_net)
+    fetched = client.post("/catalogue/fetch", json={"entry_id": "football-pl-2015-16", "params": {}}).json()
+    ds = fetched["dataset_id"]
+    body = {
+        "dataset_id": ds, "numeric": "share", "group": "opponent_tier", "outcome": "won",
+        "filter_column": "opponent_tier", "filter_value": "Top 6", "lo": 40, "hi": 64,
+    }
+    res = client.post("/catalogue/analyze", json=body)
+    assert res.status_code == 200, res.text
+    grid = res.json()
+    expected = next(g["n"] for g in fetched["analysis"]["points"][0]["groups"] if g["label"] == "Top 6")
+    assert grid["n"] == expected < 760
+    assert grid["group"] is None and len(grid["points"]) == 49
+    assert client.post("/catalogue/analyze", json={**body, "filter_value": "not a tier"}).status_code == 422
+    assert client.post("/catalogue/analyze", json={**body, "filter_column": "wrong"}).status_code == 422
+    assert client.post("/catalogue/analyze", json={**body, "filter_value": None}).status_code == 422

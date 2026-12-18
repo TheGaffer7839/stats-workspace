@@ -22,7 +22,7 @@ export function entryHref(mode: "comparison"|"ownership", question: string) {
 export function classifyQuestion(question:string):"plans"|"ownership"|"rates"{
   if(/\b(subscription|membership|streaming plans?|billing period|subscription plans?)\b/i.test(question)||
      /\b(monthly|quarterly)\b/i.test(question)&&/\b(annual|annually|yearly|quarterly|12.month)\b/i.test(question))return "plans";
-  if(/\b(buy|buying|purchase|own|owning|rent|renting)\b/i.test(question)&&/\b(pay per use|per use|rent|renting|recurring|every time|break.even|cheaper|worth it|instead of)\b/i.test(question))return "ownership";
+  if(/\b(buy|buying|purchase|own|owning|rent|renting)\b/i.test(question)&&/\b(pay per use|per use|rent|renting|recurring|every time|every day|daily|break.even|cheaper|worth it|instead of)\b/i.test(question))return "ownership";
   return "rates";
 }
 export function subscriptionQuestion(q:string,market?:"us"|"in"|"gb"){

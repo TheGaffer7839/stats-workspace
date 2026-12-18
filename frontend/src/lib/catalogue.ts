@@ -3,8 +3,7 @@ import { API_BASE_URL } from "@/lib/api";
 // ---------------------------------------------------------------------------
 // Catalogue contract — mirrors backend/sources and the /catalogue routes.
 // The server computes every grid point exactly; the client only looks up a
-// threshold and linearly blends the two neighboring points (same pattern as
-// football-math.ts). No statistics happen in the browser.
+// threshold from the actual sampled points. No statistical estimates are invented in the browser.
 // ---------------------------------------------------------------------------
 
 export interface CatalogueParamField {
@@ -177,6 +176,8 @@ export const catalogue = {
     outcome?: string | null;
     lo?: number | null;
     hi?: number | null;
+    filter_column?: string;
+    filter_value?: string;
   }): Promise<CatalogueGrid> {
     return catalogueJson<CatalogueGrid>("/catalogue/analyze", {
       method: "POST",
@@ -186,9 +187,7 @@ export const catalogue = {
 };
 
 // ---------------------------------------------------------------------------
-// Client-side blending only: locate the threshold between two exact grid
-// points and linearly interpolate every reported quantity. Counts are
-// rounded for display; rates and CIs are exact linear blends.
+// Client-side selection of server-computed samples.
 // ---------------------------------------------------------------------------
 
 export interface BlendedSide {
@@ -218,84 +217,24 @@ export interface ThresholdView {
 
 const TIE_EPSILON = 1e-12;
 
-function sideBlend(
-  a: GridSide,
-  b: GridSide,
-  shareA: number,
-  shareB: number,
-  frac: number
-): BlendedSide {
-  const n = Math.round(a.n + (b.n - a.n) * frac);
-  const rateA = a.rate ?? null;
-  const rateB = b.rate ?? null;
-  const rate =
-    rateA !== null && rateB !== null ? rateA + (rateB - rateA) * frac : null;
-  const loA = a.ci?.[0] ?? null;
-  const loB = b.ci?.[0] ?? null;
-  const hiA = a.ci?.[1] ?? null;
-  const hiB = b.ci?.[1] ?? null;
-  const ci =
-    loA !== null && loB !== null && hiA !== null && hiB !== null
-      ? ([loA + (loB - loA) * frac, hiA + (hiB - hiA) * frac] as [number, number])
-      : null;
-  return { n, share: shareA + (shareB - shareA) * frac, rate, ci };
-}
-
-/**
- * Blend the two grid points bracketing `threshold`. The threshold is snapped
- * to the grid step and clamped to the grid range before blending.
- */
+/** Select an actual server-computed sample, not a fictitious interpolated
+ * population. Rounding relative to zero is wrong for irregular grid origins. */
 export function thresholdView(grid: CatalogueGrid, threshold: number): ThresholdView {
-  const pts = grid.points;
-  if (!pts.length || !(grid.step > 0)) throw Error("Grid is empty");
-  const snapped = Math.round(threshold / grid.step) * grid.step;
-  const t = Math.min(grid.max, Math.max(grid.min, snapped));
-  const index = Math.min(
-    pts.length - 2,
-    Math.max(0, Math.floor((t - grid.min) / grid.step + 1e-9))
-  );
-  const a = pts[index];
-  const b = pts[index + 1];
-  const span = b.t - a.t;
-  const frac = span > 1e-12 ? Math.min(1, Math.max(0, (t - a.t) / span)) : 0;
-
-  const above = sideBlend(a.above, b.above, a.share_above, b.share_above, frac);
-  const below = sideBlend(a.below, b.below, a.share_below, b.share_below, frac);
-
-  const gap =
-    above.rate !== null && below.rate !== null ? above.rate - below.rate : null;
-  const leader: ThresholdView["leader"] =
-    gap === null
-      ? null
-      : Math.abs(gap) < TIE_EPSILON
-        ? "tied"
-        : gap > 0
-          ? "above"
-          : "below";
-
-  let groups: BlendedGroup[] | null = null;
-  if (a.groups || b.groups) {
-    const order = new Map<string, BlendedGroup>();
-    for (const cell of a.groups ?? []) order.set(cell.label, { label: cell.label, n: cell.n, shareAbove: null, rateAbove: null });
-    for (const cell of b.groups ?? []) {
-      if (!order.has(cell.label)) order.set(cell.label, { label: cell.label, n: cell.n, shareAbove: null, rateAbove: null });
-    }
-    groups = [...order.values()].map((g) => {
-      const ca = a.groups?.find((c) => c.label === g.label);
-      const cb = b.groups?.find((c) => c.label === g.label);
-      const n = Math.round(g.n + ((cb?.n ?? g.n) - (ca?.n ?? g.n)) * frac);
-      const sa = ca?.share_above;
-      const sb = cb?.share_above;
-      const shareAbove =
-        sa !== undefined && sb !== undefined ? sa + (sb - sa) * frac : null;
-      const ra = ca?.rate_above ?? null;
-      const rb = cb?.rate_above ?? null;
-      const rateAbove = ra !== null && rb !== null ? ra + (rb - ra) * frac : null;
-      return { label: g.label, n, shareAbove, rateAbove };
-    });
-  }
-
-  return { t, above, below, outcome: grid.outcome, numeric: grid.numeric, gap, leader, groups };
+  if (!grid.points.length) throw Error("Grid is empty");
+  const point = grid.points.reduce((a, b) =>
+    Math.abs(b.t - threshold) < Math.abs(a.t - threshold) ? b : a);
+  const side = (s: GridSide, share: number): BlendedSide => ({
+    n: s.n, share, rate: s.rate ?? null,
+    ci: s.ci?.[0] != null && s.ci?.[1] != null ? [s.ci[0], s.ci[1]] : null,
+  });
+  const above = side(point.above, point.share_above);
+  const below = side(point.below, point.share_below);
+  const gap = above.rate !== null && below.rate !== null ? above.rate - below.rate : null;
+  const leader = gap === null ? null : Math.abs(gap) < TIE_EPSILON ? "tied" : gap > 0 ? "above" : "below";
+  const groups = point.groups?.map(g => ({
+    label: g.label, n: g.n, shareAbove: g.share_above ?? null, rateAbove: g.rate_above ?? null,
+  })) ?? null;
+  return { t: point.t, above, below, outcome: grid.outcome, numeric: grid.numeric, gap, leader, groups };
 }
 
 /** Default threshold: where the share above the line reaches 0.5 (the median row). */
@@ -305,10 +244,27 @@ export function medianThreshold(grid: CatalogueGrid): number {
   return pts.length ? pts[pts.length - 1].t : grid.min;
 }
 
-/** Threshold (in data units) where the above/below gap crosses zero, if any. */
+/** Find the first observed strict sign reversal. Compute from samples rather
+ * than trusting crossing_weight in old session snapshots. A line intersection
+ * is only illustrative: a threshold partitions discrete observations. */
+export function crossingBracket(grid: CatalogueGrid): { before: number; after: number; estimated: number } | null {
+  const gap = (p: CatalogueGridPoint) => p.above.rate != null && p.below.rate != null
+    ? p.above.rate - p.below.rate : null;
+  let previous: { t: number; gap: number } | null = null;
+  for (const p of grid.points) {
+    const g = gap(p);
+    if (g === null) { previous = null; continue; }
+    if (Math.abs(g) < TIE_EPSILON) continue;
+    if (previous && previous.gap * g < 0) {
+      return {before: previous.t, after: p.t,
+        estimated: previous.t + (p.t - previous.t) * previous.gap / (previous.gap - g)};
+    }
+    previous = {t: p.t, gap: g};
+  }
+  return null;
+}
 export function crossingThreshold(grid: CatalogueGrid): number | null {
-  if (grid.crossing_weight === null) return null;
-  return grid.min + grid.crossing_weight * grid.step * (grid.points.length - 1);
+  return crossingBracket(grid)?.estimated ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -376,7 +332,7 @@ export function verdictAt(
 ): Verdict {
   const base = thresholdView(grid, defaultT);
   const cur = thresholdView(grid, now);
-  const moved = Math.abs(cur.t - base.t) < grid.step / 2;
+  const atDefault = cur.t === base.t;
 
   if (grid.outcome) {
     const g0 = base.gap;
@@ -389,25 +345,31 @@ export function verdictAt(
         caution: null,
       };
     }
-    if (moved) {
+    if (Math.abs(g) <= GAP_NOISE) {
+      return {kind: "disappears", title: "Nearly tied", detail: `At this cutoff the observed gap is ${fmtPp(g)}.`, caution: null};
+    }
+    if (Math.abs(g0) <= GAP_NOISE) {
+      return {kind: "insufficient", title: "No starting lead", detail: `The default comparison was nearly tied; the current observed gap is ${fmtPp(g)}.`, caution: null};
+    }
+    if (atDefault) {
       return {
         kind: "supported",
-        title: "Stays supported",
-        detail: `No move yet: the default cutoff. ${fmtRate(cur.above.rate!)} win at-or-above vs ${fmtRate(cur.below.rate!)} below — a ${fmtPp(g0)} gap.`,
+        title: "Starting comparison",
+        detail: `At the default cutoff, ${fmtRate(cur.above.rate!)} vs ${fmtRate(cur.below.rate!)} — a ${fmtPp(g0)} observed gap.`,
         caution: ciOverlap(cur.above, cur.below)
-          ? "The 95% intervals already overlap at the default cutoff, so even the starting gap is not certain."
+          ? "The separate 95% intervals overlap; this is a descriptive comparison, not a significance test."
           : null,
       };
     }
     const flip = Math.sign(g) !== Math.sign(g0);
     const caution = ciOverlap(cur.above, cur.below)
-      ? "The 95% intervals overlap at this cutoff — the difference here could be zero."
+      ? "The separate 95% intervals overlap; this is descriptive, not a test of the difference."
       : null;
     if (flip) {
       return {
         kind: "reverses",
         title: "Reverses",
-        detail: `Past ${fmtValue(cur.t)} the sides exchange places: ${fmtRate(cur.above.rate!)} vs ${fmtRate(cur.below.rate!)} (the start was ${fmtPp(g0)} the other way). The conclusion flips here.`,
+        detail: `At ${fmtValue(cur.t)} the sides exchange places: ${fmtRate(cur.above.rate!)} vs ${fmtRate(cur.below.rate!)} (the start was ${fmtPp(g0)} the other way). The observed lead reverses relative to the default.`,
         caution,
       };
     }
@@ -440,13 +402,13 @@ export function verdictAt(
   const s = cur.above.share - 0.5;
   if (Math.abs(s0) < EVEN_SPLIT) {
     return {
-      kind: "insufficient",
-      title: "No side to defend",
-      detail: `At the default cutoff the line already splits the rows almost evenly (${fmtRate(base.above.share)} above vs ${fmtRate(base.below.share)} below). Move the cutoff to pick a side, or add a win/marker column.`,
+      kind: Math.abs(s) <= EVEN_SPLIT ? "disappears" : "supported",
+      title: Math.abs(s) <= EVEN_SPLIT ? "Nearly even split" : s > 0 ? "Most observations are above" : "Most observations are below",
+      detail: `At this cutoff, ${fmtRate(cur.above.share)} of observed values are at or above the line. This describes the distribution, not a causal comparison.`,
       caution: null,
     };
   }
-  if (moved) {
+  if (atDefault) {
     return {
       kind: "supported",
       title: "Stays supported",

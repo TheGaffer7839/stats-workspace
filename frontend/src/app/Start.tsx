@@ -5,7 +5,7 @@ import {useRouter} from "next/navigation";
 import {ArrowRight, ArrowUpRight, Search, Coffee, Table2, LoaderCircle, type LucideIcon} from "lucide-react";
 import {Coins, CloudSun, Globe, Goal} from "lucide-react";
 import Brand from "./Brand";
-import {entryHref} from "./entry-routing";
+import {classifyQuestion, entryHref} from "./entry-routing";
 import {
   catalogue, saveSourceSnapshot,
   type CatalogueEntry, type CatalogueProposal,
@@ -101,7 +101,7 @@ export default function Start() {
       if(res.proposal.matched!=="none"&&entry){
         const base=paramsFromDefaults(entry);
         for(const [k,v] of Object.entries(res.proposal.params)){
-          if(v!=null&&base[k]!=="") base[k]=String(v);
+          if(v!=null&&Object.hasOwn(base,k)) base[k]=String(v);
         }
         setParams(base);
       }
@@ -114,7 +114,7 @@ export default function Start() {
   function submit(e:React.FormEvent){
     e.preventDefault();
     if(ask.length<3)return;
-    if(mode==="ownership"){router.push(entryHref(mode,ask));return;}
+    if(mode==="ownership"||classifyQuestion(ask)!=="rates"){router.push(entryHref(mode,ask));return;}
     void askQuestion(ask);
   }
 
@@ -146,23 +146,23 @@ export default function Start() {
    <div className={styles.body} id="start-content" tabIndex={-1}>
     <section className={styles.hero}>
      <h1>Every answer has<br/>a <em>breaking point.</em></h1>
-     <p>Go beyond an answer. Move the cutoff, check the intervals, and find the exact point where your conclusion changes.</p>
+     <p>Go beyond an answer. Move the cutoff, check the intervals, and see when your conclusion changes.</p>
      <form className={styles.search} onSubmit={submit}>
        <label htmlFor="start-question" className="sr-only">{mode==="comparison"?"What do you want to compare?":"What are you considering buying?"}</label>
-       <textarea ref={questionRef} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={mode==="ownership"?200:400} rows={2} placeholder={mode==="comparison"?"What do you want to compare? Or try a source below.":"What are you considering buying?"} value={question} onChange={e=>{setQuestion(e.target.value);setProposalErr("")}}/>
+       <textarea ref={questionRef} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={mode==="ownership"?200:400} rows={2} disabled={busy!=="idle"} placeholder={mode==="comparison"?"What do you want to compare? Or try a source below.":"What are you considering buying?"} value={question} onChange={e=>{setQuestion(e.target.value);setProposal(null);setProposalErr("")}}/>
        <div className={styles.formBottom}>
-        <div className={styles.mode} role="group" aria-label="Question type"><button type="button" aria-pressed={mode==="comparison"} onClick={()=>{setMode("comparison");setProposal(null);setProposalErr("")}}><Search size={15}/> Compare</button><button type="button" aria-pressed={mode==="ownership"} onClick={()=>{setMode("ownership");setProposal(null);setProposalErr("")}}><Coffee size={15}/> Buy vs pay per use</button></div>
-        <button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{busy==="suggest"?<LoaderCircle className={styles.spin} size={16}/>:null}{mode==="comparison"?"Check the sources":"Investigate"} <ArrowRight size={17}/></button>
+        <div className={styles.mode} role="group" aria-label="Question type"><button type="button" aria-pressed={mode==="comparison"} disabled={busy!=="idle"} onClick={()=>{setMode("comparison");setProposal(null);setProposalErr("")}}><Search size={15}/> Compare</button><button type="button" aria-pressed={mode==="ownership"} disabled={busy!=="idle"} onClick={()=>{setMode("ownership");setProposal(null);setProposalErr("")}}><Coffee size={15}/> Buy vs pay per use</button></div>
+        <button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{busy==="suggest"?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button>
        </div>
      </form>
      {busy!=="idle"&&<p className={styles.busyLine} role="status">{busy==="suggest"?"Checking the catalogue for a source…":"Fetching the data…"}</p>}
      {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr}</p>}
-     <div className={styles.trust}><span>Free, no-key sources first · Monid behind them</span><span>Every grid point computed by the server</span><span>Generative interfaces by OpenUI</span></div>
+     <div className={styles.trust}><span>Live evidence via Monid and public sources</span><span>Numbers calculated from evidence</span><span>Generative interfaces by OpenUI</span></div>
     </section>
 
     {mode==="comparison"&&proposal&&<section className={styles.proposal} ref={panelRef} aria-label="Source proposal">
      {proposalEntry?(<>
-      <div className={styles.propHead}><span className={styles.propEyebrow}>A catalogued source answers this</span><KindBadge kind={proposalEntry.kind}/></div>
+      <div className={styles.propHead}><span className={styles.propEyebrow}>A relevant source for your question</span><KindBadge kind={proposalEntry.kind}/></div>
       <h2>{proposalEntry.name}</h2>
       {proposal.why&&<p className={styles.propWhy}>{proposal.why}</p>}
       {proposalEntry.params.length>0?(<>
@@ -183,8 +183,8 @@ export default function Start() {
       </div>
      </>):(<>
       <div className={styles.propHead}><span className={styles.propEyebrow}>No catalogued source covers this</span></div>
-      <h2>Two honest ways in</h2>
-      <p className={styles.propWhy}>{proposal.matched==="none"&&proposal.why?proposal.why+" ":""}Nothing in the catalogue answers it with one fetch — so here are the other doors.</p>
+      <h2>Find the evidence</h2>
+      <p className={styles.propWhy}>{proposal.matched==="none"&&proposal.why?proposal.why+" ":""}Search for evidence online or bring your own data.</p>
       <div className={styles.ctaRow}>
         {fallbackIsText?<>
           <Link className={styles.ctaPrimary} href="/text"><Table2 size={15}/> Paste your own data <ArrowRight size={15}/></Link>
@@ -197,6 +197,13 @@ export default function Start() {
      </>)}
     </section>}
 
+    <section className={styles.liveExamples} aria-label="Live evidence examples">
+     <div className={styles.sectionHeader}><h2>Try a live investigation</h2><span>Free Monid search · review sources before calculating</span></div>
+     <div className={styles.liveCards}>
+       <Link href="/investigate?case=subscriptions"><span className={styles.cardIcon}><Coins size={19}/></span><div><strong>When should I switch to an annual plan?</strong><small>Compare real membership prices across durations.</small></div><ArrowRight size={17}/></Link>
+       <Link href="/decision"><span className={styles.cardIcon}><Coffee size={19}/></span><div><strong>When does buying become cheaper?</strong><small>Find a product price and explore the break-even.</small></div><ArrowRight size={17}/></Link>
+     </div>
+    </section>
     <section className={styles.cases} aria-label="Catalogued sources">
      <div className={styles.sectionHeader}><h2>Sources in the catalogue</h2><span>Free, no key needed · live endpoints and one pinned snapshot</span></div>
      {entriesError&&<p className={styles.errLine}>{entriesError} The Monid workspace below still works normally.</p>}
@@ -215,7 +222,6 @@ export default function Start() {
      })}</div>
      <div className={styles.more}>
       <Link href="/text"><Table2 size={16}/> Bring your own table <ArrowUpRight size={13}/></Link>
-      <Link href="/investigate?case=subscriptions"><Coins size={16}/> Subscription pricing <ArrowUpRight size={13}/></Link>
       <Link href="/investigate?case=baseball"><Goal size={16}/> Saved baseball comparison <ArrowUpRight size={13}/></Link>
     </div>
     </section>
