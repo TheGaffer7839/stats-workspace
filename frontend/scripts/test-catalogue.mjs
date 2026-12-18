@@ -39,3 +39,29 @@ for(const text of ['root = SourceReport([Answer()], "stack")','root = SourceRepo
 }
 assert.equal(validSourceReport('root = SourceReport([Cutoff(), Groups(), Answer()], "chart-first")',true),true);
 console.log("Catalogue sample, reversal bracket, and OpenUI composition checks passed");
+
+// An actual WHATWG Response has a one-use body stream. This covers the
+// homepage, source proposal, dataset fetch and follow-up requests, not just
+// the calculation functions.
+const {catalogue}=load("lib/catalogue.ts");
+const seen=[];
+globalThis.fetch=async(url,init)=>{
+  seen.push([url,init]);
+  if(url==="/catalogue")return Response.json({entries:[{id:"football-pl-2015-16"}]});
+  if(url==="/catalogue/suggest")return Response.json({proposal:{entry_id:"football-pl-2015-16"},entries:[]});
+  if(url==="/catalogue/fetch")return Response.json({dataset_id:"dataset-1",analysis:grid});
+  if(url==="/catalogue/analyze")return Response.json(grid);
+  throw Error("Unexpected route");
+};
+assert.deepEqual(await catalogue.entries(),[{id:"football-pl-2015-16"}]);
+assert.equal((await catalogue.suggest("Does possession win?")).proposal.entry_id,"football-pl-2015-16");
+assert.equal((await catalogue.fetch("weather-open-meteo",{},null,"precipitation_sum")).dataset_id,"dataset-1");
+assert.deepEqual(JSON.parse(seen.at(-1)[1].body),{entry_id:"weather-open-meteo",params:{},session_id:null,numeric:"precipitation_sum"});
+assert.deepEqual(await catalogue.analyze({dataset_id:"dataset-1",numeric:"x"}),grid);
+globalThis.fetch=async()=>Response.json({detail:"No matching rows"},{status:422});
+await assert.rejects(catalogue.entries(),/No matching rows/);
+globalThis.fetch=async()=>Response.json({detail:[{msg:"Missing location"}]},{status:422});
+await assert.rejects(catalogue.entries(),/Missing location/);
+globalThis.fetch=async()=>new Response("upstream error",{status:502});
+await assert.rejects(catalogue.entries(),/Request failed \(502\)/);
+console.log("PASS catalogue HTTP success/error bodies are consumed exactly once");

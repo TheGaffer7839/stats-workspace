@@ -174,3 +174,12 @@
 @media(max-width:690px){.focusSupport{grid-template-columns:1fr}}
 
 .accessTimeline{display:flex;gap:3px;height:35px;margin:18px 0 7px;min-width:0}.accessBlock{position:relative;min-width:0;border:1px solid #d1cce9;border-radius:6px;overflow:hidden;background:repeating-linear-gradient(135deg,#f5f3fb,#f5f3fb 4px,#e5e1f1 4px,#e5e1f1 8px)}.accessBlock i{position:absolute;inset:0 auto 0 0;background:#c0b9ef}.accessBlock span{position:relative;display:grid;place-items:center;height:100%;font-size:10px;font-weight:650;color:#352b69;overflow:hidden;white-space:nowrap}.accessLegend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-bottom:12px}.accessLegend span{display:flex;gap:5px;align-items:center}.accessLegend i{display:inline-block;width:10px;height:10px;border-radius:3px;background:#c0b9ef;border:1px solid #a79cde}.accessLegend span:last-child i{background:repeating-linear-gradient(135deg,#f5f3fb,#f5f3fb 3px,#e5e1f1 3px,#e5e1f1 6px)}
+
+/* Once a report exists, let the answer—not the repeated query introduction—
+   occupy the first screen. The editable question and source input stay available. */
+.compactComposer{padding-top:7px;padding-bottom:5px}
+.compactComposer .claimForm textarea{min-height:38px;max-height:90px;padding:6px 5px}
+.compactComposer .composerFoot{display:none}
+.compactComposer .urlDetails{margin-top:2px;padding-top:4px}
+.compactStatus{margin:7px 0 8px;min-height:18px}
+.compactStatus:empty{margin:6px 0}

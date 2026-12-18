@@ -54,6 +54,22 @@ const requiredByKind: Record<ReportKind,string[]> = {
   football:["FootballVerdict","CutoffCurve","AdjustmentControl"],
 };
 
+/** Per-report generation schemas prevent the model choosing instruments
+ * from unrelated workspaces. The renderer/validator still understands all
+ * saved programs; this restriction is only the generation contract. */
+export function reportSpecFor(kind: ReportKind, live: boolean) {
+  const all = [V,W,R,B,E,P,D,C,F,S,FV,CC,AC,TT,OM,A,PB,PS];
+  const leaves = all.filter(c => allowedByKind[kind].includes(c.name) && (live || c.name !== "EvidenceAudit"));
+  const refs = leaves.map(c => c.ref);
+  const allowed = z.union([refs[0],refs[1],...refs.slice(2)]);
+  const allowedFocus = leaves.filter(c=>c.name!=="EvidenceAudit").map(c=>c.ref);
+  const focusRefs = z.union([allowedFocus[0],allowedFocus[1],...allowedFocus.slice(2)]);
+  const PairFor=defineComponent({name:"Pair",description:"Exactly two different instruments, side by side.",props:z.object({children:z.array(allowed).length(2)}),component:()=>null});
+  const FocusFor=defineComponent({name:"Focus",description:"A primary instrument and one or two different supporting instruments.",props:z.object({primary:focusRefs,support:z.array(focusRefs).min(1).max(2)}),component:()=>null});
+  const ReportFor=defineComponent({name:"Report",description:"An ordered list of instruments. Omit layout when using Pair or Focus.",props:z.object({children:z.array(z.union([allowed,PairFor.ref,FocusFor.ref])),layout:layoutSchema.optional()}),component:()=>null});
+  return createLibrary({root:"Report",components:[ReportFor,PairFor,FocusFor,...leaves]}).toSpec();
+}
+
 // Validate leaf identity, required instruments and explicit two-item Pair groups.
 // The renderer’s component schemas protect live rendering.
 export function validReport(text:string,kind:ReportKind="rates",requireAudit=false) {

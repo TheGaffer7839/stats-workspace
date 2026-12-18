@@ -1,0 +1,66 @@
+// Exercise the real route using an offline SSE provider. No credentials,
+// actual gateway calls, provider credits or database rows are involved.
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+registerHooks({
+  resolve(name, context, next) {
+    if (name.startsWith("@/")) return next(new URL("../src/"+name.slice(2)+".ts",import.meta.url).href,context);
+    if (/^\.{1,2}\//.test(name) && context.parentURL?.endsWith(".ts") && !/\.tsx?$/.test(name)) return next(name+".ts",context);
+    return next(name,context);
+  },
+});
+const {POST}=await import("../src/app/api/investigation/route.ts");
+const {validSourceReport}=await import("../src/app/source-spec.ts");
+const {requestedMeasure,classifyQuestion}=await import("../src/app/entry-routing.ts");
+
+process.env.THESYS_API_KEY="offline-test";
+process.env.OPENUI_BASE_URL="https://test.invalid/v1";
+const original={claim:"How often did rainfall cross the cutoff?",kind:"source",outcome:false,group:true,metric:"precipitation_sum",segment:"month"};
+const marker="PRIVATE-OBSERVATION-84732";
+const program='root = SourceReport([Cutoff(), Groups(), Answer()], "chart-first")';
+let calls=0;
+globalThis.fetch=async(url,{body,redirect})=>{
+  calls++;
+  assert.equal(url,"https://test.invalid/v1/chat/completions");
+  assert.equal(redirect,"error");
+  const req=JSON.parse(body);
+  assert.ok(req.stream);
+  assert.match(req.messages[0].content,/SourceReport/);
+  assert.match(req.messages[0].content,/Groups/);
+  assert.deepEqual(JSON.parse(req.messages[1].content),original);
+  assert.ok(!body.includes(marker));
+  const event=content=>"data: "+JSON.stringify({choices:[{delta:{content}}]})+"\n\n";
+  return new Response(event(program.slice(0,16))+event(program.slice(16))+"data: [DONE]\n\n");
+};
+const post=body=>POST(new Request("http://localhost/api/investigation",{method:"POST",body:JSON.stringify(body)}));
+const result=await post({...original,rows:[marker],statistics:{values:[marker]}});
+assert.equal(result.status,200);
+assert.equal(await result.text(),program);
+assert.equal(validSourceReport(program,true),true);
+assert.equal((await post({...original,metric:{values:[marker]}})).status,400);
+assert.equal(calls,1);
+globalThis.fetch=async()=>new Response("hidden provider data",{status:429});
+assert.equal((await post(original)).status,502);
+delete process.env.THESYS_API_KEY;
+assert.equal((await post(original)).status,503);
+assert.equal(requestedMeasure("weather-open-meteo","Rainfall in Chennai"),"precipitation_sum");
+assert.equal(requestedMeasure("weather-open-meteo","Hottest days in 2025"),"temperature_2m_max");
+assert.equal(requestedMeasure("football-pl-2015-16","Rainfall"),undefined);
+assert.equal(classifyQuestion("When does an annual subscription beat monthly?"),"plans");
+assert.equal(classifyQuestion("Is buying a coffee maker cheaper than ordering daily?"),"ownership");
+console.log("PASS source generation route, metadata isolation, provider errors, and direct question routing");
+
+process.env.THESYS_API_KEY="offline-test";
+const {validReport,livePlanProgram}=await import("../src/app/investigation-spec.ts");
+const planRequest={kind:"plans",claim:"When is monthly cheaper than annual?",live:true};
+globalThis.fetch=async(_url,{body})=>{
+  const system=JSON.parse(body).messages[0].content;
+  assert.match(system,/PlanVerdict/);
+  assert.match(system,/EvidenceAudit/);
+  assert.doesNotMatch(system,/FootballVerdict|OpponentMix|SeasonBars/);
+  return new Response("data: "+JSON.stringify({choices:[{delta:{content:livePlanProgram}}]})+"\n\ndata: [DONE]\n\n");
+};
+const planResponse=await post(planRequest);
+assert.equal(planResponse.status,200);
+assert.equal(validReport(await planResponse.text(),"plans",true),true);
+console.log("PASS plan-only OpenUI generation spec excludes unrelated instruments");

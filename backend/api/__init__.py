@@ -70,6 +70,7 @@ class CatalogueFetch(Model):
     entry_id: str = Field(min_length=1, max_length=80)
     params: dict[str, JsonValue] = Field(default_factory=dict)
     session_id: str | None = None
+    numeric: str | None = Field(None, max_length=80)
 
 
 class CatalogueAnalyze(Model):
@@ -243,6 +244,10 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         entry = get_entry(body.entry_id)
         if entry is None:
             raise HTTPException(404, "Unknown source entry")
+        if body.numeric is not None:
+            allowed = {c["name"] for c in entry.schema if c["kind"] == "quantity" and c["name"] != entry.primary.get("outcome")}
+            if body.numeric not in allowed:
+                raise HTTPException(422, "That measure is not available in this source.")
         try:
             result = fetch_entry(body.entry_id, body.params, app.state.http)
         except SourceFetchError as exc:
@@ -253,6 +258,8 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         analysis, analysis_error = None, None
         try:
             primary = dict(entry.primary)
+            if body.numeric is not None:
+                primary["numeric"] = body.numeric
             if primary.get("group") and df[primary["group"]].nunique() < 2:
                 primary["group"] = None
             analysis = (

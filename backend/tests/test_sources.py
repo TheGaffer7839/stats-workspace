@@ -473,3 +473,17 @@ def test_suggest_degrades_when_provider_is_down():
 def test_fast_path_does_not_silently_swap_scope(question):
     assert fast_path(question) is None
     assert suggest(None, question).entry_id is None
+
+
+def test_unprepared_judge_questions():
+    from datetime import date
+    assert fast_path("Did Barcelona win more with possession in 2015?") is None
+    assert fast_path("Predict EUR to USD next month") is None
+    assert fast_path("How many people experienced rain delays at Wimbledon?") is None
+    assert fast_path("Compare daily temperature in Mumbai and Chennai in 2025") is None
+    assert fast_path("What was average rainfall in Chennai in 2025?").params["place"] == "Chennai"
+    assert fast_path("How many Wikipedia pageviews did ChatGPT get in 2024?").params["article"] == "ChatGPT"
+    p = fast_path("How cold was Ooty last January?")
+    assert p.params["place"] == "Ooty"
+    assert p.params["start"].month == p.params["end"].month == 1
+    assert p.params["end"] <= date.today()

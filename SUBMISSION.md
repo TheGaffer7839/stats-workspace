@@ -232,3 +232,11 @@ The homepage is now "ask any question → a source answers" instead of a fixed s
 - Follow-up measure/category changes calculate a grid on the existing stored dataset; they make no provider or LLM calls, and retain the previous answer on errors.
 - The start page makes live Monid workflows discoverable before the source catalogue, routes high-confidence subscription/ownership prompts directly, and avoids treating unrelated sports or platform views as matching pinned data. Free-only provider policy is unchanged.
 - Local regression checks: 252 backend tests, frontend script suites and TypeScript passed. The public demo and its video have not been changed by this pass. Re-run production-build and browser smoke before redeployment.
+
+### Isolated judge-preview checks (December 18)
+
+The production preview launcher (preview-breakpoint.sh --live) uses the committed HEAD, separate temporary storage, backend port 8010 and frontend port 3100. It never replaces the existing public server, database, or tunnel. Without --live it is keyless; with --live it uses existing configured credentials without printing them and keeps the public-demo paid-route guard enabled. Ctrl-C stops the isolated processes and removes their temporary copy.
+
+Observed on isolated production revision 90e0f0e: the homepage exposed both live workflows but the catalogue HTTP client attempted to read the response twice. The Nintendo investigation returned seven real results, inspected three pages, showed the official US individual membership prices (1/3/12 months), and recorded two Monid run receipts at USD 0.00. At 6 months, the cheapest schedule was 2 quarterly purchases ($15.98); at 8 months, selecting the crossover updated the report to one annual term ($19.99). The gateway-generated layout was rejected by validation and the default OpenUI report rendered. This is evidence of real Monid execution and working deterministic interactions, not evidence of successful AI layout generation.
+
+Follow-up changes fix the single-use HTTP response body, test success and error paths with real Response objects, limit each report's generation schema to its own instruments, compact the query composer once a report is present, and add routing/measure-selection regressions. These changes require a fresh isolated production build and browser check before redeployment.

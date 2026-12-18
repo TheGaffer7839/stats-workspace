@@ -5,7 +5,7 @@ import {useRouter} from "next/navigation";
 import {ArrowRight, ArrowUpRight, Search, Coffee, Table2, LoaderCircle, type LucideIcon} from "lucide-react";
 import {Coins, CloudSun, Globe, Goal} from "lucide-react";
 import Brand from "./Brand";
-import {classifyQuestion, entryHref} from "./entry-routing";
+import {classifyQuestion, entryHref, requestedMeasure} from "./entry-routing";
 import {
   catalogue, saveSourceSnapshot,
   type CatalogueEntry, type CatalogueProposal,
@@ -75,7 +75,7 @@ export default function Start() {
   async function openEntry(entry:CatalogueEntry,next:Record<string,unknown>,q:string|null,why:string|null){
     setBusy("fetch");setProposalErr("");setParamErr("");
     try{
-      const resp=await catalogue.fetch(entry.id,next,null);
+      const resp=await catalogue.fetch(entry.id,next,null,requestedMeasure(entry.id,q??""));
       saveSourceSnapshot({
         origin:"catalogue",entry:resp.entry,question:q,why,
         dataset_id:resp.dataset_id,session_id:resp.session_id,dataset_hash:resp.dataset_hash,

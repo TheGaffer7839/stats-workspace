@@ -123,6 +123,7 @@ async function catalogueJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
+  if (response.ok) return (await response.json()) as T;
   let detail = `Request failed (${response.status})`;
   try {
     const body = (await response.json()) as { detail?: unknown };
@@ -139,8 +140,7 @@ async function catalogueJson<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     // keep fallback detail
   }
-  if (!response.ok) throw new Error(detail);
-  return (await response.json()) as T;
+  throw new Error(detail);
 }
 
 export const catalogue = {
@@ -158,7 +158,8 @@ export const catalogue = {
   fetch(
     entryId: string,
     params: Record<string, unknown>,
-    sessionId?: string | null
+    sessionId?: string | null,
+    numeric?: string
   ): Promise<CatalogueFetchResponse> {
     return catalogueJson<CatalogueFetchResponse>("/catalogue/fetch", {
       method: "POST",
@@ -166,6 +167,7 @@ export const catalogue = {
         entry_id: entryId,
         params,
         session_id: sessionId ?? null,
+        ...(numeric ? {numeric} : {}),
       }),
     });
   },

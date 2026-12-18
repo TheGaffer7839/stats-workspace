@@ -329,3 +329,23 @@ def test_followup_filter_reuses_pinned_dataset(tmp_path):
     assert client.post("/catalogue/analyze", json={**body, "filter_value": "not a tier"}).status_code == 422
     assert client.post("/catalogue/analyze", json={**body, "filter_column": "wrong"}).status_code == 422
     assert client.post("/catalogue/analyze", json={**body, "filter_value": None}).status_code == 422
+
+
+def test_catalogue_weather_measure_is_selected_and_validated(tmp_path):
+    days = [f"2024-06-{i:02d}" for i in range(1, 7)]
+    def weather_http(url):
+        return 200, {"daily": {
+            "time": days,
+            "temperature_2m_mean": [18, 19, 20, 21, 22, 23],
+            "temperature_2m_max": [22, 23, 24, 25, 26, 27],
+            "temperature_2m_min": [12, 13, 14, 15, 16, 17],
+            "precipitation_sum": [0, 1, 2, 3, 4, 5],
+        }}
+    client = make_app(tmp_path, http=weather_http)
+    request = {"entry_id": "weather-open-meteo", "params": {
+        "latitude": 51.5, "longitude": 0, "start": "2024-06-01", "end": "2024-06-06",
+    }, "numeric": "precipitation_sum"}
+    response = client.post("/catalogue/fetch", json=request)
+    assert response.status_code == 200, response.text
+    assert response.json()["analysis"]["numeric"] == "precipitation_sum"
+    assert client.post("/catalogue/fetch", json={**request, "numeric": "date"}).status_code == 422

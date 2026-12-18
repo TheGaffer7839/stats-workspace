@@ -35,3 +35,11 @@ export function subscriptionQuestion(q:string,market?:"us"|"in"|"gb"){
 export function needsTeamScope(q:string){
   return /\b(cricket|football|basketball|soccer|baseball)\b/i.test(q)&&/\b(teams|team stats|standings|rankings|all teams)\b/i.test(q)&&!/\b(vs\.?|versus|against|between)\b/i.test(q);
 }
+
+/** Choose the measured column, not its values, from explicit wording. */
+export function requestedMeasure(entryId: string, question: string): string | undefined {
+  if(entryId!=="weather-open-meteo")return undefined;
+  if(/\b(rain|rainfall|precipitation|rainy)\b/i.test(question))return "precipitation_sum";
+  if(/\b(maximum|highest|hottest)\b/i.test(question))return "temperature_2m_max";
+  if(/\b(minimum|lowest|coldest)\b/i.test(question))return "temperature_2m_min";
+}
