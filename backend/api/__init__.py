@@ -6,7 +6,9 @@ from fastapi import FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import Field, JsonValue
 
+from api.sweeps import sweep
 from contract import Design, Model, Result
+from contract.experiments import Sweep, SweepHistory, SweepRequest
 from llm.client import Client, ProviderError
 from llm.interpret import Interpretation, interpret
 from llm.planning import (
@@ -141,6 +143,13 @@ def create_app(path=None, llm_client=None):
             id,
         )
 
+    @app.post("/runs/{id}/sweep")
+    def run_sweep(id: str, body: SweepRequest) -> Sweep:
+        key, parent = store.run(id)
+        item = sweep(parent, body, parse(store.dataset(key)["file"]))
+        store.save_sweep(item)
+        return Sweep(sweep_id=item.sweep_id, param=item.param, points=item.points)
+
     @app.get("/runs/{id}")
     def get(id: str) -> Result:
         return store.run(id)[1]
@@ -150,7 +159,7 @@ def create_app(path=None, llm_client=None):
         return compare(store.run(a)[1], store.run(b)[1])
 
     @app.get("/sessions/{id}/history")
-    def history(id: str) -> list[Result]:
+    def history(id: str) -> list[Result | SweepHistory]:
         return store.history(id)
 
     @app.get("/sessions/{id}/integrity")

@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from contract import Result
+from contract.experiments import SweepHistory
 from integrity import record, snapshot
 
 DDL = """
@@ -20,6 +21,10 @@ CREATE TRIGGER IF NOT EXISTS immutable_update BEFORE UPDATE ON runs
  BEGIN SELECT RAISE(ABORT,'immutable run'); END;
 CREATE TRIGGER IF NOT EXISTS immutable_delete BEFORE DELETE ON runs
  BEGIN SELECT RAISE(ABORT,'immutable run'); END;
+CREATE TABLE IF NOT EXISTS sweeps(
+ id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions,
+ parent_id TEXT NOT NULL REFERENCES runs, after_run INTEGER NOT NULL, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS sweeps_session ON sweeps(session_id);
 CREATE TABLE IF NOT EXISTS plans(
  id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL REFERENCES datasets, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS interpretations(
@@ -89,15 +94,37 @@ class Store:
         row = self.one("SELECT * FROM runs WHERE id=?", key)
         return row["dataset_id"], Result.model_validate_json(row["result"])
 
+    def save_sweep(self, item):
+        # Runs are append-only. Capture their high-water mark atomically to
+        # interleave analyses with runs without changing old database schemas.
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO sweeps VALUES(?,?,?,(SELECT MAX(rowid) FROM runs),?)""",
+                (
+                    item.sweep_id,
+                    item.session_id,
+                    item.parent_id,
+                    item.model_dump_json(),
+                ),
+            )
+
     def history(self, sid):
         self.one("SELECT id FROM sessions WHERE id=?", sid)
         with self.connect() as db:
+            rows = db.execute(
+                """
+                SELECT r.rowid AS position, 0 AS sequence, result AS payload
+                FROM runs r JOIN datasets d ON d.id=r.dataset_id WHERE d.session_id=?
+                UNION ALL
+                SELECT after_run,rowid,payload FROM sweeps WHERE session_id=?
+                ORDER BY position,sequence""",
+                (sid, sid),
+            )
             return [
-                Result.model_validate_json(row[0])
-                for row in db.execute(
-                    "SELECT result FROM runs r JOIN datasets d ON d.id=r.dataset_id WHERE d.session_id=? ORDER BY r.rowid",
-                    (sid,),
+                (SweepHistory if row["sequence"] else Result).model_validate_json(
+                    row["payload"]
                 )
+                for row in rows
             ]
 
     def integrity(self, sid):
@@ -107,7 +134,14 @@ class Store:
                 "SELECT payload FROM snapshots WHERE session_id=? ORDER BY revision DESC LIMIT 1",
                 (sid,),
             ).fetchone()
-            return dict(family_id=sid, **(json.loads(row[0]) if row else snapshot([])))
+            count = db.execute(
+                "SELECT COUNT(*) FROM sweeps WHERE session_id=?", (sid,)
+            ).fetchone()[0]
+            return dict(
+                family_id=sid,
+                exploratory_count=count,
+                **(json.loads(row[0]) if row else snapshot([])),
+            )
 
     def save_plan(self, dataset_id, plan):
         with self.connect() as db:

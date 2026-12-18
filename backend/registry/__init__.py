@@ -26,8 +26,12 @@ from contract import (
     Param,
     Result,
     Stat,
+    Step,
     Test,
 )
+from contract.experiments import Preprocessing
+from registry.preprocessing import UnusableSample, prepare, support
+from registry.resampling import supplement
 
 METHODS = {}
 VERSIONS = {k: version(k) for k in ("numpy", "pandas", "scipy", "pingouin", "statsmodels")}
@@ -154,6 +158,11 @@ class Method:
         self.dataset_hash = dataset_hash
 
     def run(self, df: pd.DataFrame, design: Design, params: dict) -> Result:
+        params = params.copy()
+        processing = Preprocessing.model_validate(params.pop("preprocessing", {}))
+        resampling = processing.resampling
+        if resampling and resampling.kind not in support(self.id)["resampling"]:
+            raise ValueError(f"{resampling.kind} is not supported for {self.id}")
         config = self.params_schema.model_validate(params)
         roles = {v.role: v.name for v in design.variables}
         names = list(roles.values())
@@ -167,12 +176,19 @@ class Method:
             )
         if design.unit_id is not None and design.unit_id not in df:
             raise ValueError("Unknown unit_id")
-        frame = df[names].dropna().rename(columns={v: k for k, v in roles.items()})
-        dropped = len(df) - len(frame)
         policy = "Complete cases on selected columns"
+        options = processing.model_dump(exclude_defaults=True)
+        if options:
+            prepared, steps, missing = prepare(df, names, processing)
+        else:
+            prepared = df[names].dropna()
+            steps = []
+            missing = len(df) - len(prepared)
+        frame = prepared[names].rename(columns={v: k for k, v in roles.items()})
+        dropped = len(df) - len(frame)
         warnings = (
-            [f"Dropped {dropped} incomplete rows. Missingness may bias estimates."]
-            if dropped
+            [f"Dropped {missing} incomplete rows. Missingness may bias estimates."]
+            if missing
             else []
         )
         checks = []
@@ -219,7 +235,27 @@ class Method:
             extra = self.extra_alternatives(frame, config, checks, design, output)
             if self.inferential != ("test" in output):
                 raise RuntimeError("Method returned inconsistent test metadata")
+            if resampling:
+                output["stats"].append(supplement(self.id, frame, config, resampling))
+                steps.append(
+                    Step(step=f"resampling {resampling.model_dump_json()}", n_dropped=0)
+                )
+            if self.inferential and options:
+                # Only a change to the analyzed sample or measurements is a new test.
+                original = df[names].dropna()
+                used = prepared[names]
+                if not used.equals(original):
+                    test = output["test"]
+                    digest = hashlib.sha256(test.hypothesis_id.encode())
+                    digest.update(
+                        pd.util.hash_pandas_object(
+                            used[sorted(names)], index=True
+                        ).values.tobytes()
+                    )
+                    test.hypothesis_id = digest.hexdigest()
         except Blocked as exc:
+            if options:
+                raise UnusableSample(len(frame), str(exc)) from exc
             output["error"] = str(exc)
             checks.append(
                 Assumption(
@@ -281,6 +317,7 @@ class Method:
                 "n_input": len(df),
                 "n_used": len(frame),
                 "n_dropped": dropped,
+                "steps": steps or None,
                 "policy": policy,
                 "warnings": warnings,
             },
@@ -289,8 +326,10 @@ class Method:
                 "code": f"registry.{type(self).__name__}.compute@1",
                 "lib_versions": VERSIONS,
                 "timestamp": datetime.now(UTC),
-                "preprocessing": [policy],
-                "execution_params": values,
+                "preprocessing": [step.step for step in steps] or [policy],
+                "execution_params": values
+                | ({"preprocessing": options} if options else {}),
+                "seed": resampling.seed if resampling else None,
                 "method_version": "1",
             },
             **output,

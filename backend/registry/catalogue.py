@@ -1,4 +1,5 @@
 from registry import METHODS
+from registry.preprocessing import support
 
 
 def roles(method):
@@ -41,6 +42,7 @@ def catalogue():
             "required_roles": roles(m),
             "compatible_designs": sorted(m.compatible_designs),
             "params_schema": parameters(m.params_schema),
+            "preprocessing_support": support(m.id),
             "description": m.__doc__,
         }
         for m in METHODS.values()

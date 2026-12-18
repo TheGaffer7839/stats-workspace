@@ -69,3 +69,26 @@ uv run --locked python scripts/model_smoke.py
 ```
 
 The script sends only synthetic inputs. It checks plain JSON, a validated descriptive plan and elapsed wall time for each request including schema retries. The default limit is 15 seconds per check. Override it with `--max-seconds 30`. A failed check returns exit code 1. Tests use fake responses and require no provider.
+
+## Preprocessing and exploratory sweeps
+
+Pass preprocessing inside the rerun params. Omit it to inherit the parent's pipeline, or send an empty object to clear it. Each execution starts with the stored CSV.
+
+```json
+{
+  "params": {
+    "preprocessing": {
+      "filters": [{"column":"value","op":">","value":0}],
+      "outliers": {"method":"iqr","threshold":1.5,"columns":["value"]},
+      "transforms": [{"column":"value","fn":"log"}],
+      "resampling": {"kind":"bootstrap","n_resamples":1000,"seed":42}
+    }
+  }
+}
+```
+
+Filters run in order and exclude missing operands. The outlier rule removes rows flagged in any listed column using one shared input sample. Complete cases on method columns are then selected before transforms. Standardization and z-scores use population SD. Modified z uses the median absolute deviation. For zero MAD, values away from the median are flagged. See `data_issues.steps` for row losses, `provenance.preprocessing` for ordered steps and `provenance.execution_params.preprocessing` for the replayable configuration. `GET /methods` lists supported operations under `preprocessing_support`.
+
+Bootstrap uses independent within-group draws for independent samples and shared row indices for pairs. Estimates are group mean differences, paired mean change, single-sample means, correlation coefficients, probability of superiority for Mann–Whitney, median paired change for Wilcoxon and a difference in rates for proportions. Undefined correlation replicates are excluded. Permutations use two-sided differences of means or rates, or centered scaled U for ranks, with a plus-one correction. The original analytical test remains the family entry. Changes to the effective sample or measurements change its identity.
+
+Send `{"param":"filters.0.value","values":[0,1,2]}` to `POST /runs/{id}/sweep`. Supply 1–25 values for an existing filter, an existing `outliers.threshold`, or a supported `confidence_level`. Invalid paths return 422. Failed points carry an error and null unavailable metrics. History includes one entry with `exploratory: true`, the parent ID and all points. Integrity tracks `exploratory_count` separately from tests and correction revisions.

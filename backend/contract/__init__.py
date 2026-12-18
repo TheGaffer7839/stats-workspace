@@ -137,7 +137,13 @@ class Diagnostic(Model):
     data_ref: str
 
 
+class Step(Model):
+    step: str
+    n_dropped: NonNegativeInt
+
+
 class DataIssues(Model):
+    steps: list[Step] | None = optional()
     missing_by_column: dict[str, NonNegativeInt]
     n_input: NonNegativeInt
     n_used: NonNegativeInt
@@ -147,6 +153,11 @@ class DataIssues(Model):
 
     @model_validator(mode="after")
     def counts(self):
+        if (
+            self.steps is not None
+            and sum(s.n_dropped for s in self.steps) != self.n_dropped
+        ):
+            raise ValueError("step counts do not match total dropped rows")
         if self.n_input != self.n_used + self.n_dropped or any(
             n > self.n_input for n in self.missing_by_column.values()
         ):
