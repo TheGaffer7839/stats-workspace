@@ -5,7 +5,7 @@ from io import BytesIO
 import pandas as pd
 from fastapi import FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, ValidationError
 
 from api.sweeps import sweep
 from api.demo_limits import DemoQuota, positive_limit
@@ -47,6 +47,11 @@ from sources.select import suggest as suggest_source
 import advanced
 from advanced import answer, followup, views
 from sources import ranking, summaries
+from sources.select import SourceProposal
+from brain import routes as brain_routes
+from brain.interpret import blocking as reading_blocks
+from brain.source import choose_catalogue, need as data_need
+from brain import quick as brain_quick
 
 
 class EvidenceSearch(Model):
@@ -204,7 +209,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"^/(evidence/(search|fetch|prices|discover|preview|read|import)|datasets/from-text(/[^/]+/confirm)?"
             r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
             r"|catalogue/(fetch|analyze|suggest)"
-            r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
+            r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students|brain/(interpret|source|answer))$"
         )
 
         @app.middleware("http")
@@ -278,8 +283,13 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
 
     @app.post("/discover/plan")
     def discover_plan(body: DiscoverPlan):
-        """Plan the data need and the search before any search runs (ops 023/024)."""
-        return plan_discovery(body.question, llm=app.state.llm)
+        """Plan the data need and the search before any search runs (ops 023/024).
+        The reading comes first; the keyword planner only runs when no model is available."""
+        try:
+            item = brain_routes.read(app.state.llm, body.question)
+        except (ProviderError, ValidationError):
+            return plan_discovery(body.question, llm=app.state.llm)
+        return brain_routes.plan_from_reading(item, body.question)
 
     @app.post("/evidence/shopping")
     def shopping(body: ShoppingSearch):
@@ -299,10 +309,30 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
 
     @app.post("/catalogue/suggest")
     def catalogue_suggest(body: CatalogueSuggest) -> dict:
-        return {
-            "proposal": suggest_source(app.state.llm, body.question,app.state.http).model_dump(mode="json"),
-            "entries": list_entries(),
-        }
+        """Read the question first, then match the catalogue on columns and coverage.
+        The older rule router only runs when no model is available."""
+        reading = None
+        try:
+            item = brain_routes.read(app.state.llm, body.question)
+            reading = brain_routes.reading_json(item, body.question)
+            stop = reading_blocks(item)
+            if stop:
+                proposal = SourceProposal(entry_id=None, why=stop[0].message, fallback="text", matched="none")
+            else:
+                need = data_need(item)
+                pick = choose_catalogue(app.state.llm, item, need)
+                if pick:
+                    proposal = SourceProposal(entry_id=pick["entry_id"], params=pick["params"], why=pick["why"],
+                                              fallback="none", matched="model")
+                else:
+                    proposal = SourceProposal(entry_id=None, matched="none", fallback="monid",
+                                              why=f"No catalogued source holds {need['summary']}.")
+        except (ProviderError, ValidationError):
+            proposal = suggest_source(app.state.llm, body.question, app.state.http)
+        out = {"proposal": proposal.model_dump(mode="json"), "entries": list_entries()}
+        if reading is not None:
+            out["reading"] = reading
+        return out
 
     @app.post("/catalogue/fetch")
     def catalogue_fetch(body: CatalogueFetch):
@@ -407,6 +437,21 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         df = parse(ds["file"])
         if ranking.is_ranking(df):
             return ranking.answer(df, store.units(id), question)
+        # The reading decides the measure and the depth; keyword parsing is the fallback.
+        reading = brain_routes.cached_reading(question) if value is None and group is None else None
+        if reading is not None and not reading_blocks(reading):
+            hint = brain_routes.hints(question)
+            column = hint.get("value") if hint.get("value") in df.columns else brain_routes.measure_column(df, reading)
+            if column and reading.depth == "quick fact":
+                fact = brain_quick.frame_fact(df, store.units(id), reading, column)
+                if fact is not None:
+                    return summaries.summary(fact["line"], pd.DataFrame(fact["rows"]))
+            direct = summaries.describe(df, question)
+            if direct is not None and direct.get("status") == "answered":
+                return direct
+            value = column
+            group = hint.get("group") if hint.get("group") in df.columns and 2 <= df[hint["group"]].nunique() <= 12 \
+                else brain_routes.group_column(df, reading)
         direct = summaries.describe(df, question) if value is None and group is None else None
         if direct is not None:
             return direct
@@ -649,4 +694,5 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         store.cache_interpretation(id, revision, item)
         return item
 
+    brain_routes.register(app, store=store, discovery=discovery, parse=parse)
     return app

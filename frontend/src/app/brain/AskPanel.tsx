@@ -1,0 +1,216 @@
+"use client";
+import {useCallback, useRef, useState} from "react";
+import Link from "next/link";
+import {useRouter} from "next/navigation";
+import {ArrowRight, ArrowUpRight, Check, CircleAlert, LoaderCircle, Pencil, Sparkles, Table2, X} from "lucide-react";
+import {API_BASE_URL} from "@/lib/api";
+import {catalogue, saveSourceSnapshot, type SourceSnapshot} from "@/lib/catalogue";
+import {
+  ask, depthLabel, emitStep, STEP_LABELS,
+  type BrainAnswer, type DataNeed, type Depth, type Next, type Reading, type SourceResult,
+  type StepEvent, type StepName,
+} from "@/lib/brain";
+import styles from "./ask.module.css";
+
+export interface AskRun {question: string; previous?: Reading | null; correction?: string; depth?: Depth}
+
+interface AskState {
+  question: string;
+  steps: Partial<Record<StepName, StepEvent>>;
+  reading: Reading | null;
+  need: DataNeed | null;
+  source: SourceResult | null;
+  answer: BrainAnswer | null;
+  error: string;
+  busy: boolean;
+}
+
+const EMPTY: AskState = {question: "", steps: {}, reading: null, need: null, source: null, answer: null, error: "", busy: false};
+
+/** The whole Start flow: interpret -> source -> answer, then open the analysis when the depth asks for it. */
+export function useAsk() {
+  const [state, setState] = useState<AskState>(EMPTY);
+  const router = useRouter();
+  const controller = useRef<AbortController | null>(null);
+
+  const open = useCallback(async (next: Next, question: string, onStep?: (e: StepEvent) => void) => {
+    emitStep("open", "active", next.kind === "catalogue" ? next.why : next.title, onStep);
+    try {
+      let snap: SourceSnapshot;
+      if (next.kind === "catalogue") {
+        const resp = await catalogue.fetch(next.entry_id, next.params, null, next.numeric ?? undefined);
+        snap = {origin: "catalogue", entry: resp.entry, question, why: next.why || null,
+          dataset_id: resp.dataset_id, session_id: resp.session_id, dataset_hash: resp.dataset_hash,
+          source: resp.source, units: resp.units, profile: resp.profile, sufficiency: resp.sufficiency,
+          analysis: resp.analysis, analysis_error: resp.analysis_error, meta: resp.meta};
+      } else {
+        const response = await fetch(`${API_BASE_URL}/evidence/import`, {method: "POST",
+          headers: {"Content-Type": "application/json"}, body: JSON.stringify({preview_id: next.preview_id})});
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) throw new Error(typeof result?.detail === "string" ? result.detail : "Could not open that table.");
+        snap = {...result, question, origin: "monid",
+          why: `Table found for your question: ${next.title}. The answer is limited to the rows in this table.`};
+      }
+      saveSourceSnapshot(snap);
+      emitStep("open", "done", snap.dataset_id, onStep);
+      router.push("/source?ds=" + snap.dataset_id);
+    } catch (e) {
+      emitStep("open", "error", e instanceof Error ? e.message : undefined, onStep);
+      throw e;
+    }
+  }, [router]);
+
+  const run = useCallback(async (r: AskRun) => {
+    controller.current?.abort();
+    const ctl = new AbortController();
+    controller.current = ctl;
+    const onStep = (e: StepEvent) => setState(s => ({...s, steps: {...s.steps, [e.step]: e}}));
+    setState({...EMPTY, question: r.question, busy: true});
+    try {
+      const out = await ask(r.question, {
+        previous: r.previous, correction: r.correction, depth: r.depth, signal: ctl.signal, onStep,
+        onReading: (reading, need) => setState(s => ({...s, reading, need})),
+        onSource: source => setState(s => ({...s, source})),
+      });
+      setState(s => ({...s, answer: out.answer}));
+      if (out.answer?.status === "analysis") await open(out.answer.next, r.question, onStep);
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      setState(s => ({...s, error: e instanceof Error ? e.message : "Something went wrong."}));
+    } finally {
+      if (!ctl.signal.aborted) setState(s => ({...s, busy: false}));
+    }
+  }, [open]);
+
+  const reset = useCallback(() => {controller.current?.abort(); setState(EMPTY);}, []);
+  return {state, run, reset, open};
+}
+
+const ORDER: StepName[] = ["interpret", "source", "answer", "open"];
+
+export function StepTrail({steps}: {steps: AskState["steps"]}) {
+  const shown = ORDER.filter(s => s !== "open" || steps.open);
+  return <ol className={styles.steps} aria-label="Progress">
+    {shown.map(name => {
+      const e = steps[name];
+      const state = e?.state ?? "pending";
+      return <li key={name} className={styles.step} data-step={name} data-state={state}>
+        <span className={styles.dot} aria-hidden>
+          {state === "done" ? <Check size={12}/> : state === "error" || state === "stopped" ? <X size={12}/> : null}
+        </span>
+        <span>{STEP_LABELS[name]}</span>
+      </li>;
+    })}
+  </ol>;
+}
+
+function issueTone(kind: string) {
+  return kind === "typo" || kind === "ambiguous" ? styles.issueSoft : styles.issueHard;
+}
+
+export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
+  reading: Reading; need: DataNeed | null; busy: boolean;
+  onCorrect: (text: string) => void; onPick: (option: string) => void; onDepth: (d: Depth) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  return <section className={styles.reading} aria-label="How the question was read" data-testid="reading">
+    <div className={styles.eyebrow}><Sparkles size={13}/> I read this as</div>
+    <p className={styles.restatement}>{reading.restatement}</p>
+    <div className={styles.chips}>
+      {need && <span className={styles.chip}>{need.label}</span>}
+      <span className={styles.chip}>{reading.time.chosen}{reading.time.default_used ? " · my default" : ""}</span>
+      {reading.entities.map(e => <span key={e.name} className={styles.chip} data-status={e.status}
+        title={e.note || undefined}>{e.name}{e.status === "nonexistent" ? " · not real" : e.status === "unknown" ? " · unsure" : ""}</span>)}
+      <span className={styles.depth} role="group" aria-label="Depth">
+        {(["quick fact", "analysis"] as Depth[]).map(d => <button key={d} type="button" disabled={busy}
+          aria-pressed={reading.depth === d} onClick={() => reading.depth !== d && onDepth(d)}>{depthLabel(d)}</button>)}
+      </span>
+    </div>
+    {reading.issues.length > 0 && <ul className={styles.issues}>
+      {reading.issues.map((i, n) => <li key={n} className={issueTone(i.kind)}>
+        <CircleAlert size={14}/><div><span>{i.message}</span>
+          {i.options.length > 0 && <div className={styles.options}>{i.options.map(o =>
+            <button key={o} type="button" disabled={busy} onClick={() => onPick(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
+        </div>
+      </li>)}
+    </ul>}
+    {need && !reading.blocking && <p className={styles.need}>Data needed: {need.summary}</p>}
+    {editing ? <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (text.trim().length >= 3) {onCorrect(text.trim()); setEditing(false); setText("");}}}>
+      <label htmlFor="reading-fix" className="sr-only">What did you mean?</label>
+      <input id="reading-fix" autoFocus value={text} onChange={e => setText(e.target.value)} maxLength={300}
+        placeholder="What did you mean? e.g. a different year, place or measure"/>
+      <button type="submit" disabled={text.trim().length < 3 || busy}>Re-read <ArrowRight size={13}/></button>
+      <button type="button" className={styles.ghost} onClick={() => setEditing(false)}>Cancel</button>
+    </form> : <button type="button" className={styles.fix} disabled={busy} onClick={() => setEditing(true)}>
+      <Pencil size={12}/> Not quite? Correct it</button>}
+  </section>;
+}
+
+export function AnswerCard({answer, source, busy, onOffer, onFollowUp, onOpen}: {
+  answer: BrainAnswer; source: SourceResult | null; busy: boolean;
+  onOffer: (q: string) => void; onFollowUp: (q: string) => void; onOpen: (n: Next) => void;
+}) {
+  const [follow, setFollow] = useState("");
+  if (answer.status === "analysis") {
+    return <section className={styles.answer} aria-label="Answer"><p className={styles.line}>
+      <LoaderCircle className={styles.spin} size={16}/> Opening the data for the full analysis…</p></section>;
+  }
+  if (answer.status === "missing") {
+    return <section className={styles.missing} aria-label="What is missing" data-testid="missing">
+      <div className={styles.eyebrow}><CircleAlert size={13}/> No answer from data yet</div>
+      <p className={styles.line}>{answer.line}</p>
+      {answer.options.length > 0 && <div className={styles.options}>{answer.options.map(o =>
+        <button key={o} type="button" disabled={busy} onClick={() => onOffer(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
+      {answer.tried.length > 0 && <p className={styles.small}>Tried: {answer.tried.join(" · ")}. Needed: {answer.need}.</p>}
+      <div className={styles.links}>
+        <Link href="/text"><Table2 size={14}/> Paste your own table</Link>
+        <Link href={"/discover?q=" + encodeURIComponent(source?.need.summary ?? "")}>Search the web yourself <ArrowUpRight size={13}/></Link>
+      </div>
+    </section>;
+  }
+  return <section className={styles.answer} aria-label="Answer" data-testid="answer">
+    <div className={styles.eyebrow}><Check size={13}/> Quick answer</div>
+    <p className={styles.line}>{answer.line}</p>
+    {answer.source && <p className={styles.small}>Source: {answer.source.url
+      ? <a href={answer.source.url} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
+      : answer.source.name}{answer.evidence ? <> · <q>{answer.evidence}</q></> : null}</p>}
+    {answer.caveats.length > 0 && <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>}
+    {answer.offers.length > 0 && <div className={styles.deeper}>
+      <span>Go deeper</span>
+      <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}
+        title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}</div>
+    </div>}
+    <div className={styles.links}>
+      {answer.next && <button type="button" className={styles.ghost} disabled={busy} onClick={() => onOpen(answer.next as Next)}>
+        <Table2 size={14}/> Open the full table</button>}
+    </div>
+    <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (follow.trim().length >= 3) {onFollowUp(follow.trim()); setFollow("");}}}>
+      <label htmlFor="follow-up" className="sr-only">Ask a follow-up</label>
+      <input id="follow-up" value={follow} onChange={e => setFollow(e.target.value)} maxLength={300}
+        placeholder="Ask a follow-up, e.g. what about last year?"/>
+      <button type="submit" disabled={follow.trim().length < 3 || busy}>Ask <ArrowRight size={13}/></button>
+    </form>
+  </section>;
+}
+
+/** Everything under the Start box once a question is asked. */
+export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
+  const {state, run, open} = flow;
+  const [openErr, setOpenErr] = useState("");
+  if (!state.question) return null;
+  const again = (r: Partial<AskRun>) => run({question: state.question, ...r});
+  return <div className={styles.panel} aria-live="polite">
+    <StepTrail steps={state.steps}/>
+    {state.reading && <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
+      onCorrect={text => again({correction: text})}
+      onPick={option => again({correction: "I meant: " + option})}
+      onDepth={depth => again({depth})}/>}
+    {state.answer && <AnswerCard answer={state.answer} source={state.source} busy={state.busy}
+      onOffer={q => run({question: q, depth: "analysis"})}
+      onFollowUp={q => run({question: q, previous: state.reading})}
+      onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}
+    {(state.error || openErr) && <p className={styles.error} role="alert">{state.error || openErr}{" "}
+      <Link href={"/discover?q=" + encodeURIComponent(state.question)}>Search the web instead <ArrowUpRight size={12}/></Link></p>}
+  </div>;
+}

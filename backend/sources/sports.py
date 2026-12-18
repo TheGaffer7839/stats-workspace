@@ -564,8 +564,9 @@ def nfl(p, http):
     "Sports",
     "One row per player and club in the five major leagues. Season start year.",
     "entities",
-    "player team league season",
-    numbers("games minutes goals assists"),
+    "player team league season position",
+    numbers("games starts minutes goals assists penalties shots shots_on_target "
+            "yellow_cards red_cards tackles_won interceptions"),
     "goals",
     "Premier League player goals this season",
     Soccer,
@@ -581,9 +582,11 @@ def soccer(p, http):
         K
         + f"hubertsidorowicz/football-players-stats-{y}-{y + 1}/players_data_light-{y}_{y + 1}.csv"
     )
+    # Every upstream count we can tabulate as-is; absent columns stay empty.
+    keys = ("MP", "Starts", "Min", "Gls", "Ast", "PK", "Sh", "SoT", "CrdY", "CrdR", "TklW", "Int")
     rows = [
-        [r["Player"], r["Squad"], p.league, y]
-        + [int(float(r[k])) if r[k] else None for k in ("MP", "Min", "Gls", "Ast")]
+        [r["Player"], r["Squad"], p.league, y, r.get("Pos") or None]
+        + [int(float(r[k])) if r.get(k) else None for k in keys]
         for r in records(http, url)
         if r["Comp"].endswith(EU[p.league][2])
     ]

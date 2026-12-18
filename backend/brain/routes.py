@@ -1,0 +1,327 @@
+"""HTTP steps of the understand-first pipeline: interpret -> source -> answer.
+
+Each step is its own request so the page can show progress between them and
+the person can correct the reading before anything is fetched.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections import OrderedDict
+from datetime import date, timedelta
+from threading import Lock
+from uuid import uuid4
+
+import pandas as pd
+from fastapi import HTTPException
+from pydantic import Field, ValidationError
+
+from contract import Model
+from discovery.planner import plan as rule_plan
+from discovery.playbook import load_all
+from evidence.discovery import csv_bytes
+from llm.client import ProviderError
+from sources import SourceFetchError, fetch_entry, get_entry, public
+
+from . import quick
+from .interpret import Depth, Interpretation, blocking, interpret
+from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
+
+
+class TTL:
+    def __init__(self, size=256, seconds=1800):
+        self.size, self.seconds, self.items, self.lock = size, seconds, OrderedDict(), Lock()
+
+    def put(self, key, value):
+        with self.lock:
+            self.items[key] = (time.monotonic(), value)
+            self.items.move_to_end(key)
+            while len(self.items) > self.size:
+                self.items.popitem(last=False)
+        return key
+
+    def get(self, key):
+        with self.lock:
+            item = self.items.get(key)
+            if item is None or time.monotonic() - item[0] > self.seconds:
+                return None
+            return item[1]
+
+
+READINGS = TTL()
+HINTS = TTL()  # question -> the measure and group columns the catalogue match chose
+
+
+class Ask(Model):
+    question: str = Field(min_length=3, max_length=400)
+    previous: dict | None = None
+    correction: str | None = Field(None, max_length=300)
+    depth: Depth | None = None
+
+
+class SourceAsk(Model):
+    question: str = Field(min_length=3, max_length=400)
+    reading: dict
+
+
+class AnswerAsk(Model):
+    source_id: str = Field(min_length=8, max_length=64)
+
+
+def _key(question: str) -> str:
+    return " ".join(question.split()).casefold()
+
+
+def read(client, question: str, *, previous=None, correction=None, depth=None) -> Interpretation:
+    """Interpret once per question text; corrections and follow-ups always re-read."""
+    key = _key(question)
+    cached = READINGS.get(key) if not (previous or correction) else None
+    item = cached or interpret(client, question, previous=previous, correction=correction)
+    if depth and item.depth != depth:
+        item = item.model_copy(update={"depth": depth})
+    READINGS.put(key, item)
+    return item
+
+
+def cached_reading(question: str) -> Interpretation | None:
+    """The reading the Start page already made for this question. /answer itself
+    stays model-free: with no reading it falls back to its own column rules."""
+    return READINGS.get(_key(question))
+
+
+def group_column(df: pd.DataFrame, item: Interpretation) -> str | None:
+    """A label column the reading compares across (2–12 groups), by meaning-bearing terms."""
+    want = _terms(" ".join([item.restatement] + item.need.columns))
+    best, score = None, 0
+    for column in df.columns:
+        if pd.api.types.is_numeric_dtype(df[column]) or column in quick.TIME or not 2 <= df[column].nunique() <= 12:
+            continue
+        shared = len(want & _terms(column.replace("_", " ")))
+        if shared > score:
+            best, score = column, shared
+    return best
+
+
+SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9,
+         "billion": 1e9, "t": 1e12, "tn": 1e12, "trillion": 1e12}
+CELL = re.compile(r"^\s*(?P<cur>[$€£¥])?\s*(?P<num>[-+−]?\d[\d,]*(?:\.\d+)?)\s*"
+                  r"(?P<scale>k|m|mn|b|bn|t|tn|thousand|million|billion|trillion)?\s*(?P<pct>%)?\s*$", re.I)
+
+
+def _cell(text: str):
+    """A numeric cell. A one-letter scale (5M, 2b) counts only next to a currency sign: '1.8 m' may be metres."""
+    m = CELL.match(text)
+    if m and m.group("scale") and len(m.group("scale")) == 1 and not m.group("cur"):
+        return None
+    return m
+
+
+def tidy_numbers(rows: list[list[str]]) -> list[list[str]]:
+    """Web cells like '12.5%', '1,234' or '$1.07B' become plain numbers so the analysis can use
+    them; the unit and scale move into the header. Columns that are not mostly numeric stay as written."""
+    header, body = rows[0], rows[1:]
+    out = [list(header)] + [list(r) for r in body]
+    for j in range(len(header)):
+        cells = [r[j] for r in body if r[j].strip()]
+        parsed = [_cell(c) for c in cells]
+        if not cells or sum(1 for m in parsed if m) / len(cells) < 0.8:
+            continue
+        matched = [m for m in parsed if m]
+        percent = all(m.group("pct") for m in matched)
+        currency = {m.group("cur") for m in matched} - {None}
+        for r in out[1:]:
+            m = _cell(r[j])
+            if m:
+                value = float(m.group("num").replace(",", "").replace("−", "-"))
+                value *= SCALE.get((m.group("scale") or "").lower(), 1)
+                r[j] = f"{value:.10g}" if abs(value) < 1e15 else str(value)
+        unit = "%" if percent else (currency.pop() if len(currency) == 1 else None)
+        if unit and unit not in header[j]:
+            out[0][j] = f"{header[j]} ({unit})"
+    return out
+
+
+def hints(question: str) -> dict:
+    return HINTS.get(_key(question)) or {}
+
+
+def measure_column(df: pd.DataFrame, item: Interpretation) -> str | None:
+    """The numeric column that holds the reading's measure, by meaning-bearing terms."""
+    numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in quick.TIME]
+    if len(numeric) == 1:
+        return numeric[0]
+    want = _terms(" ".join([item.measure or "", item.unit or ""] + item.need.columns))
+    best, score = None, 0
+    for column in numeric:
+        shared = len(want & _terms(column.replace("_", " ")))
+        if shared > score:
+            best, score = column, shared
+    return best
+
+
+def plan_from_reading(item: Interpretation, question: str) -> dict:
+    """The /discover/plan contract, built from the reading instead of keyword rules."""
+    playbooks = load_all()
+    data_need = need(item, playbooks)
+    doc = playbooks.get(item.category) or playbooks["_generic"]
+    ranked = sorted(doc["source_types"], key=lambda e: e["rank"])
+    from discovery.planner import build_queries
+    measures = [item.measure] if item.measure else [m["name"] for m in doc["measures"][:2]]
+    return {
+        "area": doc["area"],
+        "label": doc["label"],
+        "data_need": {"entities": data_need["entities"], "measures": measures,
+                      "window": item.time.chosen, "shape": item.shape, "columns": item.need.columns},
+        "queries": build_queries(item.restatement, doc, data_need["entities"], measures, item.time.chosen,
+                                 [item.measure] if item.measure else []),
+        "source_types": [e["type"] for e in ranked],
+        "sources": [{"rank": e["rank"], "type": e["type"], "examples": e["examples"], "finds": e["finds"]}
+                    for e in ranked],
+        "fallbacks": [f"{e['when']} -> {e['try']}" for e in doc["fallbacks"]],
+        "flags": [i.message for i in item.issues],
+        "reading": reading_json(item, question),
+    }
+
+
+def reading_json(item: Interpretation, question: str) -> dict:
+    out = item.model_dump(mode="json")
+    out["question"] = question
+    out["blocking"] = bool(blocking(item))
+    return out
+
+
+def register(app, *, store, discovery, parse):
+    sources_cache = TTL(size=64, seconds=900)
+
+    def client():
+        return app.state.llm
+
+    @app.post("/brain/interpret")
+    def brain_interpret(body: Ask):
+        try:
+            item = read(client(), body.question, previous=body.previous, correction=body.correction,
+                        depth=body.depth)
+        except ProviderError as exc:
+            raise HTTPException(503, f"I could not read the question right now: {exc}") from None
+        return {"reading": reading_json(item, body.question), "need": need(item)}
+
+    @app.post("/brain/source")
+    def brain_source(body: SourceAsk):
+        try:
+            item = Interpretation.model_validate_json(json.dumps(
+                {k: v for k, v in body.reading.items() if k not in ("question", "blocking")}))
+        except ValidationError:
+            raise HTTPException(422, "The reading is not valid; interpret the question again.") from None
+        today = date.today()
+        result = source(client(), item, discovery=discovery, http=app.state.http, today=today)
+        if result["route"] == "catalogue":
+            pick = result["catalogue"]
+            entry = get_entry(pick["entry_id"])
+            HINTS.put(_key(body.question), {"value": pick["measure_column"], "group": pick.get("group_column")})
+            pick["provenance"] = public(entry)["provenance"]
+        out = {k: v for k, v in result.items() if k != "web"}
+        if result.get("web"):
+            web = result["web"]
+            receipts = web.get("receipts", [])
+            cands = []
+            for c in web.get("candidates", []):
+                meta = {"url": c["url"], "title": c["title"], "table": c["table"], "format": "HTML table",
+                        "receipts": receipts}
+                preview_id = discovery._put(discovery.previews,
+                                            {"rows": tidy_numbers(c["rows"]), "meta": meta,
+                                             "question": body.question}, 48)
+                c["preview_id"] = preview_id
+                cands.append({"preview_id": preview_id, "title": c["title"], "url": c["url"],
+                              "columns": c["rows"][0], "sample": c["rows"][1:7], "n": len(c["rows"]) - 1,
+                              "score": c["score"], "reasons": c["reasons"]})
+            out["web"] = {"query": web.get("query"), "candidates": cands}
+        source_id = uuid4().hex
+        sources_cache.put(source_id, {"question": body.question, "item": item, "result": result})
+        out["source_id"] = source_id
+        out["depth"] = item.depth
+        return out
+
+    def catalogue_fact(question, item, pick):
+        entry = get_entry(pick["entry_id"])
+        fetched = fetch_entry(entry.id, pick["params"], app.state.http)
+        df = pd.DataFrame(fetched.rows, columns=fetched.columns)
+        if df.empty:
+            return None, None, None
+        column = pick.get("measure_column") or entry.primary.get("numeric")
+        fact = quick.frame_fact(df, fetched.units, item, column, pick.get("answer_by", "value"))
+        if fact is None:
+            alt = measure_column(df, item)
+            fact = quick.frame_fact(df, fetched.units, item, alt) if alt and alt != column else None
+        has_time = bool(entry.params and {"start", "season", "year"} & set(entry.params.model_fields))
+        offers = quick.offers(item, df, column, fact, has_time=has_time)
+        prov = public(entry)["provenance"]
+        return fact, offers, {"name": entry.name, "url": prov.get("url") or prov.get("source_url"),
+                              "provenance": prov, "period": fetched.meta.get("period") if fetched.meta else None}
+
+    @app.post("/brain/answer")
+    def brain_answer(body: AnswerAsk):
+        saved = sources_cache.get(body.source_id)
+        if saved is None:
+            raise HTTPException(404, "This search expired; ask again.")
+        question, item, result = saved["question"], saved["item"], saved["result"]
+        route = result["route"]
+        if item.depth == "analysis" and route == "catalogue":
+            pick = result["catalogue"]
+            return {"status": "analysis", "next": {"kind": "catalogue", "entry_id": pick["entry_id"],
+                                                   "params": pick["params"], "numeric": pick["measure_column"],
+                                                   "why": pick["why"]}}
+        if item.depth == "analysis" and route == "web":
+            best = result["web"]["candidates"][0]
+            return {"status": "analysis", "next": {"kind": "web", "preview_id": best["preview_id"],
+                                                   "title": best["title"], "url": best["url"]}}
+        notes = []
+        if route == "catalogue":
+            pick = result["catalogue"]
+            notes += pick.get("notes", [])
+            try:
+                fact, offers, src = catalogue_fact(question, item, pick)
+            except (SourceFetchError, ValueError, LookupError) as exc:
+                fact, offers, src = None, None, None
+                notes.append(f"Tried {pick['name']} first; it returned nothing usable ({exc})")
+            if fact:
+                if fact.get("scope"):
+                    notes.append(fact["scope"])
+                table = pd.DataFrame(fact["rows"]).head(5).astype(object)
+                return {"status": "answered", "line": fact["line"], "kind": fact["kind"],
+                        "source": src, "offers": offers, "caveats": notes,
+                        "table": {"columns": list(table.columns),
+                                  "rows": table.where(table.notna(), None).values.tolist()},
+                        "next": {"kind": "catalogue", "entry_id": pick["entry_id"], "params": pick["params"],
+                                 "numeric": fact["column"], "why": pick["why"]}}
+            web = web_candidates(item, result["need"], discovery=discovery, http=app.state.http)
+            result = {**result, "web": web}
+        web = result.get("web") or {}
+        candidates, documents = web.get("candidates", []), web.get("documents", [])
+        if not blocking(item) and (candidates or documents):
+            fact = quick.web_fact(client(), item, question, candidates, documents)
+            if fact:
+                df = None
+                if fact["kind"] == "table":
+                    try:
+                        df = parse(csv_bytes(candidates[fact["candidate"]]["rows"]))
+                    except ValueError:
+                        df = None
+                offers = quick.offers(item, df, None, None, has_time=True)
+                nxt = None
+                if fact["kind"] == "table" and candidates[fact["candidate"]].get("preview_id"):
+                    c = candidates[fact["candidate"]]
+                    nxt = {"kind": "web", "preview_id": c["preview_id"], "title": c["title"], "url": c["url"]}
+                return {"status": "answered", "line": fact["line"], "kind": fact["kind"],
+                        "evidence": fact["evidence"], "source": {"name": fact["source"]["title"],
+                                                                 "url": fact["source"]["url"]},
+                        "offers": offers, "caveats": notes + ["Value quoted from the source as written."],
+                        "next": nxt}
+        stop = blocking(item)
+        message = stop[0].message if stop else (result.get("missing") or {}).get("message") \
+            or f"None of the sources I tried hold {result['need']['summary']}."
+        options = [o for i in stop for o in i.options][:3]
+        return {"status": "missing", "line": message, "options": options, "tried": result.get("tried", []),
+                "need": result["need"]["summary"], "caveats": notes}
+
+    return {"read": read, "plan": plan_from_reading, "rule_plan": rule_plan}

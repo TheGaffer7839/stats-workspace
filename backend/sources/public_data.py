@@ -25,6 +25,13 @@ INDICATORS = {
     "FP.CPI.TOTL.ZG": ("inflation", "annual % change in consumer prices"),
     "AG.LND.FRST.ZS": ("forest area", "% of land area"),
     "ST.INT.ARVL": ("international arrivals", "arrivals"),
+    "SP.POP.GROW": ("population growth", "annual %"),
+    "NY.GDP.MKTP.KD.ZG": ("GDP growth", "annual %"),
+    "SP.DYN.TFRT.IN": ("fertility rate", "births per woman"),
+    "SP.URB.TOTL.IN.ZS": ("urban population", "% of total population"),
+    "IT.NET.USER.ZS": ("internet users", "% of population"),
+    "SH.XPD.CHEX.PC.CD": ("health spending per person", "current USD"),
+    "SP.DYN.IMRT.IN": ("infant mortality", "deaths per 1,000 live births"),
 }
 
 
@@ -32,10 +39,11 @@ INDICATORS = {
     "world-bank",
     "World Bank indicators",
     "Countries",
-    "One year of reported country values. Aggregates and missing values excluded. "
+    "One year of reported country values with each country's region and income group. "
+    "Aggregates and missing values excluded. "
     + ", ".join(f"{label} ({code})" for code, (label, _) in INDICATORS.items()),
     "rankings",
-    "country iso3 year indicator unit",
+    "country iso3 region income_level year indicator unit",
     {"value": "indicator units"},
     "value",
     "Which country has the largest population?",
@@ -51,7 +59,7 @@ def bank(p, http):
     label, unit = INDICATORS[p.indicator]
     base = "https://api.worldbank.org/v2/country"
     countries = get(http, base + "?format=json&per_page=400")
-    codes = {c["id"] for c in countries[1] if c["region"]["id"] != "NA"}
+    codes = {c["id"]: c for c in countries[1] if c["region"]["id"] != "NA"}
     year = p.year or (2020 if p.indicator == "ST.INT.ARVL" else date.today().year - 1)
     for y in [year] if p.year else [year, year - 1]:
         url = f"{base}/all/indicator/{p.indicator}?format=json&per_page=300&date={y}"
@@ -66,7 +74,10 @@ def bank(p, http):
         if info["pages"] != 1 or countries[0]["pages"] != 1:
             raise SourceFetchError("Incomplete World Bank response.")
         rows = [
-            [r["country"]["value"], r["countryiso3code"], y, label, unit, r["value"]]
+            [r["country"]["value"], r["countryiso3code"],
+             (codes[r["countryiso3code"]].get("region") or {}).get("value"),
+             (codes[r["countryiso3code"]].get("incomeLevel") or {}).get("value"),
+             y, label, unit, r["value"]]
             for r in data or []
             if r["countryiso3code"] in codes
             and r["value"] is not None

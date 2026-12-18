@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from api import create_app
+from llm.client import ProviderError
 from sources import EXTRA, fetch_entry, public, sports
 from sources.select import fast_path
 
@@ -32,6 +33,13 @@ CASES = [
 @pytest.fixture(autouse=True)
 def frozen(monkeypatch):
     monkeypatch.setattr(sports, "current", lambda league: 2026)
+
+
+class NoModel:
+    """No model available: suggest falls back to the rule router."""
+
+    def complete(self, messages, max_tokens=None):
+        raise ProviderError("no model in tests")
 
 
 def replay(files):
@@ -114,7 +122,7 @@ def test_splits(league, sample):
 def test_answer(tmp_path, question, files, word):
     with TestClient(
         create_app(
-            tmp_path / "demo.sqlite", llm_client=object(), http_client=replay(files)
+            tmp_path / "demo.sqlite", llm_client=NoModel(), http_client=replay(files)
         )
     ) as client:
         p = client.post("/catalogue/suggest", json={"question": question}).json()[

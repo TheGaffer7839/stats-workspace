@@ -74,8 +74,10 @@ def test_catalogue_lists_all_entries(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_suggest_fast_path_never_touches_the_model(tmp_path):
-    client = make_app(tmp_path, llm=Boom())
+def test_suggest_without_a_model_falls_back_to_the_rules(tmp_path):
+    # The reading comes first (brain/); with the model down, the older rule
+    # router still proposes a source instead of failing.
+    client = make_app(tmp_path, llm=Down())
     res = client.post(
         "/catalogue/suggest",
         json={"question": "Has the euro been weakening against the dollar over the past year?"},
@@ -291,7 +293,7 @@ def test_guard_catalogue_reads_free_writes_quota_capped(tmp_path, monkeypatch):
     monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
     monkeypatch.setenv("BREAKPOINT_EVIDENCE_HOURLY", "2")
     client = TestClient(create_app(tmp_path / "guard.sqlite3",
-                                   llm_client=Boom(), http_client=no_net))
+                                   llm_client=Down(), http_client=no_net))
     # Deterministic reads are free.
     assert client.get("/catalogue").status_code == 200
     assert client.get("/catalogue").status_code == 200
