@@ -43,11 +43,11 @@ class SourceFetchError(RuntimeError):
         self.status = status
 
 
-def default_http_get(url: str) -> tuple[int, dict | None]:
+def default_http_get(url: str, timeout: float = TIMEOUT) -> tuple[int, dict | None]:
     """Stdlib fetcher, same convention as the Monid client: (status, body|None)."""
     request = Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urlopen(request, timeout=TIMEOUT) as response:
+        with urlopen(request, timeout=timeout) as response:
             status = response.getcode()
             raw = response.read()
     except HTTPError as exc:
@@ -360,6 +360,8 @@ def fetch_football(params: dict, http: Callable) -> FetchResult:
 # Entries
 # ---------------------------------------------------------------------------
 
+from sources import ranking as _ranking  # noqa: E402  (fetcher for fx-ranking)
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -393,6 +395,31 @@ CENT = [
         example="Has the euro been weakening against the dollar over the past year?",
         params=FxParams,
         fetch=fetch_fx,
+    ),
+    Entry(
+        id="fx-ranking",
+        name="Currency leaderboard (Frankfurter)",
+        domain="Money",
+        kind="live",
+        description="Every ECB reference currency ranked against one base currency over the past 1 month, 6 months and 1 year: change in value and how bumpy the ride was.",
+        schema=[
+            {"name": "currency", "kind": "category", "unit": None},
+            {"name": "name", "kind": "category", "unit": None},
+            {"name": "window", "kind": "category", "unit": None},
+            {"name": "rank", "kind": "quantity", "unit": None},
+            {"name": "change_pct", "kind": "quantity", "unit": "percent"},
+            {"name": "volatility_pct", "kind": "quantity", "unit": "percent"},
+            {"name": "start_date", "kind": "category", "unit": None},
+            {"name": "end_date", "kind": "category", "unit": None},
+            {"name": "start_rate", "kind": "quantity", "unit": "units per base"},
+            {"name": "end_rate", "kind": "quantity", "unit": "units per base"},
+            {"name": "days", "kind": "quantity", "unit": None},
+        ],
+        primary={"numeric": "change_pct", "group": "window", "outcome": None},
+        sufficiency={"min_rows": 6, "note": "at least a few currencies per window are needed for a ranking"},
+        example="Which currency is doing well right now?",
+        params=_ranking.RankParams,
+        fetch=_ranking.fetch_ranking,
     ),
     Entry(
         id="weather-open-meteo",
@@ -460,6 +487,13 @@ PROVENANCE = {
         "publisher": "ECB reference rates, served by Frankfurter",
         "url": "https://frankfurter.app",
         "refresh": "daily reference rates, weekdays only",
+        "license": "free, no key, no cost",
+    },
+    "fx-ranking": {
+        "publisher": "ECB reference rates, served by Frankfurter; ranked by Breakpoint",
+        "url": "https://frankfurter.app",
+        "refresh": "daily reference rates, weekdays only; ranked on each fetch",
+        "definitions": "change_pct = change in one unit's value in the base currency over the window, (start rate / end rate - 1) x 100; volatility_pct = standard deviation of daily log changes, annualized with sqrt(252). Past moves only; not financial advice.",
         "license": "free, no key, no cost",
     },
     "weather-open-meteo": {

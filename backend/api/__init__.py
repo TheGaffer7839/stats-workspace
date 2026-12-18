@@ -43,7 +43,8 @@ from sources import (
 )
 from sources.select import suggest as suggest_source
 import advanced
-from advanced import answer
+from advanced import answer, followup, views
+from sources import ranking
 
 
 class EvidenceSearch(Model):
@@ -196,7 +197,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"^/(evidence/(search|fetch|prices|discover|preview|import)|datasets/from-text(/[^/]+/confirm)?"
             r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
             r"|catalogue/(fetch|analyze|suggest)"
-            r"|datasets/[^/]+/answer|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
+            r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students)$"
         )
 
         @app.middleware("http")
@@ -384,19 +385,57 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         store.save_plan(target, item)
         return {"plan": item.model_dump(mode="json"), "dataset_id": target}
 
-    @app.post("/datasets/{id}/answer")
-    def answer_question(id: str, body: answer.Question):
+    def run_answer(id, question, value=None, group=None):
         ds = store.dataset(id)
-        selection = answer.choose(parse(ds["file"]), store.units(id), body.question, ds["hash"])
+        df = parse(ds["file"])
+        if ranking.is_ranking(df):
+            return ranking.answer(df, store.units(id), question)
+        selection = answer.choose(df, store.units(id), question, ds["hash"], value=value, group=group)
         if selection["status"] == "missing":
             return selection
         suggestion = selection["suggestion"]
         plan = advanced_plan(id, advanced.PlanRequest(
-            session_id=ds["session_id"], question=body.question,
+            session_id=ds["session_id"], question=question,
             **{k: suggestion[k] for k in ("method", "column_roles", "params", "sampling", "tells", "derive")},
         ))
         result = confirm_plan(plan["plan"]["plan_id"], Confirmation(candidate_rank=1))
         return answer.present(selection, result)
+
+    @app.post("/datasets/{id}/answer")
+    def answer_question(id: str, body: answer.Question):
+        return run_answer(id, body.question)
+
+    @app.post("/datasets/{id}/followup")
+    def answer_followup(id: str, body: followup.FollowUpRequest):
+        """One validated change on the same data, then the same /answer path."""
+        ds = store.dataset(id)
+        df = parse(ds["file"])
+        units = store.units(id)
+        try:
+            item = followup.plan(app.state.llm, df, units, body.question, body.followup)
+        except followup.Missing as exc:
+            return {"status": "missing", "headline": str(exc), "result": None, "caveats": [],
+                    "followup": {"text": body.followup, "label": None, "change": None,
+                                 "source": None, "dataset_id": id}}
+        target = id
+        if item["rows"] is not df:
+            target = store.upload(to_csv_bytes(item["rows"]), ds["session_id"])["dataset_id"]
+            store.set_units(target, units)
+        out = dict(run_answer(target, item["question"], value=item["value"], group=item["group"]))
+        out["caveats"] = item["caveats"] + list(out.get("caveats") or [])
+        out["followup"] = {"text": body.followup, "label": item["label"],
+                           "change": item["change"].model_dump(mode="json"),
+                           "source": item["source"], "dataset_id": target,
+                           "question": item["question"]}
+        return out
+
+    @app.post("/datasets/{id}/view")
+    def default_view(id: str, body: views.ViewRequest | None = None):
+        """The default chart for this data's shape; every number computed here."""
+        body = body or views.ViewRequest()
+        ds = store.dataset(id)
+        return {"dataset_id": id, **views.default_view(
+            parse(ds["file"]), store.units(id), body.question, body.numeric, view=body.view)}
 
     @app.post("/demo/students")
     def demo_students():

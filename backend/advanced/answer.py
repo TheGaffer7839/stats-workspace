@@ -24,13 +24,17 @@ def missing(message):
     return {"status": "missing", "headline": message, "result": None, "caveats": []}
 
 
-def choose(df, units, question, dataset_hash):
+def choose(df, units, question, dataset_hash, *, value=None, group=None):
+    """value / group: a validated follow-up's measure or grouping column."""
+    forced_value, forced_group = value, group
     q = question.lower().replace("_", " ")
     data, derived = calendar_columns(df)
     cols = describe_columns(data, units, {})
     measures = [c["name"] for c in cols if c["type"] in MEASURES]
     named = [m for m in measures if position(q, m) is not None or
              position(q, human(m, units.get(m))) is not None]
+    if forced_value in measures:
+        named = [forced_value]
     value = named[0] if named else measures[0] if len(measures) == 1 else None
     if not value:
         return missing("Name the measurement to compare or add a numeric column for it. "
@@ -61,6 +65,9 @@ def choose(df, units, question, dataset_hash):
                                " and ".join(sorted(d.title() for d in absent)) + ".")
         if hits or position(q, name) is not None:
             groups[name] = [label for _, label in sorted(hits)]
+    if forced_group in data.columns:
+        groups = {forced_group: groups.get(forced_group, [])}
+        named = named or [value]
     group = max(groups, key=lambda g: len(groups[g]), default=None)
     levels = groups.get(group, [])
     threshold = threshold_from_question(question, unit)

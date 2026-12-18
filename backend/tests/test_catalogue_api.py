@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from llm.client import ProviderError
 from api import create_app
 
-FOUR_IDS = {"fx-frankfurter", "weather-open-meteo", "wikipedia-pageviews", "football-pl-2015-16"}
+FOUR_IDS = {"fx-frankfurter", "fx-ranking", "weather-open-meteo", "wikipedia-pageviews", "football-pl-2015-16"}
 
 
 def no_net(url):

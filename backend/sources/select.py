@@ -32,6 +32,13 @@ FX_WORDS = re.compile(
     r"stronger|weaker|(?:per|a) (?:dollar|euro|yen|pound|rupee)|worth (?:in|against))\b",
     re.IGNORECASE,
 )
+# "Which currency is doing well?" ranks every currency; a named pair does not.
+RANKING_WORDS = re.compile(
+    r"\b(which|what|best|top|strongest|weakest|rank(?:ing|ed)?|leaderboard)\b.{0,40}\bcurrenc(?:y|ies)\b"
+    r"|\bcurrenc(?:y|ies)\b.{0,40}\b(doing (?:well|best|badly|worst)|performing|perform(?:ed)?|strongest|weakest|"
+    r"best|worst|gain(?:ed|ing)?|leaderboard|rank(?:ing|ed)?)\b",
+    re.IGNORECASE,
+)
 WEATHER_WORDS = re.compile(
     r"\b(weather|temperatures?|rain(?:ed|y|fall)?|snow(?:y|ed)?|hot|cold|warm|humid|"
     r"precipitation|degree|degrees|frozen|freeze|heat ?wave)\b", re.IGNORECASE
@@ -171,6 +178,12 @@ def fast_path(question: str) -> SourceProposal | None:
     # questions and other competitions/seasons rather than silently swap scope.
     if not re.search(r"\b(wikipedia|wiki)\b", q, re.I) and re.search(r"\b(youtube|tiktok|instagram|netflix|hotstar|world cup|champions league|IPL|la liga|bundesliga|serie a|ligue 1)\b", q, re.I):
         return None
+    if len(codes) <= 1 and RANKING_WORDS.search(q):
+        base = codes[0] if codes else "USD"
+        return SourceProposal(
+            entry_id="fx-ranking", params={"base": base},
+            why=f"Ranking question; every ECB currency against the {base} over 1 month, 6 months and 1 year. Past moves, not advice.",
+        )
     currency_pair = len(codes) >= 2 and bool(re.search(r"\b(vs\.?|versus|between|against|exchange|currency|currencies|forex)\b", q, re.I))
     if re.search(r"\b(?:chinese|china(?:'s)?)\s+euros?\b", q, re.I):
         return None
