@@ -43,7 +43,7 @@ export interface WebCandidate {
 }
 export interface SourceResult {
   source_id: string;
-  route: "estimate" | "catalogue" | "web" | "missing";
+  route: "analysis" | "estimate" | "catalogue" | "web" | "missing";
   depth: Depth;
   need: DataNeed;
   tried: string[];
@@ -57,7 +57,7 @@ export type Next =
   | {kind: "web"; preview_id: string; title: string; url: string};
 export interface Offer {kind: string; label: string; question: string}
 export type BrainAnswer =
-  | {status: "answered"; line: string; kind: string; source: {name: string; url?: string | null} | null;
+  | {status: "answered"; chart?: import("@/app/brain/QuickChart").ChartData | null; line: string; kind: string; source: {name: string; url?: string | null} | null;
       offers: Offer[]; caveats: string[]; evidence?: string;
       references?: {name:string; url?:string}[]; table?: {columns: string[]; rows: unknown[][]} | null; next?: Next | null}
   | {status: "analysis"; next: Next}
@@ -153,7 +153,7 @@ export async function ask(question: string, opts: AskOptions = {}):
     throw e;
   }
   emitStep("source", "done", src.route === "catalogue" ? src.catalogue?.name : src.route === "web"
-    ? src.web?.candidates[0]?.title : src.route === "estimate" ? "Combining sources" : "Checking other evidence", onStep);
+    ? src.web?.candidates[0]?.title : src.route === "analysis" ? "Paired observations ready" : src.route === "estimate" ? "Combining sources" : "Checking other evidence", onStep);
   opts.onSource?.(src);
   emitStep("answer", "active", undefined, onStep);
   let answer: BrainAnswer;

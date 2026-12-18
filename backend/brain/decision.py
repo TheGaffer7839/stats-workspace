@@ -55,6 +55,7 @@ class Prices(Model):
 
 
 class Decision(Model):
+    analysis: Literal["relationship","distribution","over time"] | None = None
     path: Literal["compute", "fact", "external", "clarify"]
     prices: Prices | None = None
     crossover: Crossover | None = None
@@ -68,7 +69,7 @@ class Decision(Model):
     proxy: str = Field("", max_length=240)
 
 
-PROMPT = """Decide what this question NEEDS before any search. No code or arithmetic results.
+PROMPT = """Decide what this question NEEDS before any search. Empirical relationships, association or correlation of two measures ALWAYS use path external and analysis relationship, never fact. A distribution across observations uses path external and analysis distribution. Change in one rate or value through dates uses analysis over time, even if it is a ratio between two entities. Time is never a second measure. For rankings, lookups and comparisons of entities omit analysis. No code or arithmetic results.
 compute: inputs are given, including hypothetical prices, percentage changes, savings, crossover or scenarios.
 For break-even use crossover instead of steps. Each option has fixed_fee and per_use as strings; a pure per-unit rate has fixed_fee "0". Unit is plural. For strictly cheaper set strict true. Comparing package costs on a common unit MUST use prices, without steps or answer: quantities in the same source unit,
 prices for the whole packages, scale is source units per requested unit. Currency is a symbol only.
@@ -349,6 +350,8 @@ def decide(client, body):
     context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
     for _ in range(2):
         plan = structured(client, Decision, PROMPT, data, 1100)
+        if plan.analysis:
+            return plan.model_copy(update={"path":"external"}), None
         if plan.path == "fact" and (
             not plan.reference.strip() or re.search(r"\d", plan.answer)
         ):

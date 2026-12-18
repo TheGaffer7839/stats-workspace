@@ -73,3 +73,6 @@
 @keyframes pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #7d72e055}50%{transform:scale(1.12);box-shadow:0 0 0 6px #7d72e000}}
 @media (prefers-reduced-motion:reduce){.panel *{animation:none!important;transition:none!important}}
 @media (max-width:560px){.depth{margin-left:0}.line{font-size:17px}}
+
+.small a svg{display:inline-block;vertical-align:middle}
+.panel,.answer{min-width:0;overflow-wrap:anywhere}

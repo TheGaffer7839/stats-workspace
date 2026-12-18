@@ -10,6 +10,7 @@ import {
   type BrainAnswer, type DataNeed, type Depth, type Next, type Reading, type SourceResult,
   type StepEvent, type StepName,
 } from "@/lib/brain";
+import QuickChart from "./QuickChart";
 import styles from "./ask.module.css";
 
 export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
@@ -161,12 +162,13 @@ export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick,
   return <section className={styles.answer} aria-label="Answer" data-testid="answer">
     <div className={styles.eyebrow}><Check size={13}/> Quick answer</div>
     <p className={styles.line}>{answer.line}</p>
+    {answer.chart && <QuickChart chart={answer.chart}/>}
     {answer.source && <p className={styles.small}>Source: {answer.source.url
       ? <a href={answer.source.url} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
       : answer.source.name}{answer.evidence ? <> · <q>{answer.evidence}</q></> : null}</p>}
     {answer.references?.map((r,i) => <p key={i} className={styles.small}>{r.url
       ? <a href={r.url} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
-    {answer.table && <details className={styles.small}>
+    {!answer.chart && answer.table && <details className={styles.small}>
       <summary>Show the numbers</summary>
       <div style={{overflowX:"auto"}}><table cellPadding={6}>
         <thead><tr>{answer.table.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
@@ -175,7 +177,7 @@ export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick,
     </details>}
     {answer.caveats.length > 0 && <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>}
     {(answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
-      <span>Go deeper</span>
+      <span>{answer.chart ? "Explore another question" : "Go deeper"}</span>
       <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}
         title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}
         {alternatives.map(o => <button key={"alt-" + o} type="button" disabled={busy} onClick={() => onPick(o)}

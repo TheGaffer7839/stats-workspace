@@ -23,7 +23,7 @@ from evidence.discovery import csv_bytes
 from llm.client import ProviderError
 from sources import SourceFetchError, fetch_entry, get_entry, public, _today
 
-from . import quick, decision, research
+from . import quick, decision, research, charts
 from .interpret import Depth, Interpretation, blocking, interpret
 from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
 
@@ -200,7 +200,7 @@ def table_fact(item: Interpretation, candidates: list[dict], parse) -> tuple[dic
             continue
         fact = quick.frame_fact(df, {}, item, column)
         if fact:
-            return fact, index, df
+            return charts.decorate(fact,{},item), index, df
     return None
 
 
@@ -273,10 +273,14 @@ def register(app, *, store, discovery, parse):
             if body.answer_first:
                 plan, answer = decision.decide(client(), body)
                 if answer:
+                    if plan.path=="compute":
+                        answer["chart"]=charts.calculation(plan,answer.get("table"))
                     return {"answer": answer}
                 decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,
                         depth=body.depth)
+            if decision_id and plan.analysis and item.comparison != "over time":
+                item = item.model_copy(update={"comparison":plan.analysis})
         except ProviderError as exc:
             raise HTTPException(503, f"I could not read the question right now: {exc}") from None
         return {"reading": reading_json(item, body.question), "need": need(item), "decision_id": decision_id}
@@ -294,6 +298,18 @@ def register(app, *, store, discovery, parse):
             raise HTTPException(422, "Please ask the question again.")
         plan = saved[1] if saved else None
         estimate = None
+        if item.comparison in charts.ANALYTIC and not blocking(item):
+            try:
+                result = charts.analyse(body.question,item,client(),app.state.http)
+                result["offers"]=decision.offers(plan) if plan else []
+                route="analysis"
+            except (ProviderError, SourceFetchError, LookupError, ValueError) as exc:
+                result={"status":"missing","line":f"I couldn’t verify enough matching rows. {exc}",
+                        "tried":["Catalogue"],"options":plan.deeper if plan else [],
+                        "need":need(item)["summary"],"caveats":[]}
+                route="missing"
+            token=sources_cache.put(uuid4().hex,{"analytic":result})
+            return {"source_id":token,"route":route,"depth":item.depth,"need":need(item),"tried":["Catalogue"]}
         if plan and not blocking(item):
             estimate = research.derived(plan, body.question, item, client(), app.state.http, component)
         if estimate:
@@ -366,6 +382,9 @@ def register(app, *, store, discovery, parse):
                 fact.update(kind="lookup", line=f"{row.country} ({row.year}) — {row.indicator}: {quick.fmt(row['value'])} {row.unit}.")
             else:
                 fact["line"] = f"{df.year.iloc[0]} — " + fact["line"]
+        if item.comparison=="over time" and column in df and fact and fact["kind"] in ("series","lookup","rank","mean"):
+            fact=charts.series(df,column,fetched.units.get(column)) or fact
+        fact=charts.decorate(fact,fetched.units,item)
         has_time = bool(entry.params and {"start", "season", "year"} & set(entry.params.model_fields))
         offers = quick.offers(item, df, column, fact, has_time=has_time)
         prov = public(entry)["provenance"]
@@ -401,6 +420,8 @@ def register(app, *, store, discovery, parse):
         saved = sources_cache.get(body.source_id)
         if saved is None:
             raise HTTPException(404, "This search expired; ask again.")
+        if "analytic" in saved:
+            return saved["analytic"]
         question, item, result = saved["question"], saved["item"], saved["result"]
         plan = saved.get("plan")
         if saved.get("estimate"):
@@ -478,7 +499,7 @@ def register(app, *, store, discovery, parse):
                 if fact.get("scope"):
                     notes.append(fact["scope"])
                 table = pd.DataFrame(fact["rows"]).head(5).astype(object)
-                return {"status": "answered", "line": fact["line"], "kind": fact["kind"],
+                return {"status": "answered", "line": fact["line"], "kind": fact["kind"], "chart":fact.get("chart"),
                         "source": src, "offers": offers, "caveats": notes,
                         "table": {"columns": list(table.columns),
                                   "rows": table.where(table.notna(), None).values.tolist()},
@@ -499,7 +520,7 @@ def register(app, *, store, discovery, parse):
                 if c.get("preview_id") else None
             if fact.get("scope"):
                 notes.append(fact["scope"])
-            return {"status": "answered", "line": fact["line"], "kind": fact["kind"],
+            return {"status": "answered", "line": fact["line"], "kind": fact["kind"], "chart":fact.get("chart"),
                     "source": {"name": c["title"], "url": c["url"]},
                     "offers": quick.offers(item, df, fact["column"], fact, has_time=False), "caveats": notes,
                     "table": {"columns": list(table.columns), "rows": table.where(table.notna(), None).values.tolist()},

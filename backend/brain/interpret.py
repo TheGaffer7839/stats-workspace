@@ -31,7 +31,7 @@ from sources import _today
 
 Depth = Literal["quick fact", "analysis"]
 Shape = Literal["over time", "entities with attributes", "events", "counts by category", "rankings"]
-Comparison = Literal["lookup", "rank", "versus", "over time", "relationship", "share", "list"]
+Comparison = Literal["lookup", "rank", "versus", "over time", "relationship", "share", "list", "distribution"]
 EntityKind = Literal["person", "team", "country", "region", "city", "currency", "company", "product",
                      "work", "event", "organization", "food", "species", "celestial body", "other"]
 IssueKind = Literal["typo", "nonexistent", "impossible", "forecast", "ambiguous", "premise"]
@@ -100,7 +100,7 @@ INSTRUCTION = (
     "they can be pinned, using 'today'. 'this season' / 'last season' mean the season in progress on "
     "'today' (see 'seasons_in_progress', computed from the calendar; trust it over your memory) / the "
     "one before it; seasons spanning two years are named by both years. comparison: lookup (one value), rank (who is top), versus (two or "
-    "more named things), over time (a trend), relationship (does X go with Y), share (how often / what "
+    "more named things), over time (change in a single measure, including a price or exchange rate across dates), relationship (does X go with Y), distribution (spread across observations), share (how often / what "
     "percent), list. direction: 'highest' or 'lowest' when the question ranks or asks for a maximum or "
     "minimum, else null. shape: the table shape that answers it. depth: 'quick fact' when one value, name or "
     "short list answers it directly; 'analysis' when answering means comparing many observations: whether "
