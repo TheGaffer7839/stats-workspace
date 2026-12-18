@@ -1,6 +1,6 @@
 """Small fresh-question smoke test against the isolated preview (port 8010).
 
-Exercises three live questions and a deterministic dataset adjustment.
+Exercises four questions and a deterministic dataset adjustment.
 No paid Monid calls are initiated by the script; use the free-only preview.
 Reports coverage and latency, not an accuracy benchmark: inspect the evidence.
 """
@@ -14,6 +14,7 @@ BASE = "http://127.0.0.1:8010"
 QUESTIONS = (
     "What was the total rainfall in London in November 2026?",
     "Which country had the larger population in 2024, Portugal or Greece?",
+    "Which has more episodes, Breaking Bad or Better Call Saul?",
     "What was the population of the planet Atlantis in 2024?",
 )
 
@@ -67,9 +68,15 @@ def adjust():
 
 
 def main():
+    global BASE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline-only", action="store_true")
+    parser.add_argument("--via-frontend", action="store_true",
+                        help="Use the isolated Next.js rewrite proxy on port 3100, not the direct backend.")
     args = parser.parse_args()
+    if args.via_frontend:
+        BASE = "http://127.0.0.1:3100/api/backend"
+    print(f"Testing {BASE}", flush=True)
     try:
         adjust()
         if not args.offline_only:
