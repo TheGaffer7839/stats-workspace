@@ -64,3 +64,21 @@ const planResponse=await post(planRequest);
 assert.equal(planResponse.status,200);
 assert.equal(validReport(await planResponse.text(),"plans",true),true);
 console.log("PASS plan-only OpenUI generation spec excludes unrelated instruments");
+
+// A 200 from the gateway isn't a successful generation if it has no visible text.
+const sse = (obj)=>"data: "+JSON.stringify(obj)+"\n\n";
+globalThis.fetch=async()=>new Response(sse({choices:[{delta:{reasoning_content:"not for the renderer"}}]})+sse({choices:[{delta:{},finish_reason:"stop"}]})+"data: [DONE]\n\n");
+const empty=await post(planRequest);
+assert.equal(empty.status,502);
+assert.equal((await empty.json()).error,"Gateway returned no OpenUI content");
+globalThis.fetch=async()=>new Response(sse({error:{message:"provider private diagnostic"}}));
+const upstreamError=await post(planRequest);
+assert.equal(upstreamError.status,502);
+assert.equal((await upstreamError.json()).error,"Gateway stream failed");
+globalThis.fetch=async()=>new Response(new ReadableStream({start(controller){
+  const result=sse({choices:[{delta:{content:livePlanProgram}}]}).trimEnd();
+  const bytes=new TextEncoder().encode(result);
+  controller.enqueue(bytes.slice(0,25));controller.enqueue(bytes.slice(25));controller.close();
+}}));
+assert.equal(await (await post(planRequest)).text(),livePlanProgram);
+console.log("PASS empty, error and fragmented gateway streams");

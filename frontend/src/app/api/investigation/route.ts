@@ -4,6 +4,7 @@ import { reportSpecFor, defaultProgram, planProgram, livePlanProgram, liveRatePr
 import { sourceSpec } from "../../source-spec";
 import { decisionSpec } from "../../decision/spec";
 import {permitComposition,publicDemo} from "../demo-limit";
+import {gatewayContent} from "./gateway-stream";
 const requestSchema = z.object({
   claim:z.string().max(400), kind:z.enum(["rates","plans","football","ownership","source"]).default("rates"), outcome:z.boolean().optional(),group:z.boolean().optional(),reversal:z.boolean().optional(), live:z.boolean().optional(), sources:z.number().int().nonnegative().max(100).optional(), periods:z.number().int().positive().optional(), segment:z.string().max(100).optional(), metric:z.string().max(100).optional(),
 });
@@ -43,30 +44,21 @@ export async function POST(request:Request) {
     body:JSON.stringify({model,stream:true,messages:[{role:"system",content:system},{role:"user",content:JSON.stringify(parsed.data)}]})
   }).catch(()=>null);
   if(!upstream?.ok||!upstream.body)return Response.json({error:"Gateway unavailable",status:upstream?.status??null},{status:502});
-  const decoder=new TextDecoder(),encoder=new TextEncoder();
-  const reader=upstream.body.getReader();
+  const chunks=gatewayContent(upstream),encoder=new TextEncoder();
+  // Wait for the first visible token before returning HTTP 200. An upstream
+  // completion with only metadata or reasoning is not a generated layout.
+  let first:IteratorResult<string>;
+  try{first=await chunks.next();}
+  catch{return Response.json({error:"Gateway stream failed"},{status:502});}
+  if(first.done)return Response.json({error:"Gateway returned no OpenUI content"},{status:502});
   return new Response(new ReadableStream({
-    async start(controller){
-      let buffer="";
+    async pull(controller){
       try{
-        while(true){
-          const {done,value}=await reader.read();
-          buffer+=decoder.decode(value,{stream:!done});
-          const lines=buffer.split("\n");
-          buffer=done?"":lines.pop()??"";
-          for(const line of lines){
-            if(!line.startsWith("data:"))continue;
-            const event=line.slice(5).trim();
-            if(!event||event==="[DONE]")continue;
-            const chunk=JSON.parse(event).choices?.[0]?.delta?.content;
-            if(typeof chunk==="string")controller.enqueue(encoder.encode(chunk));
-          }
-          if(done)break;
-        }
-        controller.close();
-      }catch(error){controller.error(error)}
-      finally{reader.releaseLock()}
+        if(!first.done){controller.enqueue(encoder.encode(first.value));first={done:true,value:undefined};return;}
+        const next=await chunks.next();
+        if(next.done)controller.close();else controller.enqueue(encoder.encode(next.value));
+      }catch{controller.error(Error("Gateway stream failed"));}
     },
-    cancel(){return reader.cancel()}
+    async cancel(){await chunks.return(undefined);}
   }),{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-cache, no-transform"}});
 }

@@ -224,7 +224,7 @@ export default function Investigation(){
     setStreaming(true);
     try{
       const response=await fetch("/api/investigation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(40000)});
-      if(!response.ok||!response.body){const detail=await response.json().catch(()=>null);throw Error("Gateway unavailable"+(detail?.status?" (HTTP "+detail.status+")":""));}
+      if(!response.ok||!response.body){const detail=await response.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error+(detail.status?" (HTTP "+detail.status+")":""):"Gateway unavailable");}
       const reader=response.body.getReader(),decoder=new TextDecoder();
       let generated="";
       while(true){
