@@ -5,13 +5,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 mode=production
 live=0
+monid_only=0
 for arg in "$@"; do
   case "$arg" in
     --dev) mode=dev ;;
     --live) live=1 ;;
-    *) echo "Usage: $0 [--dev] [--live]"; exit 2 ;;
+    --monid-only) monid_only=1 ;;
+    *) echo "Usage: $0 [--dev] [--live | --monid-only]"; exit 2 ;;
   esac
 done
+if [[ "$live" -eq 1 && "$monid_only" -eq 1 ]]; then
+  echo "Choose either --live or --monid-only, not both."; exit 2
+fi
 for port in 3100 8010; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port $port is occupied. Stop only the previous preview, then retry."; exit 1
@@ -64,12 +69,24 @@ if [[ "$live" -eq 1 ]]; then
     fi
   done
   echo "Live free Monid and configured OpenUI enabled; paid shopping route disarmed."
+elif [[ "$monid_only" -eq 1 ]]; then
+  # Load just the Monid key, not the rest of the backend or frontend env.
+  # Keep the value in a non-exported shell variable until the backend starts.
+  monid_key="$("$ROOT/backend/.venv/bin/python" -c 'from dotenv import dotenv_values; import sys; sys.stdout.write(dotenv_values(sys.argv[1]).get("MONID_API_KEY") or "")' "$ROOT/backend/.env")"
+  if [[ -z "$monid_key" ]]; then
+    echo "Set MONID_API_KEY in backend/.env first."; exit 1
+  fi
+  export MONID_API_KEY='' THESYS_API_KEY=''
+  echo "Live free Monid enabled on backend only; OpenUI and other LLM calls disabled."
 else
   export MONID_API_KEY='' THESYS_API_KEY=''
   echo "Keyless preview (offline and deterministic inputs)."
 fi
 (
   cd "$QA/backend"
+  if [[ "$monid_only" -eq 1 ]]; then
+    export MONID_API_KEY="$monid_key"
+  fi
   exec "$ROOT/backend/.venv/bin/python" "${backend_args[@]}"
 ) &
 api_pid=$!
