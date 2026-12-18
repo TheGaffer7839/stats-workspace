@@ -259,6 +259,40 @@ def test_measure_and_group_changes_on_the_demo(tmp_path):
     assert a["followup"]["change"] == {**a["followup"]["change"], "column": "cohort", "keep": ["2024"]}
 
 
+def test_chained_adjustments_preserve_selected_measure_and_group(tmp_path):
+    client = client_for(tmp_path)
+    d = client.post("/demo/students").json()
+    state = {"dataset_id": d["dataset_id"], "question": d["question"]}
+
+    def step(change):
+        res = client.post(f"/datasets/{state['dataset_id']}/followup", json={
+            "question": state["question"], "followup": "Direct control", "change": change,
+            "selection": state.get("selection"),
+        })
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    a = step({"kind": "measure", "column": "study_hours"})
+    assert a["status"] == "answered"
+    state.update(a["followup"])
+    filtered = step({"kind": "filter", "column": "cohort", "keep": ["2024"]})
+    assert filtered["status"] == "answered"
+    assert filtered["suggestion"]["column_roles"]["value"] == "study_hours"
+    assert filtered["result"]["data_issues"]["n_used"] == 62
+    assert filtered["followup"]["selection"]["value_column"] == "study_hours"
+
+    # Start the second branch from the original rows and keep both choices.
+    grouped = step({"kind": "group", "column": "cohort"})
+    assert grouped["status"] == "answered"
+    assert grouped["suggestion"]["column_roles"]["value"] == "study_hours"
+    assert grouped["suggestion"]["column_roles"]["group"] == "cohort"
+    state.update(grouped["followup"])
+    invalid = step({"kind": "filter", "column": "cohort", "keep": ["2024"]})
+    assert invalid["status"] == "missing"
+    assert "group column “cohort”" in invalid["headline"]
+    assert invalid["followup"]["dataset_id"] == state["dataset_id"]
+
+
 def test_followup_that_changes_nothing_or_everything(tmp_path):
     client = client_for(tmp_path)
     d = upload(client, talk_time())

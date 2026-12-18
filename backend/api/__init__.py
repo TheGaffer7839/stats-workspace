@@ -482,7 +482,8 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         df = parse(ds["file"])
         units = store.units(id)
         try:
-            item = followup.plan(app.state.llm, df, units, body.question, body.followup, direct=body.change)
+            item = followup.plan(app.state.llm, df, units, body.question, body.followup,
+                                 direct=body.change, selection=body.selection)
         except followup.Missing as exc:
             return {"status": "missing", "headline": str(exc), "result": None, "caveats": [],
                     "followup": {"text": body.followup, "label": None, "change": None,
@@ -496,7 +497,8 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         out["followup"] = {"text": body.followup, "label": item["label"],
                            "change": item["change"].model_dump(mode="json"),
                            "source": item["source"], "dataset_id": target,
-                           "question": item["question"]}
+                           "question": item["question"],
+                           "selection": {"value_column": item["value"], "group_column": item["group"]}}
         return out
 
     @app.post("/datasets/{id}/view")

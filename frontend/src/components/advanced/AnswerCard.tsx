@@ -66,7 +66,7 @@ function AnswerBody({ datasetId, question, lab, onAdjustedChange }: Props) {
             onApply={async (text, change?: AdjustChange) => {
               setAdjusting(true);
               try {
-              const res = await followUp(base.datasetId, base.question, text, change);
+              const res = await followUp(base.datasetId, base.question, text, change, ran?.answer.followup?.selection);
               const info = res.followup;
               setSteps((prev) => [...prev, {
                 text,

@@ -38,10 +38,17 @@ class Change(Model):
     why: str = Field("", max_length=200)
 
 
+class Selection(Model):
+    """Explicit column choices from the last successful follow-up, not numbers."""
+    value_column: str | None = Field(None, max_length=80)
+    group_column: str | None = Field(None, max_length=80)
+
+
 class FollowUpRequest(Model):
     question: str = Field(min_length=1, max_length=400)
     followup: str = Field(min_length=1, max_length=200)
     change: Change | None = None
+    selection: Selection | None = None
 
 
 class Missing(Exception):
@@ -257,7 +264,7 @@ def adjust_options(df: pd.DataFrame, units: dict) -> list[dict]:
 
 
 def plan(client, df: pd.DataFrame, units: dict, question: str, text: str,
-         direct: Change | None = None) -> dict:
+         direct: Change | None = None, selection: Selection | None = None) -> dict:
     """The validated change and the rows it leaves. Raises Missing."""
     data, derived = calendar_columns(df)
     cols = describe_columns(data, units or {}, {})
@@ -290,7 +297,8 @@ def plan(client, df: pd.DataFrame, units: dict, question: str, text: str,
     else:
         change = validate(change, data, cols, text)
     out = {"change": change, "source": source, "rows": df, "question": question, "caveats": [],
-           "value": None, "group": None}
+           "value": selection.value_column if selection else None,
+           "group": selection.group_column if selection else None}
     if change.kind == "measure":
         out["value"] = change.column
     elif change.kind == "group":
@@ -307,5 +315,14 @@ def plan(client, df: pd.DataFrame, units: dict, question: str, text: str,
         if removed:
             out["caveats"].append(", ".join(r.capitalize() for r in removed) + " " + ("is" if len(removed) == 1 else "are") +
                                   " outside your follow-up, so this answer uses only the remaining rows.")
+    # Revalidate inherited choices on the rows that remain. In particular,
+    # a filter may collapse a previously valid grouping into one level.
+    if out["value"] or out["group"]:
+        available = {c["name"]: c for c in adjust_options(out["rows"], units)}
+        for role, flag in (("value", "can_measure"), ("group", "can_group")):
+            column = out[role]
+            if column and not available.get(column, {}).get(flag):
+                raise Missing(f"Your selected {role} column “{column}” is no longer usable on these rows. "
+                              "Choose a different adjustment or undo the filter.")
     out["label"] = describe(change, len(out["rows"]), len(df))
     return out

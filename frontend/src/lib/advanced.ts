@@ -264,8 +264,13 @@ export interface FollowUpInfo {
   source: "rules" | "model" | "control" | null;
   dataset_id: string;
   question?: string;
+  selection?: FollowUpSelection;
 }
 
+export interface FollowUpSelection {
+  value_column: string | null;
+  group_column: string | null;
+}
 export type AdjustChange = Pick<FollowUpChange, "kind" | "column"> & Partial<FollowUpChange>;
 export interface AdjustColumn {
   name: string; type: ColumnType; unit: string | null;
@@ -277,11 +282,12 @@ export async function getAdjustOptions(datasetId: string): Promise<{columns: Adj
   if (!res.ok) throw new Error("Could not load adjustment options.");
   return res.json();
 }
-export function followUp(datasetId: string, question: string, text: string, change?: AdjustChange) {
+export function followUp(datasetId: string, question: string, text: string, change?: AdjustChange, selection?: FollowUpSelection) {
   return postJson<Answer>("/datasets/" + encodeURIComponent(datasetId) + "/followup", {
     question: question.trim(),
     followup: text.trim(),
     ...(change ? {change} : {}),
+    ...(selection ? {selection} : {}),
   });
 }
 
