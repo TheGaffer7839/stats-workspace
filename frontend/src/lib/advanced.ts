@@ -236,10 +236,104 @@ export function headlineStats(result: Result): Stat[] {
     .slice(0, 4);
 }
 
-export type Answer = { headline: string; caveats: string[] } & (
-  | { status: "missing"; result: null }
-  | { status: "answered"; result: Result; suggestion: AdvancedSuggestion; unit: string | null; group: string | null }
+export type Answer = { headline: string; caveats: string[]; followup?: FollowUpInfo } & (
+  | { status: "missing"; result: null; view?: undefined }
+  | { status: "answered"; view?: undefined; result: Result; suggestion: AdvancedSuggestion; unit: string | null; group: string | null }
+  | { status: "answered"; view: "leaderboard"; leaderboard: LeaderboardData; result: null; suggestion: null; unit: string; group: string }
 );
+
+// ---------------------------------------------------------------------------
+// Follow-ups: one validated change on the same data, then /answer again.
+// ---------------------------------------------------------------------------
+
+export interface FollowUpChange {
+  kind: "filter" | "measure" | "group" | "missing";
+  column: string | null;
+  keep: string[] | null;
+  drop: string[] | null;
+  op: "<" | "<=" | ">" | ">=" | null;
+  value: number | null;
+  why: string;
+}
+
+export interface FollowUpInfo {
+  text: string;
+  label: string | null;
+  change: FollowUpChange | null;
+  source: "rules" | "model" | null;
+  dataset_id: string;
+  question?: string;
+}
+
+export function followUp(datasetId: string, question: string, text: string) {
+  return postJson<Answer>("/datasets/" + encodeURIComponent(datasetId) + "/followup", {
+    question: question.trim(),
+    followup: text.trim(),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Default view per data shape. The server computes every number.
+// ---------------------------------------------------------------------------
+
+export interface LeaderRow {
+  currency: string;
+  name: string;
+  rank: number;
+  change_pct: number;
+  volatility_pct: number | null;
+  start_date: string;
+  end_date: string;
+  pegged: boolean;
+}
+
+export interface LeaderboardData {
+  view: "leaderboard";
+  base: string;
+  base_name: string;
+  windows: string[];
+  window: string | null;
+  rows: Record<string, LeaderRow[]>;
+  metric: string;
+  unit: string;
+}
+
+export type ViewKind = "line" | "head_to_head" | "bars" | "leaderboard" | "events";
+
+type ViewBase = { dataset_id: string; shape: string | null; summary: string; unit?: string | null };
+export type ViewData = ViewBase & (
+  | { view: "line"; x: string; y: string; aggregated: boolean; points: { t: string; y: number; n: number }[] }
+  | {
+      view: "head_to_head"; group: string; entities: string[];
+      rows: { measure: string; label: string; unit: string | null; higher: string | null;
+              sides: { label: string; mean: number | null; n: number }[] }[];
+    }
+  | { view: "bars"; category: string; measure: string; hidden: number; bars: { label: string; count: number }[] }
+  | (Omit<LeaderboardData, "view"> & { view: "leaderboard" })
+  | {
+      view: "events"; event: string; n: number; k: number; rate: number | null; ci: [number, number] | null;
+      conditions: { column: string; label: string; derived: boolean;
+                    levels: { label: string; n: number; k: number; rate: number | null; ci: [number, number] | null; small: boolean }[] }[];
+    }
+  | { view: "none" }
+);
+
+const viewCache = new Map<string, Promise<ViewData>>();
+export function getView(datasetId: string, question?: string | null, view?: ViewKind) {
+  const key = JSON.stringify([datasetId, question ?? null, view ?? null]);
+  const hit = viewCache.get(key);
+  if (hit) return hit;
+  const request = postJson<ViewData>("/datasets/" + encodeURIComponent(datasetId) + "/view", {
+    question: question?.trim() || null,
+    view: view ?? null,
+  }).catch((error) => {
+    viewCache.delete(key);
+    throw error;
+  });
+  if (viewCache.size >= 24) viewCache.delete(viewCache.keys().next().value!);
+  viewCache.set(key, request);
+  return request;
+}
 
 // Share confirmation and source navigation, including Strict Mode remounts.
 // A second POST would create another inferential run.

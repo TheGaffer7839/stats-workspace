@@ -137,6 +137,11 @@ export const AdvancedCardSchema = z.object({
   span: z.number().optional().describe("12-column grid span (default 12)."),
 });
 
+/** Default views per data shape; the server computes every number they draw. */
+export const ShapeViewSchema = z.object({
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
 export const COMPONENT_DESCRIPTIONS = {
   InsightCard:
     "Three-level summary card (TL;DR / Visual / Technical) displaying headline, question, hero stats, and test assumptions directly from a Result Query.",
@@ -159,6 +164,16 @@ export const COMPONENT_DESCRIPTIONS = {
   AnswerCard: "Show the server-computed answer to the confirmed question, with its chart and caveats.",
   AdvancedCard:
     "Advanced mode for the active dataset: every registry method that fits its columns, phrased as plain questions, each runnable through plan, confirm and run, plus 'what's missing' cards for analyses the data is too thin for. The server picks the methods and computes every number.",
+  TimeLineView:
+    "Default view for data over time: the measured value per date, weekday or year as an animated line (averaged where several rows share a time point). Server-computed.",
+  HeadToHeadView:
+    "Default view for entities with attributes: each measure side by side for 2 to 4 entities or groups, the higher one marked. Server-computed means and n.",
+  CountBarsView:
+    "Default view for counts by category: one bar per category, largest first. Server-computed.",
+  LeaderboardView:
+    "Default view for rankings, e.g. every currency against a base: rank, change in value and volatility, with the 1 month / 6 months / 1 year window in an Adjust control. Not financial advice. Server-computed.",
+  EventRatesView:
+    "Default view for events: how often the event happened (share with a Wilson 95% interval) and under what conditions (rate per category, small groups marked). Server-computed.",
   Grid: "12-column responsive CSS grid layout container. Children with span 8 and span 4 sit side-by-side on desktop.",
   Stack: "Vertical stack layout root organizing cards cleanly with Instrument Lab spacing.",
 } as const;

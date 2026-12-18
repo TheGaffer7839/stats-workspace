@@ -33,6 +33,8 @@ import { findStat } from "@/lib/format";
 import { CardShell } from "@/components/instruments/CardShell";
 import { AnswerCard } from "@/components/advanced/AnswerCard";
 import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
+import { DefaultView } from "@/components/advanced/ShapeViews";
+import type { ViewKind } from "@/lib/advanced";
 import { CIRuler as BaseCIRuler } from "@/components/instruments/CIRuler";
 import { CompareGroups as BaseCompareGroups } from "@/components/instruments/CompareGroups";
 import { DataPreviewCard as BaseDataPreviewCard } from "@/components/instruments/DataPreviewCard";
@@ -51,6 +53,7 @@ import {
 import {
   AnswerCardSchema,
   AdvancedCardSchema,
+  ShapeViewSchema,
   CIRulerSchema,
   COMPONENT_DESCRIPTIONS,
   CompareGroupsSchema,
@@ -518,6 +521,51 @@ export const AdvancedCardComponent = defineComponent({
   component: (renderProps) => <OpenUIAdvancedCard {...renderProps} />,
 });
 
+function OpenUIShapeView({ props, view }: ComponentRenderProps<z.infer<typeof ShapeViewSchema>> & { view: ViewKind }) {
+  const host = useContext(OpenUIHostContext);
+  if (!host?.dataset || host.isMock) return null;
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <DefaultView datasetId={host.dataset.dataset_id} question={host.confirmedDesign?.question ?? null} view={view} lab />
+    </div>
+  );
+}
+
+export const TimeLineViewComponent = defineComponent({
+  name: "TimeLineView",
+  description: COMPONENT_DESCRIPTIONS.TimeLineView,
+  props: ShapeViewSchema,
+  component: (renderProps) => <OpenUIShapeView {...renderProps} view="line" />,
+});
+
+export const HeadToHeadViewComponent = defineComponent({
+  name: "HeadToHeadView",
+  description: COMPONENT_DESCRIPTIONS.HeadToHeadView,
+  props: ShapeViewSchema,
+  component: (renderProps) => <OpenUIShapeView {...renderProps} view="head_to_head" />,
+});
+
+export const CountBarsViewComponent = defineComponent({
+  name: "CountBarsView",
+  description: COMPONENT_DESCRIPTIONS.CountBarsView,
+  props: ShapeViewSchema,
+  component: (renderProps) => <OpenUIShapeView {...renderProps} view="bars" />,
+});
+
+export const LeaderboardViewComponent = defineComponent({
+  name: "LeaderboardView",
+  description: COMPONENT_DESCRIPTIONS.LeaderboardView,
+  props: ShapeViewSchema,
+  component: (renderProps) => <OpenUIShapeView {...renderProps} view="leaderboard" />,
+});
+
+export const EventRatesViewComponent = defineComponent({
+  name: "EventRatesView",
+  description: COMPONENT_DESCRIPTIONS.EventRatesView,
+  props: ShapeViewSchema,
+  component: (renderProps) => <OpenUIShapeView {...renderProps} view="events" />,
+});
+
 export const FunctionExplorerComponent = defineComponent({
   name: "FunctionExplorer",
   description: COMPONENT_DESCRIPTIONS.FunctionExplorer,
@@ -593,6 +641,11 @@ const LeafUnion = z.union([
   FunctionExplorerComponent.ref,
   AnswerCardComponent.ref,
   AdvancedCardComponent.ref,
+  TimeLineViewComponent.ref,
+  HeadToHeadViewComponent.ref,
+  CountBarsViewComponent.ref,
+  LeaderboardViewComponent.ref,
+  EventRatesViewComponent.ref,
 ]);
 
 export const GridComponent = defineComponent({
@@ -628,6 +681,11 @@ export const StackComponent = defineComponent({
           FunctionExplorerComponent.ref,
           AnswerCardComponent.ref,
           AdvancedCardComponent.ref,
+          TimeLineViewComponent.ref,
+          HeadToHeadViewComponent.ref,
+          CountBarsViewComponent.ref,
+          LeaderboardViewComponent.ref,
+          EventRatesViewComponent.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -655,5 +713,10 @@ export const statsOpenUILibrary = createLibrary({
     FunctionExplorerComponent,
     AnswerCardComponent,
     AdvancedCardComponent,
+    TimeLineViewComponent,
+    HeadToHeadViewComponent,
+    CountBarsViewComponent,
+    LeaderboardViewComponent,
+    EventRatesViewComponent,
   ],
 });

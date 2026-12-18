@@ -10,7 +10,7 @@ export async function preselect(id: string, question: string, fallback: string) 
     question.trim() ? getAnswer(id, question).catch(() => null) : null,
   ]);
   const selected = answer?.status === "answered" ? answer : null;
-  const numeric = selected?.suggestion.column_roles.value ?? selected?.suggestion.column_roles.y ?? options?.value ?? fallback;
+  const numeric = selected?.suggestion?.column_roles.value ?? selected?.suggestion?.column_roles.y ?? options?.value ?? fallback;
   const groups = options?.columns.filter(c => !c.derived && c.name !== numeric && c.levels >= 2 && c.levels <= 16 &&
     (c.type === "category" || c.type === "yes/no" || c.type === "place")) ?? [];
   const group = groups.find(c => c.name === selected?.group) ?? groups.find(c => c.weekday) ?? groups[0];

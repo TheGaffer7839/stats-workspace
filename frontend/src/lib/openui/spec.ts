@@ -3,6 +3,7 @@ import { z } from "zod/v4";
 import {
   AnswerCardSchema,
   AdvancedCardSchema,
+  ShapeViewSchema,
   CIRulerSchema,
   COMPONENT_DESCRIPTIONS,
   CompareGroupsSchema,
@@ -94,6 +95,41 @@ const AdvancedCardSpec = defineComponent({
   component: noop,
 });
 
+const TimeLineViewSpec = defineComponent({
+  name: "TimeLineView",
+  description: COMPONENT_DESCRIPTIONS.TimeLineView,
+  props: ShapeViewSchema,
+  component: noop,
+});
+
+const HeadToHeadViewSpec = defineComponent({
+  name: "HeadToHeadView",
+  description: COMPONENT_DESCRIPTIONS.HeadToHeadView,
+  props: ShapeViewSchema,
+  component: noop,
+});
+
+const CountBarsViewSpec = defineComponent({
+  name: "CountBarsView",
+  description: COMPONENT_DESCRIPTIONS.CountBarsView,
+  props: ShapeViewSchema,
+  component: noop,
+});
+
+const LeaderboardViewSpec = defineComponent({
+  name: "LeaderboardView",
+  description: COMPONENT_DESCRIPTIONS.LeaderboardView,
+  props: ShapeViewSchema,
+  component: noop,
+});
+
+const EventRatesViewSpec = defineComponent({
+  name: "EventRatesView",
+  description: COMPONENT_DESCRIPTIONS.EventRatesView,
+  props: ShapeViewSchema,
+  component: noop,
+});
+
 const LeafUnion = z.union([
   InsightCardSpec.ref,
   CompareGroupsSpec.ref,
@@ -106,6 +142,11 @@ const LeafUnion = z.union([
   FunctionExplorerSpec.ref,
   AnswerCardSpec.ref,
   AdvancedCardSpec.ref,
+  TimeLineViewSpec.ref,
+  HeadToHeadViewSpec.ref,
+  CountBarsViewSpec.ref,
+  LeaderboardViewSpec.ref,
+  EventRatesViewSpec.ref,
 ]);
 
 const GridSpec = defineComponent({
@@ -137,6 +178,11 @@ const StackSpec = defineComponent({
           FunctionExplorerSpec.ref,
           AnswerCardSpec.ref,
           AdvancedCardSpec.ref,
+          TimeLineViewSpec.ref,
+          HeadToHeadViewSpec.ref,
+          CountBarsViewSpec.ref,
+          LeaderboardViewSpec.ref,
+          EventRatesViewSpec.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -161,6 +207,11 @@ const serverSpecLibrary = createLibrary({
     FunctionExplorerSpec,
     AnswerCardSpec,
     AdvancedCardSpec,
+    TimeLineViewSpec,
+    HeadToHeadViewSpec,
+    CountBarsViewSpec,
+    LeaderboardViewSpec,
+    EventRatesViewSpec,
   ],
 });
 
