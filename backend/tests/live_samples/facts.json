@@ -1,0 +1,63 @@
+{
+  "head": {
+    "vars": [
+      "item",
+      "itemLabel",
+      "prop",
+      "v",
+      "vLabel"
+    ]
+  },
+  "results": {
+    "bindings": [
+      {
+        "item": {
+          "type": "uri",
+          "value": "http://www.wikidata.org/entity/Q30"
+        },
+        "prop": {
+          "type": "uri",
+          "value": "http://www.wikidata.org/prop/direct/P1082"
+        },
+        "v": {
+          "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+          "type": "literal",
+          "value": "340110988"
+        },
+        "itemLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "United States"
+        },
+        "vLabel": {
+          "type": "literal",
+          "value": "340110988"
+        }
+      },
+      {
+        "item": {
+          "type": "uri",
+          "value": "http://www.wikidata.org/entity/Q30"
+        },
+        "prop": {
+          "type": "uri",
+          "value": "http://www.wikidata.org/prop/direct/P2046"
+        },
+        "v": {
+          "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+          "type": "literal",
+          "value": "9833517"
+        },
+        "itemLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "United States"
+        },
+        "vLabel": {
+          "type": "literal",
+          "value": "9833517"
+        }
+      }
+    ]
+  }
+}

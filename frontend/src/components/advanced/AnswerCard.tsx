@@ -80,6 +80,18 @@ function AnswerBody({ datasetId, question, lab }: Props) {
 
 function AnswerBodyResult({ answer }: { answer: Answer }) {
   if (answer.status !== "answered") return null;
+  if (answer.view === "summary") {
+    return (
+      <div style={{ overflowX: "auto", marginTop: 12 }}>
+        <table style={{ width: "100%", textAlign: "left", borderSpacing: "12px 4px" }}>
+          <thead><tr>{answer.table.columns.map(c => <th key={c}>{c.replaceAll("_", " ")}</th>)}</tr></thead>
+          <tbody>{answer.table.rows.map((row, i) => (
+            <tr key={i}>{row.map((v, j) => <td key={j}>{typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : v ?? "—"}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+    );
+  }
   if (answer.view === "leaderboard") {
     return <div style={{ marginTop: 12 }}><LeaderboardView data={answer.leaderboard} /></div>;
   }

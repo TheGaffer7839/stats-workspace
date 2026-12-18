@@ -1,0 +1,94 @@
+[
+  {
+    "page": 1,
+    "pages": 1,
+    "per_page": "400",
+    "total": 296
+  },
+  [
+    {
+      "id": "AFE",
+      "iso2Code": "ZH",
+      "name": "Africa Eastern and Southern",
+      "region": {
+        "id": "NA",
+        "iso2code": "NA",
+        "value": "Aggregates"
+      },
+      "adminregion": {
+        "id": "",
+        "iso2code": "",
+        "value": ""
+      },
+      "incomeLevel": {
+        "id": "NA",
+        "iso2code": "NA",
+        "value": "Aggregates"
+      },
+      "lendingType": {
+        "id": "",
+        "iso2code": "",
+        "value": "Aggregates"
+      },
+      "capitalCity": "",
+      "longitude": "",
+      "latitude": ""
+    },
+    {
+      "id": "AFG",
+      "iso2Code": "AF",
+      "name": "Afghanistan",
+      "region": {
+        "id": "MEA",
+        "iso2code": "ZQ",
+        "value": "Middle East, North Africa, Afghanistan & Pakistan"
+      },
+      "adminregion": {
+        "id": "MNA",
+        "iso2code": "XQ",
+        "value": "Middle East, North Africa, Afghanistan & Pakistan (excluding high income)"
+      },
+      "incomeLevel": {
+        "id": "LIC",
+        "iso2code": "XM",
+        "value": "Low income"
+      },
+      "lendingType": {
+        "id": "IDX",
+        "iso2code": "XI",
+        "value": "IDA"
+      },
+      "capitalCity": "Kabul",
+      "longitude": "69.1761",
+      "latitude": "34.5228"
+    },
+    {
+      "id": "ALB",
+      "iso2Code": "AL",
+      "name": "Albania",
+      "region": {
+        "id": "ECS",
+        "iso2code": "Z7",
+        "value": "Europe & Central Asia"
+      },
+      "adminregion": {
+        "id": "ECA",
+        "iso2code": "7E",
+        "value": "Europe & Central Asia (excluding high income)"
+      },
+      "incomeLevel": {
+        "id": "UMC",
+        "iso2code": "XT",
+        "value": "Upper middle income"
+      },
+      "lendingType": {
+        "id": "IBD",
+        "iso2code": "XF",
+        "value": "IBRD"
+      },
+      "capitalCity": "Tirane",
+      "longitude": "19.8172",
+      "latitude": "41.3317"
+    }
+  ]
+]

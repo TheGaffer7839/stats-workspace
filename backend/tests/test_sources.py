@@ -20,6 +20,7 @@ from sources import (
     sufficiency,
     to_csv_bytes,
 )
+import sources
 from sources.select import fast_path, suggest
 
 
@@ -180,7 +181,7 @@ def test_football_rejects_parameters():
 
 def test_list_entries_is_stable_public_shape():
     entries = {e["id"]: e for e in list_entries()}
-    assert set(entries) == {"fx-frankfurter", "fx-ranking", "weather-open-meteo",
+    assert set(entries) == {e.id for e in sources.EXTRA} | {"fx-frankfurter", "fx-ranking", "weather-open-meteo",
                             "wikipedia-pageviews", "football-pl-2015-16"}
     for entry in entries.values():
         assert entry["schema"]

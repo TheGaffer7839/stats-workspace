@@ -1,0 +1,25 @@
+{
+  "release-group-count": 107,
+  "release-groups": [
+    {
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "secondary-type-ids": [],
+      "id": "120c786d-a3b2-3c19-b4ff-2b7b3b4435bf",
+      "title": "A Rush of Blood to the Head",
+      "first-release-date": "2002-08-12",
+      "primary-type": "Album",
+      "secondary-types": [],
+      "disambiguation": ""
+    },
+    {
+      "id": "177c168a-58f1-4cb5-a60f-75e593a4ee17",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "secondary-type-ids": [],
+      "disambiguation": "",
+      "title": "Postcards From Glasgow",
+      "primary-type": "Album",
+      "first-release-date": "2009-10-15",
+      "secondary-types": []
+    }
+  ]
+}

@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 from llm.client import ProviderError
 from api import create_app
 
-FOUR_IDS = {"fx-frankfurter", "fx-ranking", "weather-open-meteo", "wikipedia-pageviews", "football-pl-2015-16"}
+CATALOGUE_IDS = {"fx-frankfurter", "fx-ranking", "weather-open-meteo", "wikipedia-pageviews", "football-pl-2015-16",
+    'crypto-markets', 'food-facts', 'football-players', 'league-standings', 'mlb-players', 'musicbrainz', 'nba-players', 'nfl-players', 'nhl-players', 'team-results', 'tourist-arrivals', 'wikidata', 'world-bank'}
 
 
 def no_net(url):
@@ -56,7 +57,7 @@ def test_catalogue_lists_all_entries(tmp_path):
     res = client.get("/catalogue")
     assert res.status_code == 200, res.text
     entries = res.json()["entries"]
-    assert {e["id"] for e in entries} == FOUR_IDS
+    assert {e["id"] for e in entries} == CATALOGUE_IDS
     for e in entries:
         assert e["schema"] and e["provenance"]["publisher"] and e["sufficiency"]["min_rows"] >= 1
         assert e["provenance"]["url"].startswith("https://")
@@ -85,7 +86,7 @@ def test_suggest_fast_path_never_touches_the_model(tmp_path):
     assert body["proposal"]["matched"] == "rules"
     assert body["proposal"]["params"]["base"] == "EUR"
     assert body["proposal"]["params"]["quote"] == "USD"
-    assert {e["id"] for e in body["entries"]} == FOUR_IDS
+    assert {e["id"] for e in body["entries"]} == CATALOGUE_IDS
 
 
 def test_suggest_falls_back_to_the_model_when_no_rule_matches(tmp_path):

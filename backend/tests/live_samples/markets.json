@@ -1,0 +1,18 @@
+[
+  {
+    "name": "Bitcoin",
+    "symbol": "btc",
+    "market_cap": 890632040864,
+    "current_price": 44274,
+    "price_change_percentage_24h": -1.99407,
+    "last_updated": "2026-12-18T14:33:58.000Z"
+  },
+  {
+    "name": "Ethereum",
+    "symbol": "eth",
+    "market_cap": 176194634509,
+    "current_price": 1440.8,
+    "price_change_percentage_24h": 0.07301,
+    "last_updated": "2026-12-18T14:33:58.000Z"
+  }
+]

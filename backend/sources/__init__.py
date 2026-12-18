@@ -376,6 +376,7 @@ class Entry:
     example: str
     params: type[BaseModel] | None
     fetch: Callable[[dict, Callable], FetchResult]
+    shape: str | None = None
 
 
 CENT = [
@@ -479,6 +480,10 @@ CENT = [
     ),
 ]
 
+from .live import EXTRA, CREDITS  # noqa: E402
+from . import public_data, sports  # noqa: E402,F401
+
+CENT.extend(EXTRA)
 entries: dict[str, Entry] = {entry.id: entry for entry in CENT}
 
 
@@ -517,6 +522,7 @@ PROVENANCE = {
         "license": "free for research/demo use per StatsBomb's terms",
     },
 }
+PROVENANCE.update(CREDITS)
 _KIND = {str: "string", int: "number", float: "number", date: "date (YYYY-MM-DD)"}
 
 
@@ -548,6 +554,7 @@ def public(entry: Entry) -> dict:
         "kind": entry.kind,
         "description": entry.description,
         "schema": entry.schema,
+        "shape": entry.shape,
         "primary": entry.primary,
         "sufficiency": entry.sufficiency,
         "example": entry.example,

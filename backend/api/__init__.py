@@ -46,7 +46,7 @@ from sources import (
 from sources.select import suggest as suggest_source
 import advanced
 from advanced import answer, followup, views
-from sources import ranking
+from sources import ranking, summaries
 
 
 class EvidenceSearch(Model):
@@ -407,6 +407,9 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         df = parse(ds["file"])
         if ranking.is_ranking(df):
             return ranking.answer(df, store.units(id), question)
+        direct = summaries.describe(df, question) if value is None and group is None else None
+        if direct is not None:
+            return direct
         selection = answer.choose(df, store.units(id), question, ds["hash"], value=value, group=group)
         if selection["status"] == "missing":
             return selection

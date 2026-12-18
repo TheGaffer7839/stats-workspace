@@ -239,6 +239,7 @@ export function headlineStats(result: Result): Stat[] {
 export type Answer = { headline: string; caveats: string[]; followup?: FollowUpInfo } & (
   | { status: "missing"; result: null; view?: undefined }
   | { status: "answered"; view?: undefined; result: Result; suggestion: AdvancedSuggestion; unit: string | null; group: string | null }
+  | { status: "answered"; view: "summary"; group: null; result: null; suggestion: null; table: { columns: string[]; rows: (string | number | null)[][] } }
   | { status: "answered"; view: "leaderboard"; leaderboard: LeaderboardData; result: null; suggestion: null; unit: string; group: string }
 );
 

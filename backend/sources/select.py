@@ -20,6 +20,7 @@ from llm.client import ProviderError, structured
 
 import sources
 from sources import list_entries
+from .routes import route
 
 CODE = re.compile(r"\b([A-Z]{3})\b")
 YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
@@ -174,6 +175,10 @@ def fast_path(question: str) -> SourceProposal | None:
     codes = _currency_hits(q, low)
     if re.search(r"\b(predict|prediction|forecast|tomorrow|next week|next month|next year|will be)\b", q, re.I):
         return None
+    pick = route(q)
+    if pick:
+        key, params = pick
+        return SourceProposal(entry_id=key, params=params, why=sources.entries[key].description)
     # A topic keyword is not a data-source match. Reject obvious cross-domain
     # questions and other competitions/seasons rather than silently swap scope.
     if not re.search(r"\b(wikipedia|wiki)\b", q, re.I) and re.search(r"\b(youtube|tiktok|instagram|netflix|hotstar|world cup|champions league|IPL|la liga|bundesliga|serie a|ligue 1)\b", q, re.I):

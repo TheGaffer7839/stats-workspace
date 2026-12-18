@@ -145,6 +145,8 @@ export default function SourcePage() {
         <h1 className={styles.questTitle}>
           {snap.question ?? e?.name ?? "Your pasted table"}
         </h1>
+        {e?.id === "crypto-markets" && <a href="https://www.coingecko.com/en/api">Data provided by CoinGecko</a>}
+        {typeof snap.meta?.notice === "string" && <p className={styles.why}>{snap.meta.notice}</p>}
         {snap.why && <p className={styles.why}>{snap.why}</p>}
 
         {snap.comparison?<EntityComparison data={snap.comparison} question={snap.question}/>:<>
