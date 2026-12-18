@@ -8,6 +8,7 @@ from threading import Lock
 from uuid import uuid4
 from urllib.parse import urlsplit
 
+from .entities import entity_comparison
 from .monid import public_url
 from .passages import passages
 
@@ -158,7 +159,8 @@ class Discovery:
                 data = {"rows": rows, "meta": provenance, "question": search["question"]}
                 key = self._put(self.previews, data, 48)
                 previews.append({"preview_id": key, "columns": rows[0], "sample": rows[1:7],
-                                 "n": len(rows)-1, "table": table, "format": kind, "url": url})
+                                 "n": len(rows)-1, "table": table, "format": kind, "url": url,
+                                 "comparison": entity_comparison(rows, search["question"])})
         return {"previews": previews, "receipt": receipt, "title": src.get("title"), "url": src["url"]}
 
     def read(self, search_id, index):

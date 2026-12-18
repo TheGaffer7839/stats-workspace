@@ -4,6 +4,7 @@ import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {ArrowRight,ArrowUpRight,Database,Search,Table2,ScanLine,LoaderCircle} from "lucide-react";
 import Brand from "../Brand";
+import EntityComparison, {type EntityData} from "../EntityComparison";
 import Trace from "../Trace";
 import {ReceiptTrail,type Receipt} from "../EvidenceInstruments";
 import {API_BASE_URL} from "@/lib/api";
@@ -13,10 +14,14 @@ import styles from "./discovery.module.css";
 type Source={url:string;title?:string;snippet?:string};
 type SearchResult={status:"sources";research:boolean;search_id:string;question:string;sources:Source[];receipt:Receipt};
 type ScopeResult={status:"needs_measurement";question:string;message:string};
-type Preview={preview_id:string;columns:string[];sample:string[][];n:number;table:string;format:string;url:string};
+type Preview={preview_id:string;columns:string[];sample:string[][];n:number;table:string;format:string;url:string;comparison?:EntityData|null};
 type PreviewResult={previews:Preview[];receipt:Receipt;title?:string;url:string};
 type ReadResult={url:string;title?:string;passages:{quote:string;clipped:boolean;quantities:string[]}[];truncated:boolean;receipt:Receipt};
 type Imported=Omit<SourceSnapshot,"origin"|"why">;
+function comparisonLabels(question:string){
+ const sides=question.trim().replace(/^compare\s+/i,"").replace(/[?.!]+$/,"").split(/\s+(?:vs\.?|versus)\s+/i);
+ return sides.length===2&&sides.every(s=>s.trim()&&s.length<=80)?sides.map(s=>s.trim()):null;
+}
 async function call<T>(path:string,data:unknown):Promise<T>{
  const response=await fetch(`${API_BASE_URL}/evidence/${path}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal:AbortSignal.timeout(125000)});
  const result=await response.json().catch(()=>null);
@@ -26,10 +31,13 @@ async function call<T>(path:string,data:unknown):Promise<T>{
 export default function DiscoveryPage({initial}:{initial:string}){
  const router=useRouter();
  const [question,setQuestion]=useState(initial),[search,setSearch]=useState<SearchResult|null>(null),[review,setReview]=useState<PreviewResult|null>(null),[reading,setReading]=useState<ReadResult|null>(null),[receipts,setReceipts]=useState<Receipt[]>([]),[index,setIndex]=useState<number|null>(null),[busy,setBusy]=useState<"search"|"preview"|"read"|"import"|null>(null),[error,setError]=useState(""),[scope,setScope]=useState<ScopeResult|null>(null);
- async function find(research=false){if(question.trim().length<3)return;setSearch(null);setReview(null);setReading(null);setIndex(null);setReceipts([]);setError("");setScope(null);setBusy("search");try{const result=await call<SearchResult|ScopeResult>("discover",{question:question.trim(),research});if(result.status==="needs_measurement"){setScope(result);return;}setSearch(result);setReceipts([result.receipt]);}catch(e){setError(e instanceof Error?e.message:"Search unavailable");}finally{setBusy(null);}}
+ async function find(research=false){if(question.trim().length<3)return;setSearch(null);setReview(null);setReading(null);setIndex(null);setReceipts([]);setError("");setScope(null);setBusy("search");try{const result=await call<SearchResult|ScopeResult>("discover",{question:question.trim(),research});if(result.status==="needs_measurement"){setScope(result);return;}setSearch(result);setReceipts([result.receipt]);if(!result.research&&result.sources.length&&comparisonLabels(result.question)){setIndex(0);setBusy("preview");try{const first=await call<PreviewResult>("preview",{search_id:result.search_id,index:0});setReview(first);setReceipts(r=>[...r,first.receipt]);}catch{setIndex(null);}}}catch(e){setError(e instanceof Error?e.message:"Search unavailable");}finally{setBusy(null);}}
  async function inspect(i:number){if(!search)return;setIndex(i);setReview(null);setReading(null);setError("");setBusy("preview");try{const result=await call<PreviewResult>("preview",{search_id:search.search_id,index:i});setReview(result);setReceipts(r=>[...r,result.receipt]);}catch(e){setError(e instanceof Error?e.message:"Source unavailable");}finally{setBusy(null);}}
  async function read(i:number){if(!search)return;setIndex(i);setReview(null);setReading(null);setError("");setBusy("read");try{const result=await call<ReadResult>("read",{search_id:search.search_id,index:i});setReading(result);setReceipts(r=>[...r,result.receipt]);}catch(e){setError(e instanceof Error?e.message:"Source unavailable");}finally{setBusy(null);}}
  async function importTable(preview:Preview){setError("");setBusy("import");try{const result=await call<Imported>("import",{preview_id:preview.preview_id});saveSourceSnapshot({...result,origin:"monid",why:"Source table selected by you. The answer is limited to the observations present in this dataset."});router.push("/source?ds="+result.dataset_id);}catch(e){setError(e instanceof Error?e.message:"Could not import this table");setBusy(null);}}
+ const labels=search&&!search.research?comparisonLabels(search.question):null;
+ const matched=labels?review?.previews.find(p=>p.comparison):undefined;
+ const matchUrl=matched?sourceEndpoint(matched.url):null;
  return <main className={styles.page}>
   <header className={styles.header}><Brand/><Link href="/">New question <ArrowRight size={15}/></Link></header>
   <div className={styles.workspace}>
@@ -37,6 +45,13 @@ export default function DiscoveryPage({initial}:{initial:string}){
    <form className={styles.search} onSubmit={e=>{e.preventDefault();void find();}}><label htmlFor="discovery-question">Question</label><textarea id="discovery-question" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} rows={2} maxLength={400} value={question} disabled={!!busy} onChange={e=>{setQuestion(e.target.value);setSearch(null);setReview(null);setReading(null);setIndex(null);setReceipts([]);setError("");setScope(null)}}/><button disabled={!!busy||question.trim().length<3}>{busy==="search"?<LoaderCircle className={styles.spin} size={17}/>:<Search size={17}/>} Find sources</button></form>
    {scope?<section className={styles.scope} role="status"><h2>A question that needs a different approach</h2><p>{scope.message}</p><p>No sources were fetched and no calculation was run.</p><button onClick={()=>void find(true)}>Research this question <ArrowRight size={14}/></button><div className={styles.scopeExamples}><span>Try a measurable question:</span>{["How has global temperature changed over time?","How do LeBron and Wembanyama compare in points per game?"].map(q=><button key={q} onClick={()=>{setQuestion(q);setScope(null);}}>{q} <ArrowRight size={14}/></button>)}</div></section>:<Trace steps={[{label:"Discover sources",state:busy==="search"?"active":search?"done":"pending",description:search?`${search.sources.length} results`:undefined},{label:"Inspect source",state:busy==="preview"||busy==="read"?"active":review||reading?"done":search?"review":"pending"},{label:search?.research?"Review evidence":"Choose data",state:busy==="import"?"active":reading?"done":review?.previews.length?"review":"pending"},{label:search?.research?"Source review":"Calculate answer",state:search?.research&&reading?"done":"pending"}]}/>}
    {error&&<div role="alert" className={styles.notice}><strong>Could not complete this step</strong><p>{error}</p><Link href="/text">Bring your own data <ArrowUpRight size={13}/></Link></div>}
+   {labels&&<section className={styles.comparison} aria-label="Comparison answer">
+    <div className={styles.answerHeader}><span>Comparison</span><h2>{labels.join(" vs ")}</h2></div>
+    {matched?.comparison?<><EntityComparison key={matched.preview_id} data={matched.comparison} question={search?.question}/>
+     {matchUrl&&<p className={styles.answerNote}>Source-reported observations from <a href={matchUrl.href} target="_blank" rel="noreferrer">{matchUrl.label} <ArrowUpRight size={13}/></a>.</p>}</>:
+     <><p className={styles.answerNote} role="status">{busy==="preview"?"Checking the selected source for comparable values…":"No comparable values verified yet. Inspect another source or provide a table; search snippets alone don’t establish a winner."}</p>
+      <div className={styles.answerCards}>{labels.map((label,i)=><article key={i}><h3>{label}</h3><p>{busy==="preview"?"Checking evidence":"Not verified"}</p></article>)}</div></>}
+   </section>}
    {search&&<div className={styles.columns}>
     <section className={styles.results} aria-label="Discovered sources"><h2>Sources <small>{search.sources.length}</small></h2><p>{search.research?"Read the original source passages.":"Choose one to inspect. Search results are not verified datasets."}</p>
      {!search.sources.length&&<div className={styles.notice}>No public sources found. Try a more specific question or <Link href="/text">paste a table</Link>.</div>}

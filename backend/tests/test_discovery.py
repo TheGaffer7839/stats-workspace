@@ -201,3 +201,19 @@ def test_source_read_and_factual_mode(tmp_path, monkeypatch):
     research = client.post("/evidence/discover", json={"question": "who invented the universe?", "research": True}).json()
     assert research["research"] is True
     assert preview(client, research).status_code == 422
+
+
+def test_comparison_preview_uses_matching_named_rows_without_import(tmp_path):
+    table = """<table><tr><th>Platform</th><th>Monthly price</th><th>Quality</th></tr>
+    <tr><td>JioHotstar</td><td>INR 299/month</td><td>4K</td></tr>
+    <tr><td>Prime Video</td><td></td><td>HD</td></tr></table>"""
+    client, _ = stub(tmp_path, html=table)
+    result = client.post("/evidence/discover", json={"question": "JioHotstar vs Prime Video"}).json()
+    record = preview(client, result).json()["previews"][0]
+    comparison = record["comparison"]
+    assert comparison["selected"] == [0, 1]
+    assert comparison["options"][0]["values"][0]["billing"]["currency"] == "INR"
+    assert comparison["options"][1]["values"][0] == {"raw": "", "billing": None}
+
+    unrelated = client.post("/evidence/discover", json={"question": "JioHotstar vs Netflix"}).json()
+    assert preview(client, unrelated).json()["previews"][0]["comparison"] is None

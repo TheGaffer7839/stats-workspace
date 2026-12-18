@@ -23,7 +23,7 @@ function PickView(){
  return <section className={styles.panel}><div className={styles.top}><h2>Who are you comparing?</h2><button onClick={()=>setPair([pair[1],pair[0]])}><ArrowDownUp size={15}/> Swap</button></div>
  <div className={styles.selects}>{pair.map((index,i)=><label key={i}>{i===0?"First":"Second"} {data.entity_header.toLowerCase()}<select value={index} onChange={e=>setPair(i===0?[+e.target.value,pair[1]]:[pair[0],+e.target.value])}>{data.options.map((o,j)=><option key={j} value={j} disabled={j===pair[1-i]}>{o.label}</option>)}</select></label>)}</div></section>
 }
-const display=(v:EntityData["options"][number]["values"][number])=>v.raw||"Not stated";
+const display=(v:EntityData["options"][number]["values"][number])=>v.raw.trim()||"Not verified";
 function FocusView(){
  const {data,pair,metric,setMetric}=useComparison();
  const [a,b]=pair.map(i=>data.options[i]),values=[a.values[metric],b.values[metric]];
