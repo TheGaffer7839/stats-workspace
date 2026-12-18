@@ -38,7 +38,7 @@ def judge_reading(q: dict, reading: dict) -> dict:
 def run_one(client, q: dict, previous: dict | None) -> dict:
     out = {"id": q["id"], "question": q["question"], "expected": {k: q[k] for k in ("area", "depth", "flag")}}
     t0 = time.time()
-    r = client.post("/brain/interpret", json={"question": q["question"], **({"previous": previous} if previous else {})})
+    r = client.post("/brain/interpret", json={"answer_first": False, "question": q["question"], **({"previous": previous} if previous else {})})
     if r.status_code != 200:
         out.update(error=f"interpret {r.status_code}: {r.text[:200]}", seconds=round(time.time() - t0, 1))
         return out

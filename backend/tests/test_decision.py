@@ -43,7 +43,7 @@ def test_direct_does_not_search(tmp_path):
     )
     for q, expected in [("27 times 9", "243"), ("Explain this unit", "counting")]:
         data = client.post(
-            "/brain/interpret", json={"answer_first": True, "question": q}
+            "/brain/interpret", json={"question": q}
         ).json()
         assert expected in data["answer"]["line"]
         assert data["answer"]["offers"] and data["answer"]["source"]

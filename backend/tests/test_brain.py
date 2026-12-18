@@ -48,6 +48,8 @@ class Scripted:
 
     def complete(self, messages, max_tokens=None):
         system = messages[0]["content"]
+        if system.startswith("Decide what"):
+            return json.dumps({"path":"external"})
         for key, value in self.script.items():
             if system.startswith(key):
                 self.calls.append(key)

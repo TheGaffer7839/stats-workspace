@@ -327,6 +327,9 @@ def decide(client, body):
     context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
     for _ in range(2):
         plan = structured(client, Decision, PROMPT, data, 1100)
+        if plan.path == "fact" and (not plan.reference.strip() or re.search(r"\d",plan.answer)):
+            # A numeric assertion or a reference-free recollection needs evidence.
+            return plan.model_copy(update={"path":"external","answer":""}), None
         if plan.path == "external":
             return plan, None
         try:
