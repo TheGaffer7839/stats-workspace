@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, CornerDownRight, LoaderCircle, X } from "lucide-react";
-import { followUp, getAnswer, type Answer } from "@/lib/advanced";
+import { CornerDownRight, X } from "lucide-react";
+import { followUp, getAnswer, type Answer, type AdjustChange } from "@/lib/advanced";
 import { ResultView } from "./AdvancedPanel";
 import { DefaultView, LeaderboardView } from "./ShapeViews";
+import AdjustPanel from "./AdjustPanel";
 import { ThinkingMaze } from "@/components/thinking";
 import styles from "./advanced.module.css";
 
@@ -21,6 +22,7 @@ function AnswerBody({ datasetId, question, lab }: Props) {
   const [answer, setAnswer] = useState<Answer>();
   const [error, setError] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
+  const [adjusting,setAdjusting] = useState(false);
   useEffect(() => {
     let active = true;
     getAnswer(datasetId, question).then(
@@ -50,7 +52,7 @@ function AnswerBody({ datasetId, question, lab }: Props) {
               <span key={i} className={[styles.step, s.answer.status === "missing" ? styles.stepMissing : ""].join(" ")}>
                 <CornerDownRight size={12} /> {s.text}
                 {s.answer.followup?.label && <small>· {s.answer.followup.label}</small>}
-                <button type="button" className={styles.stepX} aria-label={`Undo “${s.text}” and later follow-ups`} onClick={() => setSteps(steps.slice(0, i))}><X size={11} /></button>
+                <button type="button" className={styles.stepX} aria-label={`Undo “${s.text}” and later follow-ups`} disabled={adjusting} onClick={() => setSteps(steps.slice(0, i))}><X size={11} /></button>
               </span>
             ))}
           </div>
@@ -58,9 +60,11 @@ function AnswerBody({ datasetId, question, lab }: Props) {
         {current && <AnswerBodyResult answer={current} />}
         {current && <Caveats answer={current} />}
         {answer && (
-          <FollowUpBox
-            onAsk={async (text) => {
-              const res = await followUp(base.datasetId, base.question, text);
+          <AdjustPanel datasetId={base.datasetId} busy={adjusting}
+            onApply={async (text, change?: AdjustChange) => {
+              setAdjusting(true);
+              try {
+              const res = await followUp(base.datasetId, base.question, text, change);
               const info = res.followup;
               setSteps((prev) => [...prev, {
                 text,
@@ -68,11 +72,12 @@ function AnswerBody({ datasetId, question, lab }: Props) {
                 datasetId: info?.dataset_id ?? base.datasetId,
                 question: info?.question ?? base.question,
               }]);
+              } finally { setAdjusting(false); }
             }}
           />
         )}
       </div>
-      {current?.status === "answered" && !current.view && (
+      {current?.status === "answered" && !current.view && ran?.answer.followup?.change?.kind !== "measure" && ran?.answer.followup?.change?.kind !== "group" && (
         <DefaultView key={base.datasetId} datasetId={base.datasetId} question={base.question} lab={lab} />
       )}
     </section>
@@ -106,7 +111,7 @@ function AnswerBodyResult({ answer }: { answer: Answer }) {
           <p className={styles.sub}>Only rows for {answer.suggestion.derive.levels.slice(1).join(" and ")} were compared.</p>
         )}
         {answer.followup?.source && (
-          <p className={styles.sub}>Your follow-up was read by {answer.followup.source === "rules" ? "fixed rules" : "the language model, then checked against the real columns and values"}.</p>
+          <p className={styles.sub}>Your follow-up was read by {answer.followup.source === "control" ? "your selected control" : answer.followup.source === "rules" ? "fixed rules" : "the language model, then checked against the real columns and values"}.</p>
         )}
         <div className={styles.chips}>
           <span className={styles.methodTag}>{answer.result.method}</span>
@@ -126,39 +131,4 @@ function Caveats({ answer }: { answer: Answer }) {
   const extra = answer.caveats.filter((c) => !shown.has(c));
   if (!extra.length) return null;
   return <ul className={styles.caveats}>{extra.map((c) => <li key={c}>{c}</li>)}</ul>;
-}
-
-/** "how about defensively?", "only weekends", "not too spicy" → one checked change. */
-export function FollowUpBox({ onAsk }: { onAsk: (text: string) => Promise<void> }) {
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function ask(value: string) {
-    const t = value.trim();
-    if (t.length < 2 || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onAsk(t);
-      setText("");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not apply that follow-up.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className={styles.follow}>
-      <form className={styles.followForm} onSubmit={(e) => { e.preventDefault(); void ask(text); }}>
-        <label htmlFor="follow-up" className="sr-only">Follow-up on the same data</label>
-        <input id="follow-up" name="followup" autoComplete="off" maxLength={200} disabled={busy}
-               placeholder="Follow up on the same data: “only weekends”, “without Saturday”, “by month”…"
-               value={text} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className={styles.followBtn} disabled={busy || text.trim().length < 2}>
-          {busy ? <LoaderCircle size={14} className={styles.spin} /> : null} Ask <ArrowRight size={14} />
-        </button>
-      </form>
-      {error && <div className={styles.err}>{error}</div>}
-    </div>
-  );
 }

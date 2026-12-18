@@ -307,3 +307,26 @@ def test_view_route_and_public_guard(tmp_path, monkeypatch):
     assert client.post(f"/datasets/{d['dataset_id']}/view", json={}).status_code == 200
     assert client.post(f"/datasets/{d['dataset_id']}/followup",
                        json={"question": "Average score?", "followup": "only 2024"}).status_code == 200
+
+
+def test_adjust_controls_use_real_values_without_model(tmp_path):
+    client = client_for(tmp_path)
+    ds = upload(client, talk_time())["dataset_id"]
+    opts = client.get(f"/datasets/{ds}/adjust")
+    assert opts.status_code == 200
+    by = {c["name"]: c for c in opts.json()["columns"]}
+    assert "monday" in by["day"]["values"]
+    assert by["talk_time_min"]["can_measure"]
+    res = client.post(f"/datasets/{ds}/followup", json={
+        "question": SATURDAY, "followup": "Keep day: monday",
+        "change": {"kind": "filter", "column": "day", "keep": ["monday"]},
+    })
+    assert res.status_code == 200
+    assert res.json()["followup"]["source"] == "control"
+    assert res.json()["followup"]["dataset_id"] != ds
+    bad = client.post(f"/datasets/{ds}/followup", json={
+        "question": SATURDAY, "followup": "Keep unknown",
+        "change": {"kind": "filter", "column": "day", "keep": ["MONDAY"]},
+    })
+    assert bad.status_code == 200
+    assert bad.json()["status"] == "missing"

@@ -203,7 +203,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         # across live evidence fetches and LLM steps; paid shopping stays out.
         read = re.compile(
             r"^/(healthz|evidence/football|methods|catalogue|compare"
-            r"|datasets/[^/]+$|runs/[^/]+|sessions/[^/]+/(history|integrity))$"
+            r"|datasets/[^/]+(?:/adjust)?$|runs/[^/]+|sessions/[^/]+/(history|integrity))$"
         )
         write = re.compile(
             r"^/(evidence/(search|fetch|prices|discover|preview|read|import)|datasets/from-text(/[^/]+/confirm)?"
@@ -470,6 +470,11 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
     def answer_question(id: str, body: answer.Question):
         return run_answer(id, body.question)
 
+    @app.get("/datasets/{id}/adjust")
+    def adjust_options(id: str):
+        ds = store.dataset(id)
+        return {"columns": followup.adjust_options(parse(ds["file"]), store.units(id))}
+
     @app.post("/datasets/{id}/followup")
     def answer_followup(id: str, body: followup.FollowUpRequest):
         """One validated change on the same data, then the same /answer path."""
@@ -477,7 +482,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         df = parse(ds["file"])
         units = store.units(id)
         try:
-            item = followup.plan(app.state.llm, df, units, body.question, body.followup)
+            item = followup.plan(app.state.llm, df, units, body.question, body.followup, direct=body.change)
         except followup.Missing as exc:
             return {"status": "missing", "headline": str(exc), "result": None, "caveats": [],
                     "followup": {"text": body.followup, "label": None, "change": None,

@@ -11,6 +11,7 @@ else is reported as what's missing, never guessed.
 from __future__ import annotations
 
 import re
+import math
 from typing import Literal
 
 import pandas as pd
@@ -26,11 +27,6 @@ WEEKEND = DAYS[5:]
 MAX_VALUES = 40
 
 
-class FollowUpRequest(Model):
-    question: str = Field(min_length=1, max_length=400)
-    followup: str = Field(min_length=1, max_length=200)
-
-
 class Change(Model):
     kind: Literal["filter", "measure", "group", "missing"]
     column: str | None = Field(None, max_length=80)
@@ -40,6 +36,12 @@ class Change(Model):
     value: float | None = None
     needs: str | None = Field(None, max_length=120)
     why: str = Field("", max_length=200)
+
+
+class FollowUpRequest(Model):
+    question: str = Field(min_length=1, max_length=400)
+    followup: str = Field(min_length=1, max_length=200)
+    change: Change | None = None
 
 
 class Missing(Exception):
@@ -245,14 +247,24 @@ def strip_excluded(question: str, change: Change, data: pd.DataFrame, keep: pd.S
     return re.sub(r"\s{2,}", " ", out).strip(), removed
 
 
-def plan(client, df: pd.DataFrame, units: dict, question: str, text: str) -> dict:
+def adjust_options(df: pd.DataFrame, units: dict) -> list[dict]:
+    data, _ = calendar_columns(df)
+    cols = describe_columns(data, units or {}, {})
+    items = context(data, cols)
+    return [{**item, "can_measure": col["type"] in MEASURES,
+             "can_group": col["type"] in GROUPABLE and 2 <= col["levels"] <= MAX_LEVELS}
+            for item, col in zip(items, cols)]
+
+
+def plan(client, df: pd.DataFrame, units: dict, question: str, text: str,
+         direct: Change | None = None) -> dict:
     """The validated change and the rows it leaves. Raises Missing."""
     data, derived = calendar_columns(df)
     cols = describe_columns(data, units or {}, {})
     for c in cols:
         c["derived"] = c["name"] in derived
-    change = rules(text, data, cols)
-    source = "rules"
+    change = direct if direct is not None else rules(text, data, cols)
+    source = "control" if direct is not None else "rules"
     if change is None:
         try:
             change = ask_model(client, question, text, data, cols)
@@ -260,7 +272,23 @@ def plan(client, df: pd.DataFrame, units: dict, question: str, text: str) -> dic
         except ProviderError:
             raise Missing("This follow-up needs the language model to read it, and it is not available. "
                           "Try a direct wording such as “only weekends”, “without Saturday” or “by month”.") from None
-    change = validate(change, data, cols, text)
+    if direct is not None:
+        if direct.kind == "missing":
+            raise Missing("Choose a filter, measurement or group from the available data.")
+        if direct.op and (direct.value is None or not math.isfinite(direct.value)):
+            raise Missing("Enter a finite numeric cutoff.")
+        if direct.kind == "filter" and direct.op is None:
+            if direct.column not in data or not set(direct.keep or direct.drop or []).issubset(_labels(data[direct.column])):
+                raise Missing("The selected values are no longer in this column.")
+            # The control sends exact labels. Do not apply the text path's fuzzy label matching.
+            if direct.keep or direct.drop:
+                change = direct.model_copy(update={"drop": None} if direct.keep else {"keep": None})
+            else:
+                raise Missing("Choose a value to filter.")
+        else:
+            change = validate(change, data, cols, text)
+    else:
+        change = validate(change, data, cols, text)
     out = {"change": change, "source": source, "rows": df, "question": question, "caveats": [],
            "value": None, "group": None}
     if change.kind == "measure":

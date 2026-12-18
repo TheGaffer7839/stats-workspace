@@ -261,15 +261,27 @@ export interface FollowUpInfo {
   text: string;
   label: string | null;
   change: FollowUpChange | null;
-  source: "rules" | "model" | null;
+  source: "rules" | "model" | "control" | null;
   dataset_id: string;
   question?: string;
 }
 
-export function followUp(datasetId: string, question: string, text: string) {
+export type AdjustChange = Pick<FollowUpChange, "kind" | "column"> & Partial<FollowUpChange>;
+export interface AdjustColumn {
+  name: string; type: ColumnType; unit: string | null;
+  can_measure: boolean; can_group: boolean;
+  values?: string[]; more_values?: number; min?: number; max?: number;
+}
+export async function getAdjustOptions(datasetId: string): Promise<{columns: AdjustColumn[]}> {
+  const res = await fetch(`${API_BASE_URL}/datasets/${encodeURIComponent(datasetId)}/adjust`);
+  if (!res.ok) throw new Error("Could not load adjustment options.");
+  return res.json();
+}
+export function followUp(datasetId: string, question: string, text: string, change?: AdjustChange) {
   return postJson<Answer>("/datasets/" + encodeURIComponent(datasetId) + "/followup", {
     question: question.trim(),
     followup: text.trim(),
+    ...(change ? {change} : {}),
   });
 }
 
