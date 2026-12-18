@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Brand from "./Brand";
 import { SourceInstrument } from "./SourceInstrument";
+import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
 import { loadSourceSnapshot, type SourceSnapshot } from "@/lib/catalogue";
 import styles from "./source.module.css";
 
@@ -56,6 +57,12 @@ function Provenance({ snap }: { snap: SourceSnapshot }) {
             </>
           )}
         </dl>
+      ) : snap.origin === "demo" ? (
+        <p className={styles.prov} style={{ marginTop: 0, display: "block" }}>
+          Offline demo — 120 synthetic students from demo/students.csv. No
+          model and no network were used; every number below was computed by
+          Python on this server.
+        </p>
       ) : (
         <p className={styles.prov} style={{ marginTop: 0 }}>
           Pasted table — no external source was contacted. Every value is
@@ -114,6 +121,11 @@ export default function SourcePage() {
                 · pinned snapshot
               </span>
             )
+          ) : snap.origin === "demo" ? (
+            <span>
+              <i className={`${styles.dot} ${styles.dotPinned}`} /> Offline
+              demo · synthetic data
+            </span>
           ) : (
             <span>
               <i className={`${styles.dot} ${styles.dotPinned}`} /> Pasted
@@ -162,6 +174,14 @@ export default function SourcePage() {
         {snap.analysis && !snap.analysis_error && (
           <SourceInstrument grid={snap.analysis} units={snap.units} />
         )}
+
+        <AdvancedPanel
+          datasetId={snap.dataset_id}
+          sessionId={snap.session_id}
+          entryId={e?.id ?? null}
+          numeric={snap.analysis?.numeric ?? null}
+          defaultOpen={snap.origin === "demo"}
+        />
 
         <div className={styles.links}>
           <Link href="/">← New question</Link>

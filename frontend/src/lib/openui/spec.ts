@@ -1,6 +1,7 @@
 import { createLibrary, defineComponent } from "@openuidev/lang-core";
 import { z } from "zod/v4";
 import {
+  AdvancedCardSchema,
   CIRulerSchema,
   COMPONENT_DESCRIPTIONS,
   CompareGroupsSchema,
@@ -78,6 +79,13 @@ const FunctionExplorerSpec = defineComponent({
   component: noop,
 });
 
+const AdvancedCardSpec = defineComponent({
+  name: "AdvancedCard",
+  description: COMPONENT_DESCRIPTIONS.AdvancedCard,
+  props: AdvancedCardSchema,
+  component: noop,
+});
+
 const LeafUnion = z.union([
   InsightCardSpec.ref,
   CompareGroupsSpec.ref,
@@ -88,6 +96,7 @@ const LeafUnion = z.union([
   DataPreviewCardSpec.ref,
   DesignConfirmCardSpec.ref,
   FunctionExplorerSpec.ref,
+  AdvancedCardSpec.ref,
 ]);
 
 const GridSpec = defineComponent({
@@ -117,6 +126,7 @@ const StackSpec = defineComponent({
           DataPreviewCardSpec.ref,
           DesignConfirmCardSpec.ref,
           FunctionExplorerSpec.ref,
+          AdvancedCardSpec.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -139,6 +149,7 @@ const serverSpecLibrary = createLibrary({
     DataPreviewCardSpec,
     DesignConfirmCardSpec,
     FunctionExplorerSpec,
+    AdvancedCardSpec,
   ],
 });
 

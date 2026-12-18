@@ -499,7 +499,7 @@ export type SnapshotProfile =
   | { n: number; columns: string[] };
 
 export interface SourceSnapshot {
-  origin: "catalogue" | "text";
+  origin: "catalogue" | "text" | "demo";
   entry: CatalogueEntry | null;
   question: string | null;
   why: string | null;

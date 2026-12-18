@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {ArrowRight, ArrowUpRight, Search, Coffee, Table2, LoaderCircle, type LucideIcon} from "lucide-react";
-import {Coins, CloudSun, Globe, Goal} from "lucide-react";
+import {Coins, CloudSun, Globe, Goal, FlaskConical} from "lucide-react";
 import Brand from "./Brand";
 import {entryHref} from "./entry-routing";
 import {
@@ -217,6 +217,7 @@ export default function Start() {
       <Link href="/text"><Table2 size={16}/> Bring your own table <ArrowUpRight size={13}/></Link>
       <Link href="/investigate?case=subscriptions"><Coins size={16}/> Subscription pricing <ArrowUpRight size={13}/></Link>
       <Link href="/investigate?case=baseball"><Goal size={16}/> Saved baseball comparison <ArrowUpRight size={13}/></Link>
+      <Link href="/demo"><FlaskConical size={16}/> Offline demo: 120 students, no network <ArrowUpRight size={13}/></Link>
     </div>
     </section>
    </div>

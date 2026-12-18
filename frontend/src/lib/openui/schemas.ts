@@ -127,6 +127,14 @@ export const FunctionExplorerSchema = z.object({
   span: z.number().optional().describe("12-column grid span (default 12)."),
 });
 
+export const AdvancedCardSchema = z.object({
+  numeric: z
+    .string()
+    .optional()
+    .describe("Numeric column the answer is about (default: the server's first measured column)."),
+  span: z.number().optional().describe("12-column grid span (default 12)."),
+});
+
 export const COMPONENT_DESCRIPTIONS = {
   InsightCard:
     "Three-level summary card (TL;DR / Visual / Technical) displaying headline, question, hero stats, and test assumptions directly from a Result Query.",
@@ -146,6 +154,8 @@ export const COMPONENT_DESCRIPTIONS = {
     "Pre-inference design gate showing method, column roles, and sampling confirmation.",
   FunctionExplorer:
     "Interactive math function explorer (sigmoid, exponential, logarithmic, polynomial) with coefficient sliders, live curve, formula and ghosted previous curve. Needs no dataset or Query.",
+  AdvancedCard:
+    "Advanced mode for the active dataset: every registry method that fits its columns, phrased as plain questions, each runnable through plan, confirm and run, plus 'what's missing' cards for analyses the data is too thin for. The server picks the methods and computes every number.",
   Grid: "12-column responsive CSS grid layout container. Children with span 8 and span 4 sit side-by-side on desktop.",
   Stack: "Vertical stack layout root organizing cards cleanly with Instrument Lab spacing.",
 } as const;

@@ -31,6 +31,7 @@ import type {
 import type { createBackendToolProvider } from "./tools";
 import { findStat } from "@/lib/format";
 import { CardShell } from "@/components/instruments/CardShell";
+import { AdvancedPanel } from "@/components/advanced/AdvancedPanel";
 import { CIRuler as BaseCIRuler } from "@/components/instruments/CIRuler";
 import { CompareGroups as BaseCompareGroups } from "@/components/instruments/CompareGroups";
 import { DataPreviewCard as BaseDataPreviewCard } from "@/components/instruments/DataPreviewCard";
@@ -47,6 +48,7 @@ import {
   type SweepParamOption,
 } from "@/components/instruments/SweepCard";
 import {
+  AdvancedCardSchema,
   CIRulerSchema,
   COMPONENT_DESCRIPTIONS,
   CompareGroupsSchema,
@@ -472,6 +474,31 @@ function OpenUISweepCard({
   );
 }
 
+function OpenUIAdvancedCard({
+  props,
+}: ComponentRenderProps<z.infer<typeof AdvancedCardSchema>>) {
+  const host = useContext(OpenUIHostContext);
+  if (!host?.dataset || host.isMock) return null;
+  return (
+    <div className={spanClass(props.span, 12)}>
+      <AdvancedPanel
+        key={host.dataset.dataset_id}
+        datasetId={host.dataset.dataset_id}
+        sessionId={host.dataset.session_id}
+        numeric={props.numeric ?? null}
+        tone="lab"
+      />
+    </div>
+  );
+}
+
+export const AdvancedCardComponent = defineComponent({
+  name: "AdvancedCard",
+  description: COMPONENT_DESCRIPTIONS.AdvancedCard,
+  props: AdvancedCardSchema,
+  component: (renderProps) => <OpenUIAdvancedCard {...renderProps} />,
+});
+
 export const FunctionExplorerComponent = defineComponent({
   name: "FunctionExplorer",
   description: COMPONENT_DESCRIPTIONS.FunctionExplorer,
@@ -545,6 +572,7 @@ const LeafUnion = z.union([
   DataPreviewCardComponent.ref,
   DesignConfirmCardComponent.ref,
   FunctionExplorerComponent.ref,
+  AdvancedCardComponent.ref,
 ]);
 
 export const GridComponent = defineComponent({
@@ -578,6 +606,7 @@ export const StackComponent = defineComponent({
           DataPreviewCardComponent.ref,
           DesignConfirmCardComponent.ref,
           FunctionExplorerComponent.ref,
+          AdvancedCardComponent.ref,
         ])
       )
       .describe("Ordered list of cards or Grid rows in the centre canvas."),
@@ -603,5 +632,6 @@ export const statsOpenUILibrary = createLibrary({
     DataPreviewCardComponent,
     DesignConfirmCardComponent,
     FunctionExplorerComponent,
+    AdvancedCardComponent,
   ],
 });

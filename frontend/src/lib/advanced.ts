@@ -1,0 +1,236 @@
+import { API_BASE_URL } from "@/lib/api";
+import type { Plan } from "@/types/plan";
+import type { DataRow, Result, Stat } from "@/types/result";
+
+// ---------------------------------------------------------------------------
+// Advanced mode contract — mirrors backend/advanced. The server picks the
+// methods (deterministic rules + a dry run on the real rows) and computes
+// every number; this file only types the payloads and reads values out of
+// a Result for display.
+// ---------------------------------------------------------------------------
+
+export type ColumnType =
+  | "number"
+  | "count"
+  | "category"
+  | "yes/no"
+  | "date/time"
+  | "duration"
+  | "money"
+  | "place"
+  | "rank"
+  | "text";
+
+export interface AdvancedColumn {
+  name: string;
+  type: ColumnType;
+  unit: string | null;
+  why: string;
+  levels: number;
+  n: number;
+  weekday: boolean;
+}
+
+export interface AdvancedSuggestion {
+  key: string;
+  method: string;
+  question: string;
+  tells: string;
+  family: string;
+  column_roles: Record<string, string>;
+  params: Record<string, unknown>;
+  sampling: string;
+  derive: { crosstab: [string, string] } | null;
+  caveats: string[];
+}
+
+export interface MissingCard {
+  key: string;
+  kind: string;
+  title: string;
+  missing: string;
+  fix: string;
+  methods: string[];
+  groups?: { label: string; n: number }[];
+}
+
+export interface AdvancedSuggestResponse {
+  dataset_id: string;
+  n: number;
+  columns: AdvancedColumn[];
+  shapes: { shape: string; why: string }[];
+  value: string | null;
+  threshold: {
+    column: string;
+    value: number;
+    direction: "above" | "below";
+    unit: string | null;
+  } | null;
+  suggestions: AdvancedSuggestion[];
+  missing: MissingCard[];
+  ranked_by: string;
+}
+
+export interface DemoResponse {
+  dataset_id: string;
+  session_id: string;
+  dataset_hash: string;
+  source: string;
+  question: string;
+  why: string;
+  units: Record<string, string>;
+  profile: { n: number; columns: Record<string, unknown> };
+  analysis: unknown;
+  analysis_error: string | null;
+  meta: Record<string, unknown>;
+}
+
+let demoRequest: Promise<DemoResponse> | null = null;
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    // keep null
+  }
+  if (!response.ok) {
+    const detail = (payload as { detail?: unknown } | null)?.detail;
+    throw new Error(
+      typeof detail === "string" ? detail : `Request failed (${response.status})`
+    );
+  }
+  return payload as T;
+}
+
+export const advanced = {
+  suggest(
+    datasetId: string,
+    body: {
+      entry_id?: string | null;
+      numeric?: string | null;
+      threshold?: number | null;
+      direction?: "above" | "below";
+    }
+  ): Promise<AdvancedSuggestResponse> {
+    const clean = Object.fromEntries(
+      Object.entries(body).filter(([, v]) => v !== null && v !== undefined)
+    );
+    return postJson(`/datasets/${encodeURIComponent(datasetId)}/advanced/suggest`, clean);
+  },
+  /** Plan → confirm → run: the same integrity path as the planner. */
+  async run(
+    datasetId: string,
+    sessionId: string,
+    s: AdvancedSuggestion
+  ): Promise<Result> {
+    const { plan } = await postJson<{ plan: Plan; dataset_id: string }>(
+      `/datasets/${encodeURIComponent(datasetId)}/advanced/plan`,
+      {
+        session_id: sessionId,
+        method: s.method,
+        column_roles: s.column_roles,
+        params: s.params,
+        sampling: s.sampling,
+        question: s.question,
+        tells: s.tells,
+        ...(s.derive ? { derive: s.derive } : {}),
+      }
+    );
+    return postJson<Result>(`/plan/${encodeURIComponent(plan.plan_id)}/confirm`, {
+      candidate_rank: 1,
+    });
+  },
+  /** One stored demo dataset per page load, even when effects run twice. */
+  demo(): Promise<DemoResponse> {
+    demoRequest ??= postJson<DemoResponse>("/demo/students", {}).catch((e) => {
+      demoRequest = null;
+      throw e;
+    });
+    return demoRequest;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Reading a Result for display (no arithmetic beyond formatting).
+// ---------------------------------------------------------------------------
+
+export function stat(result: Result, name: string): Stat | undefined {
+  return result.stats.find((s) => s.name === name);
+}
+
+export function rows(result: Result, ref: string): DataRow[] {
+  const d = result.data?.[ref]?.values_or_artifact_ref;
+  return Array.isArray(d) ? d : [];
+}
+
+export function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+export function fmtNum(v: number | null | undefined, digits = 3): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  if (v !== 0 && Math.abs(v) < 0.001) return v.toExponential(1);
+  const abs = Math.abs(v);
+  const d = abs >= 100 ? 1 : abs >= 1 ? 2 : digits;
+  return v.toLocaleString("en-US", { maximumFractionDigits: d });
+}
+
+export function fmtPct(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  return `${(v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
+}
+
+export function fmtP(p: number | null | undefined): string {
+  if (p === null || p === undefined || !Number.isFinite(p)) return "—";
+  if (p < 0.001) return "< 0.001";
+  return p < 0.01 ? p.toFixed(4) : p.toFixed(3);
+}
+
+const STAT_LABELS: Record<string, string> = {
+  probability: "Chance",
+  probability_all_rows: "Chance, all rows",
+  p_empirical: "Observed share",
+  model_spread: "Spread across models",
+  slope: "Change per year",
+  fitted_change: "Fitted change over the span",
+  r_squared: "R²",
+  mean_difference: "Difference in means",
+  mean: "Mean",
+  std: "SD",
+  "50%": "Median",
+  count: "Past the threshold",
+  n: "Rows",
+  p_normal: "Normal model",
+  p_lognormal: "Lognormal model",
+  p_gamma: "Gamma model",
+  chi2_statistic: "Chi-square",
+  F_statistic: "F",
+  U_statistic: "U",
+  W_statistic: "W",
+  r: "Correlation r",
+  rho: "Spearman rho",
+};
+
+export function statLabel(name: string, result?: Result): string {
+  const a = result?.params?.group_a?.value;
+  const b = result?.params?.group_b?.value;
+  if (name === "mean_a" && a != null) return `Mean · ${a}`;
+  if (name === "mean_b" && b != null) return `Mean · ${b}`;
+  if (STAT_LABELS[name]) return STAT_LABELS[name];
+  if (name.startsWith("probability_given_")) return `Chance · ${name.slice(18)}`;
+  return name.replace(/_/g, " ");
+}
+
+/** Up to four headline numbers, in the order the method reported them. */
+export function headlineStats(result: Result): Stat[] {
+  const skip = /^(n_|ks_distance|threshold$|fitted_start|fitted_end|min$|max$|25%|75%)/;
+  return result.stats
+    .filter((s) => typeof s.value === "number" && !skip.test(s.name))
+    .slice(0, 4);
+}
