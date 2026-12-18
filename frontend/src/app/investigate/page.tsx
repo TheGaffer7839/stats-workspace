@@ -1,3 +1,4 @@
+import {Suspense} from "react";
 import {redirect} from "next/navigation";
 
 const examples: Record<string, string> = {
@@ -7,7 +8,11 @@ const examples: Record<string, string> = {
   airlines: "Which airline was more punctual, Alaska Airlines or America West, across five cities?",
 };
 
-export default async function Page({searchParams}: {searchParams: Promise<{q?: string; case?: string}>}) {
+export default function Page({searchParams}: {searchParams: Promise<{q?: string; case?: string}>}) {
+  return <Suspense fallback={<p>Opening your question…</p>}><Entry searchParams={searchParams} /></Suspense>;
+}
+
+async function Entry({searchParams}: {searchParams: Promise<{q?: string; case?: string}>}) {
   const params = await searchParams;
   const question = typeof params.q === "string" ? params.q : examples[params.case ?? ""];
   redirect(typeof question === "string" && question ? "/?q=" + encodeURIComponent(question) : "/");

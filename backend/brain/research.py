@@ -2,7 +2,7 @@
 
 import re
 from concurrent.futures import ThreadPoolExecutor
-from decimal import DecimalException
+from decimal import Decimal, DecimalException
 
 import pandas as pd
 
@@ -27,6 +27,7 @@ def scoped(frame, question, item):
     )
     if (
         names is None
+        or (not names and any(e.named and e.kind == "country" for e in item.entities))
         or (not names and item.comparison in ("lookup", "versus"))
         or (item.comparison == "versus" and len(names) < 2)
     ):
@@ -69,7 +70,7 @@ def combine(plan, question, parts):
 
 
 def derived(plan, question, item, client, http, lookup):
-    if len(plan.parts) < 2 or not plan.steps:
+    if plan.crossover or plan.prices or len(plan.parts) < 2:
         return None
     try:
         choice = structured(
@@ -115,7 +116,15 @@ def derived(plan, question, item, client, http, lookup):
                             "source": {"name": f"World Bank · {code}", "url": url},
                         }
                     )
-                answer = combine(plan, question, parts)
+                answer = validate_measure(
+                    plan,
+                    question,
+                    parts,
+                    choice.codes,
+                    row.country,
+                    key[1],
+                    item.measure,
+                )
                 if answer:
                     answers.append(
                         (float(answer["table"]["rows"][-1][-1]), row.country, answer)
@@ -182,3 +191,51 @@ class Search:
             "sources": list(urls.values()),
             "receipts": [r["receipt"] for r in found],
         }
+
+
+def retry_parts(question, client, plan):
+    from .decision import PROMPT, Decision
+
+    try:
+        alternative = structured(
+            client,
+            Decision,
+            PROMPT
+            + " No exact observation was usable. Replan as external. Break the target into independently obtainable measurements and steps when possible. If impossible supply a simpler proxy question.",
+            {"question": question, "previous_parts": plan.parts},
+            1000,
+        )
+        if alternative.path == "external":
+            return alternative
+    except ProviderError:
+        pass
+    return plan
+
+
+def validate_measure(plan, question, parts, codes, name, year, measure):
+    # Unit-based identity. Combine a base count and a compatible rate, never
+    # describe the unscaled product of a percentage and its denominator.
+    from .decision import Step
+
+    units = [INDICATORS[c][1] for c in codes]
+    if len(parts) == 2 and "people" in units:
+        index = units.index("people")
+        rate = 1 - index
+        label = INDICATORS[codes[rate]][0]
+        if units[rate] == "% of total population" or units[rate] == "% of population":
+            op, unit = "percent_of", "people"
+        elif label.endswith("per person") or label.lower().endswith("per capita"):
+            op, unit = "multiply", units[rate]
+        else:
+            return combine(plan, question, parts)
+        step = Step(op=op, a=f"p{index + 1}", b=f"p{rate + 1}", label="Estimated total")
+        clean = plan.model_copy(update={"steps": [step], "answer": "{s1}"})
+        answer = combine(clean, question, parts)
+        if answer:
+            raw = Decimal(answer["table"]["rows"][-1][-1])
+            description = label.removesuffix(" per person").removesuffix(" per capita")
+            answer["line"] = (
+                f"Estimate for {name} ({year}) — {description}: {raw:,.0f} {unit}."
+            )
+        return answer
+    return combine(plan, question, parts)

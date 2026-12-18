@@ -349,7 +349,12 @@ def register(app, *, store, discovery, parse):
             alt = measure_column(df, item)
             fact = quick.frame_fact(df, fetched.units, item, alt) if alt and alt != column else None
         if fact and entry.id == "world-bank":
-            fact["line"] = f"{df.year.iloc[0]} — " + fact["line"]
+            fact["period"] = str(df.year.iloc[0])
+            if len(df) == 1:
+                row = df.iloc[0]
+                fact.update(kind="lookup", line=f"{row.country} ({row.year}) — {row.indicator}: {quick.fmt(row['value'])} {row.unit}.")
+            else:
+                fact["line"] = f"{df.year.iloc[0]} — " + fact["line"]
         has_time = bool(entry.params and {"start", "season", "year"} & set(entry.params.model_fields))
         offers = quick.offers(item, df, column, fact, has_time=has_time)
         prov = public(entry)["provenance"]
@@ -390,7 +395,20 @@ def register(app, *, store, discovery, parse):
         if saved.get("estimate"):
             return saved["estimate"]
         answer = resolve(question,item,result,plan)
-        if plan and answer["status"]=="missing" and not blocking(item):
+        partial = result.get("catalogue",{}).get("covers") == "partly"
+        if plan and plan.parts and answer["status"]=="answered" and not partial:
+            partial = True
+            answer["line"]="Closest available measure — "+answer["line"]
+            answer["caveats"].append("The full calculation could not be verified. This is one component only.")
+        if plan and (answer["status"]=="missing" or partial) and not blocking(item):
+            alternative = research.retry_parts(question,client(),plan)
+            if alternative != plan:
+                estimate = research.derived(alternative,question,item,client(),app.state.http,component)
+                if estimate:
+                    return estimate
+                plan = alternative
+            if answer["status"]=="answered":
+                return answer
             # One bounded alternative, never present a proxy as the requested observation.
             if plan.proxy and _key(plan.proxy)!=_key(question):
                 try:
