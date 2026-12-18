@@ -2,6 +2,7 @@
 or receipts as live evidence. Only a confirmed preview becomes a dataset."""
 import csv
 import io
+import re
 import time
 from threading import Lock
 from uuid import uuid4
@@ -12,6 +13,27 @@ from .monid import public_url
 MAX_ROWS = 500
 MAX_COLS = 24
 MAX_CELL = 600
+
+# A narrow scope check, not a general language classifier. We cannot turn
+# a request for an identity or definition into a distribution of numbers.
+FACTUAL_OPENING = re.compile(
+    r"^(?:please\s+)?(?:who\s+(?:invented|discovered|created|founded|wrote|built|designed)\b"
+    r"|what\s+(?:is|are|was|were)\s+the\s+(?:definition|meaning)\s+of\b"
+    r"|define\s+)", re.I
+)
+MEASUREMENT = re.compile(
+    r"\b(?:most|least|highest|lowest|first|last|more|fewer|average|median|percent|percentage|rate|"
+    r"how many|how much|compare|trend|vs|versus|per year|by year|over time|by country|"
+    r"fastest|slowest|best|worst|better|worse|cheapest|richest|largest|smallest|longest|shortest|tallest|"
+    r"youngest|oldest|leading|top|number of)\b", re.I
+)
+WEEKDAYS = {"m", "t", "w", "f", "s", "su", "mo", "tu", "we", "th", "fr", "sa",
+            "mon", "tue", "wed", "thu", "fri", "sat", "sun", "monday", "tuesday",
+            "wednesday", "thursday", "friday", "saturday", "sunday"}
+
+
+def needs_measurement(question):
+    return bool(FACTUAL_OPENING.search(question.strip()) and not MEASUREMENT.search(question))
 
 
 def validated_rows(rows):
@@ -24,6 +46,13 @@ def validated_rows(rows):
         return None
     header = [s.strip().casefold() for s in rows[0]]
     if any(not s for s in header) or len(set(header)) != n:
+        return None
+    # At least one real label is required. Calendar cells like 31, 1, 2...
+    # are not measurement names. A valid year-series with a named entity
+    # column still passes.
+    if not any(any(ch.isalpha() for ch in name) for name in header):
+        return None
+    if n == 7 and all(name.rstrip(".") in WEEKDAYS for name in header):
         return None
     if any(not any(cell.strip() for cell in row) for row in rows[1:]):
         return None
@@ -88,6 +117,14 @@ class Discovery:
             return item[1]
 
     def search(self, question):
+        if needs_measurement(question):
+            return {
+                "status": "needs_measurement",
+                "question": question,
+                "message": "This asks for a factual identity or definition, not a statistical comparison. "
+                           "Breakpoint needs observations of something measurable. "
+                           "Try asking about a trend, a comparison, a cost, or a probability.",
+            }
         reply = self.monid.search(question, purpose="datasets")
         sources = []
         for source in reply.get("sources", []):
@@ -95,7 +132,7 @@ class Discovery:
                 continue
             sources.append(source)
         sources = sources[:8]
-        value = {"question": question, "sources": sources, "receipt": reply["receipt"]}
+        value = {"status": "sources", "question": question, "sources": sources, "receipt": reply["receipt"]}
         return {**value, "search_id": self._put(self.searches, value, 32)}
 
     def preview(self, search_id, index):

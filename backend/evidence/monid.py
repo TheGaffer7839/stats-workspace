@@ -224,7 +224,7 @@ class MonidClient:
                 "url": item["url"], "final_url": item.get("final_url"),
                 "title": item.get("title"), "published_date": item.get("published_date"),
                 "text": text[:200000], "truncated": len(text) > 200000,
-                "tables": parse_tables(text[:200000]),
+                "tables": parse_tables(text[:200000], require_header=dataset),
             })
         for document in documents:
             if dataset or document["truncated"]:

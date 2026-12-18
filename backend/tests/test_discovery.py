@@ -18,8 +18,8 @@ ROWS = [["class_time", "score"]] + [
     ] for score in scores
 ]
 HTML = "<table>" + "".join(
-    "<tr>" + "".join("<td>" + cell + "</td>" for cell in row) + "</tr>"
-    for row in ROWS
+    "<tr>" + "".join(f"<{tag}>{cell}</{tag}>" for cell in row) + "</tr>"
+    for i, row in enumerate(ROWS) for tag in ["th" if i == 0 else "td"]
 ) + "</table>"
 
 
@@ -119,8 +119,38 @@ def test_expired_token():
 
 
 def test_non_finite_numbers_rejected_on_import(tmp_path):
-    html = "<table><tr><td>group</td><td>score</td></tr><tr><td>A</td><td>inf</td></tr><tr><td>B</td><td>2</td></tr></table>"
+    html = "<table><tr><th>group</th><th>score</th></tr><tr><td>A</td><td>inf</td></tr><tr><td>B</td><td>2</td></tr></table>"
     client, _ = stub(tmp_path, html=html)
     record = preview(client, search(client)).json()["previews"][0]
     result = client.post("/evidence/import", json={"preview_id": record["preview_id"]})
     assert result.status_code == 422, result.text
+
+def test_factual_question_never_calls_monid(tmp_path):
+    client, calls = stub(tmp_path)
+    for q in ("who invented the universe?", "Who wrote Hamlet?", "Define photosynthesis"):
+        res = client.post("/evidence/discover", json={"question": q})
+        assert res.status_code == 200
+        assert res.json()["status"] == "needs_measurement"
+        assert "search_id" not in res.json()
+    assert not calls
+    assert search(client)["status"] == "sources"
+
+
+def test_calendar_and_presentation_tables_rejected(tmp_path):
+    cells = [[31, 1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13],
+             [14, 15, 16, 17, 18, 19, 20], [21, 22, 23, 24, 25, 26, 27]]
+    html = "<table>" + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in cells) + "</table>"
+    # Exact class of bad calendar shown in the browser; even fake header
+    # markup does not turn the numeric day labels into measurements.
+    for bad in (html, html.replace("<td>", "<th>").replace("</td>", "</th>"),
+                HTML.replace("<table>", '<table role="presentation">'),
+                "<table><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr></table>"):
+        assert not tables_for({"url": URL, "tables": parse_tables(bad, require_header=True)})
+    client, _ = stub(tmp_path, html=html)
+    result = preview(client, search(client))
+    assert result.status_code == 200 and result.json()["previews"] == []
+
+
+def test_named_year_series_still_supported():
+    html = "<table><tr><th>Player</th><th>2024</th><th>2025</th></tr><tr><td>Alex</td><td>12</td><td>14</td></tr></table>"
+    assert tables_for({"url": URL, "tables": parse_tables(html, require_header=True)})
