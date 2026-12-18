@@ -168,6 +168,26 @@ def test_reopen_confirm(workspace):
         assert len(f.calls) == 2
 
 
+def test_confirm_column_roles(workspace):
+    c, f, req = workspace
+    f.responses.append(
+        plan(candidate(method="pearson", column_roles={"x": "x", "y": "score"}))
+    )
+    item = c.post("/plan", json=req).json()
+    path = f"/plan/{item['plan_id']}/confirm"
+    bad = c.post(
+        path, json={"candidate_rank": 1, "column_roles": {"x": "group", "y": "score"}}
+    )
+    assert bad.status_code == 422 and "group must be numeric" in bad.text
+    result = c.post(
+        path, json={"candidate_rank": 1, "column_roles": {"x": "flag", "y": "score"}}
+    ).json()
+    assert {v["role"]: v["name"] for v in result["design"]["variables"]} == {
+        "x": "flag",
+        "y": "score",
+    }
+
+
 def test_schema_failure(workspace):
     c, f, req = workspace
     f.responses.extend([{}, {}])

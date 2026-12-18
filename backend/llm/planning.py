@@ -60,6 +60,8 @@ class Confirmation(Model):
         validation_alias=AliasChoices("design", "design_overrides"),
     )
     answers: dict[str, JsonValue] = Field(default_factory=dict)
+    # Optional user edit of the candidate's role-to-column mapping.
+    column_roles: dict[str, str] | None = optional()
 
 
 def profile(df):
@@ -156,7 +158,7 @@ class InvalidPlan(ValueError):
     pass
 
 
-def confirm(plan, body):
+def confirm(plan, body, df=None):
     choice = next((c for c in plan.candidates if c.rank == body.candidate_rank), None)
     if choice is None:
         raise ValueError("Unknown candidate rank")
@@ -166,6 +168,15 @@ def confirm(plan, body):
     )
     if fields["sampling"] not in METHODS[choice.method].compatible_designs:
         raise ValueError("Incompatible design override")
+    if body.column_roles is not None and body.column_roles != choice.column_roles:
+        # Group labels belong to the old grouping column, so let defaults apply.
+        params = {
+            k: v for k, v in choice.params.items() if k not in ("group_a", "group_b")
+        }
+        choice = choice.model_copy(
+            update={"column_roles": body.column_roles, "params": params}
+        )
+        validate_candidate(choice, fields["sampling"], df)
     questions = {q.id: q for q in plan.clarifying_questions}
     for key, value in body.answers.items():
         if key not in questions or (

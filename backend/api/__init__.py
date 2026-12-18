@@ -181,7 +181,9 @@ def create_app(path=None, llm_client=None):
     def confirm_plan(plan_id: str, body: Confirmation) -> Result:
         row = store.plan(plan_id)
         item = Plan.model_validate_json(row["payload"])
-        choice, design = confirm(item, body)
+        choice, design = confirm(
+            item, body, parse(store.dataset(row["dataset_id"])["file"])
+        )
         return execute(
             Run(
                 dataset_id=row["dataset_id"],
