@@ -110,11 +110,16 @@ def test_demo_mode_lab_routes_open(monkeypatch, tmp_path):
 
 
 def test_demo_mode_llm_routes_degrade_without_key(monkeypatch, tmp_path):
-    """Without LLM_* configured the LLM routes 502 with the setup hint, not 403."""
+    """Without LLM_* configured the LLM routes 502 with the setup hint, not 403.
+
+    Set the variables to empty instead of deleting them: Client() calls
+    load_dotenv(backend/.env), which refills *missing* variables from the
+    .env file, so deletion does not keep a configured .env out.
+    """
     monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
-    monkeypatch.delenv("LLM_BASE_URL", raising=False)
-    monkeypatch.delenv("LLM_API_KEY", raising=False)
-    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setenv("LLM_BASE_URL", "")
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("LLM_MODEL", "")
     client = TestClient(create_app(tmp_path / "nokey.sqlite3"))
     res = client.post(
         "/datasets/from-text", json={"text": "I took 100 steps on Monday."}
