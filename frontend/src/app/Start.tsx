@@ -1,5 +1,4 @@
 "use client";
-import {measuredComparison,parseComparisonQuestion,vagueComparison} from "./discover/comparison-lookup";
 import {useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
@@ -117,7 +116,6 @@ export default function Start() {
     e.preventDefault();
     if(ask.length<3)return;
     if(clarification)return;
-    if(vagueComparison(ask)||(!measuredComparison(ask)&&parseComparisonQuestion(ask))){router.push("/discover?q="+encodeURIComponent(ask)+"&auto=1");return;}
     if(classifyQuestion(ask)!=="rates"){router.push(entryHref("comparison",ask));return;}
     void askQuestion(ask);
   }
