@@ -24,13 +24,21 @@ function KindBadge({kind}:{kind:CatalogueEntry["kind"]}){
     : <span className={styles.badge + " " + styles.badgePinned}>pinned snapshot</span>;
 }
 
-export default function Start() {
-  const [question,setQuestion]=useState("");
+export default function Start({initial=""}:{initial?:string}) {
+  const [question,setQuestion]=useState(initial);
   const [entries,setEntries]=useState<CatalogueEntry[]|null>(null);
   const [entriesError,setEntriesError]=useState("");
   const [proposalErr,setProposalErr]=useState("");
   const [fetching,setFetching]=useState(false);
   const flow=useAsk();
+  const {run}=flow;
+  const submitted=useRef("");
+  useEffect(()=>{
+    if(initial.length>=3 && submitted.current!==initial){
+      submitted.current=initial;
+      void run({question:initial});
+    }
+  },[initial,run]);
   const busy=fetching||flow.state.busy?"busy":"idle";
   const router=useRouter();
   const questionRef=useRef<HTMLTextAreaElement>(null);
@@ -82,7 +90,7 @@ export default function Start() {
 
   return <main className={styles.page}>
    <a className="bp-skip" href="#start-content">Skip to questions</a>
-   <header className={styles.header}><Brand/><nav><Link href="/investigate">Investigations</Link><Link href="/lab">Analysis lab <ArrowUpRight size={14}/></Link></nav></header>
+   <header className={styles.header}><Brand/><nav><Link href="/lab">Analysis lab <ArrowUpRight size={14}/></Link></nav></header>
    <div className={styles.body} id="start-content" tabIndex={-1}>
     <section className={styles.hero}>
      <h1>Every answer has<br/>a <em>breaking point.</em></h1>

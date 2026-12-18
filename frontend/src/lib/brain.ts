@@ -43,7 +43,7 @@ export interface WebCandidate {
 }
 export interface SourceResult {
   source_id: string;
-  route: "catalogue" | "web" | "missing";
+  route: "estimate" | "catalogue" | "web" | "missing";
   depth: Depth;
   need: DataNeed;
   tried: string[];
@@ -59,7 +59,7 @@ export interface Offer {kind: string; label: string; question: string}
 export type BrainAnswer =
   | {status: "answered"; line: string; kind: string; source: {name: string; url?: string | null} | null;
       offers: Offer[]; caveats: string[]; evidence?: string;
-      table?: {columns: string[]; rows: unknown[][]}; next?: Next | null}
+      references?: {name:string; url?:string}[]; table?: {columns: string[]; rows: unknown[][]} | null; next?: Next | null}
   | {status: "analysis"; next: Next}
   | {status: "missing"; line: string; options: string[]; tried: string[]; need: string; caveats: string[]};
 
@@ -87,16 +87,16 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promi
 }
 
 export const brain = {
-  interpret(question: string, opts: {previous?: Reading | null; correction?: string; depth?: Depth} = {}, signal?: AbortSignal) {
-    return post<{reading: Reading; need: DataNeed}>("/brain/interpret", {
-      question: question.trim(),
+  interpret(question: string, opts: {previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth} = {}, signal?: AbortSignal) {
+    return post<{answer: BrainAnswer} | {reading: Reading; need: DataNeed; decision_id:string}>("/brain/interpret", {
+      question: question.trim(), answer_first: true,
       ...(opts.previous ? {previous: opts.previous} : {}),
       ...(opts.correction ? {correction: opts.correction} : {}),
       ...(opts.depth ? {depth: opts.depth} : {}),
     }, signal);
   },
-  source(question: string, reading: Reading, signal?: AbortSignal) {
-    return post<SourceResult>("/brain/source", {question: question.trim(), reading}, signal);
+  source(question: string, reading: Reading, decision_id:string, signal?: AbortSignal) {
+    return post<SourceResult>("/brain/source", {question: question.trim(), reading, decision_id}, signal);
   },
   answer(sourceId: string, signal?: AbortSignal) {
     return post<BrainAnswer>("/brain/answer", {source_id: sourceId}, signal);
@@ -111,7 +111,7 @@ export function emitStep(step: StepName, state: StepState, detail?: string, onSt
 }
 
 export interface AskOptions {
-  previous?: Reading | null;
+  previous?: Pick<Reading,"question"> | null;
   correction?: string;
   depth?: Depth;
   signal?: AbortSignal;
@@ -123,7 +123,7 @@ export interface AskOptions {
 /** Run interpret -> source -> answer. Stops after interpret when the question
  *  names something that cannot be looked up (the reading says why). */
 export async function ask(question: string, opts: AskOptions = {}):
-    Promise<{reading: Reading; need: DataNeed; source: SourceResult | null; answer: BrainAnswer | null}> {
+    Promise<{reading: Reading | null; need: DataNeed | null; source: SourceResult | null; answer: BrainAnswer | null}> {
   const {onStep} = opts;
   emitStep("interpret", "active", undefined, onStep);
   let read;
@@ -132,6 +132,11 @@ export async function ask(question: string, opts: AskOptions = {}):
   } catch (e) {
     emitStep("interpret", "error", e instanceof Error ? e.message : undefined, onStep);
     throw e;
+  }
+  if ("answer" in read) {
+    emitStep("interpret", "done", undefined, onStep);
+    emitStep("answer", "done", read.answer.status === "analysis" ? undefined : read.answer.line, onStep);
+    return {reading:null, need:null, source:null, answer:read.answer};
   }
   emitStep("interpret", "done", read.reading.restatement, onStep);
   opts.onReading?.(read.reading, read.need);
@@ -142,13 +147,13 @@ export async function ask(question: string, opts: AskOptions = {}):
   emitStep("source", "active", read.need.summary, onStep);
   let src: SourceResult;
   try {
-    src = await brain.source(question, read.reading, opts.signal);
+    src = await brain.source(question, read.reading, read.decision_id, opts.signal);
   } catch (e) {
     emitStep("source", "error", e instanceof Error ? e.message : undefined, onStep);
     throw e;
   }
   emitStep("source", "done", src.route === "catalogue" ? src.catalogue?.name : src.route === "web"
-    ? src.web?.candidates[0]?.title : "No table found", onStep);
+    ? src.web?.candidates[0]?.title : src.route === "estimate" ? "Combining sources" : "Checking other evidence", onStep);
   opts.onSource?.(src);
   emitStep("answer", "active", undefined, onStep);
   let answer: BrainAnswer;

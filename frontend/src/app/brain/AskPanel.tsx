@@ -12,7 +12,7 @@ import {
 } from "@/lib/brain";
 import styles from "./ask.module.css";
 
-export interface AskRun {question: string; previous?: Reading | null; correction?: string; depth?: Depth}
+export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
 
 interface AskState {
   question: string;
@@ -146,7 +146,7 @@ export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick,
   }
   if (answer.status === "missing") {
     return <section className={styles.missing} aria-label="What is missing" data-testid="missing">
-      <div className={styles.eyebrow}><CircleAlert size={13}/> No answer from data yet</div>
+      <div className={styles.eyebrow}><CircleAlert size={13}/> What I could verify</div>
       <p className={styles.line}>{answer.line}</p>
       {answer.options.length > 0 && <div className={styles.options}>{answer.options.map(o =>
         <button key={o} type="button" disabled={busy} onClick={() => onOffer(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
@@ -163,6 +163,15 @@ export function AnswerCard({answer, source, busy, alternatives, onOffer, onPick,
     {answer.source && <p className={styles.small}>Source: {answer.source.url
       ? <a href={answer.source.url} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
       : answer.source.name}{answer.evidence ? <> · <q>{answer.evidence}</q></> : null}</p>}
+    {answer.references?.map((r,i) => <p key={i} className={styles.small}>{r.url
+      ? <a href={r.url} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
+    {answer.table && <details className={styles.small}>
+      <summary>Show the numbers</summary>
+      <div style={{overflowX:"auto"}}><table cellPadding={6}>
+        <thead><tr>{answer.table.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
+        <tbody>{answer.table.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{String(v ?? "—")}</td>)}</tr>)}</tbody>
+      </table></div>
+    </details>}
     {answer.caveats.length > 0 && <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>}
     {(answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
       <span>Go deeper</span>
@@ -191,16 +200,16 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
   if (!state.question) return null;
   const again = (r: Partial<AskRun>) => run({question: state.question, ...r});
   return <div className={styles.panel} aria-live="polite">
+    {state.answer && <AnswerCard answer={state.answer} source={state.source} busy={state.busy}
+      alternatives={(state.reading?.issues ?? []).filter(i => !i.stop).flatMap(i => i.options).slice(0, 3)}
+      onPick={option => again({correction: "I meant: " + option})}
+      onOffer={q => run({question: q, previous:state.reading ?? {question:state.question}})}
+      onFollowUp={q => run({question: q, previous: state.reading ?? {question:state.question}})}
+      onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}
     {state.reading && <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
       onCorrect={text => again({correction: text})}
       onPick={option => again({correction: "I meant: " + option})}
       onDepth={depth => again({depth})}/>}
-    {state.answer && <AnswerCard answer={state.answer} source={state.source} busy={state.busy}
-      alternatives={(state.reading?.issues ?? []).filter(i => !i.stop).flatMap(i => i.options).slice(0, 3)}
-      onPick={option => again({correction: "I meant: " + option})}
-      onOffer={q => run({question: q, depth: "analysis"})}
-      onFollowUp={q => run({question: q, previous: state.reading})}
-      onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}
     {(state.error || openErr) && <p className={styles.error} role="alert">{state.error || openErr}{" "}
       <Link href={"/discover?q=" + encodeURIComponent(state.question)}>Search the web instead <ArrowUpRight size={12}/></Link></p>}
   </div>;

@@ -5,6 +5,7 @@ export const metadata = {
   description: "Compare real evidence and see when your decisions change.",
 };
 
-export default function HomePage() {
-  return <Start />;
+export default async function HomePage({searchParams}: {searchParams: Promise<{q?: string}>}) {
+  const {q} = await searchParams;
+  return <Start initial={typeof q === "string" ? q.slice(0,400).trim() : ""} />;
 }
