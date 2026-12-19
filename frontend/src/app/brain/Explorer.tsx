@@ -362,7 +362,7 @@ function CompareExplorer({ex, analysis, missingFacts = []}: {ex: Explorable; ana
           <span><i style={{background: a.color}} aria-hidden="true"/>{a.thing}</span><em>vs</em><span><i style={{background: b.color}} aria-hidden="true"/>{b.thing}</span>
           <strong>{!exactCompare ? "Reported range; no exact ratio or gap" : `${ratio(a.p.y, b.p.y)} · gap ${fmt(Math.abs(a.p.y - b.p.y), ex.unit)}`}</strong>
         </div>
-        {exactCompare && a.p.y > 0 && b.p.y > 0 && (() => {
+        {!ex.spreadOf && exactCompare && a.p.y > 0 && b.p.y > 0 && (() => {
           const total = a.p.y + b.p.y;
           const pctA = (a.p.y / total) * 100;
           const pctB = 100 - pctA;
