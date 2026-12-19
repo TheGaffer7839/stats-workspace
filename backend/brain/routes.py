@@ -315,7 +315,13 @@ def register(app, *, store, discovery, parse):
                         prior = (body.previous or {}).get("question", "")
                         context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
                         answer["adjust"] = adjust.remember_calc(plan, context)
-                    return {"answer": with_chart(answer, body.question, plan=plan)}
+                    from . import analysis
+                    shown = with_chart(answer, body.question, plan=plan)
+                    try:
+                        shown = analysis.attach(shown, body.question, None)
+                    except Exception:
+                        pass
+                    return {"answer": shown}
                 decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,
                         depth=body.depth)
@@ -453,17 +459,30 @@ def register(app, *, store, discovery, parse):
             raise HTTPException(404, "This search expired; ask again.")
         evidence = {}
         answer = finish(saved, evidence)
-        if answer.get("status") == "answered" and answer.get("kind") == "read":
-            # FLOW 5-8: keep the full data, analyse it in Python, offer charts, tweaks, drill-downs and comparisons.
-            from . import analysis
+        from . import analysis
+        item, question = saved["item"], saved["question"]
+        if (answer.get("status") == "answered" and analysis.wants_series(item) and analysis.points(answer) <= 1
+                and not saved.get("reference")):
+            # "Since X" / "over time" with one point: go and fetch the series before answering.
             try:
-                answer = analysis.enrich(answer, saved["question"], saved["item"])
+                found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
             except Exception:
-                import logging
-                logging.getLogger(__name__).exception("analysis skipped")
-            if answer.get("chart"):
-                return answer
-        return with_chart(answer, saved["question"], **evidence)
+                found = None
+            if found and found.get("status") == "answered" and analysis.points(found) >= 3:
+                found.setdefault("caveats", []).append("The first source had one reading; this series was read from pages.")
+                answer = found
+        try:
+            if answer.get("status") == "answered" and answer.get("kind") == "read":
+                # FLOW 5-8: keep the full data, analyse it in Python, offer charts, tweaks, drill-downs and comparisons.
+                answer = analysis.enrich(answer, question, item)
+                if answer.get("chart"):
+                    return answer
+            answer = with_chart(answer, question, **evidence)
+            return analysis.attach(answer, question, item)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("analysis skipped")
+            return with_chart(answer, question, **evidence)
 
     def finish(saved, evidence):
         question, item, result = saved["question"], saved["item"], saved["result"]

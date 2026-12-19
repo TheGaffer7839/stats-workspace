@@ -127,3 +127,58 @@ def test_ambiguity_with_a_default_answers_and_states_the_assumption():
     assert out["blocking"] is False and out["issues"][0]["severity"] == "info" and out["issues"][0]["stop"] is False
     assert out["assumption"] == {"text": "Read 'football' as soccer.", "alternative": "American football"}
     Interpretation.model_validate(reading_in(out))      # the page can send it back unchanged
+
+
+# ---------------------------------------------------------------- 064 fixes
+def test_ranges_and_scale_words_are_not_bare_numbers():
+    assert tables.range_of("between 17 and 21 million") == (17e6, 21e6)
+    assert tables.range_of("2010–2020") is None and tables.range_of("2019-20") is None
+    assert tables.number_of("US$2.5 bn") == 2.5e9 and tables.number_of("443.2 m (1,454 ft)") == 443.2
+    rows = [{"item": "Cityx", "date": "2018", "value": "some 23.5 million"},
+            {"item": "Cityx", "date": "2025", "value": "between 17 and 21 million"},
+            {"item": "Cityx", "date": "2022", "value": "roughly 28 million"}]
+    out = analysis.enrich({"status": "answered", "kind": "read", "line": "x", "rows": rows}, "how many live in Cityx", None)
+    assert out["line"] == "x"                                    # estimates from several sources are not a trend
+    assert out["analysis"]["findings"] == ["Cityx: sources give 17,000,000 to 28,000,000."]
+
+
+def test_percent_series_keeps_its_unit():
+    item = _item(comparison="over time", measure="rate", entities=[{"name": "Alpha", "kind": "country", "status": "real"}])
+    rows = [{"item": "Alpha", "date": str(y), "value": str(10 - y + 2000), "unit": "Percent", "quote": "q", "url": "u",
+             "title": "t", "from_table": "x"} for y in range(2000, 2006)]
+    out = analysis.enrich({"status": "answered", "kind": "read", "line": "x", "rows": rows}, "q", item)
+    assert out["line"].startswith("Alpha: 10% in 2000 to 5% in 2005")
+    assert "points" in out["analysis"]["findings"][0]
+
+
+def test_wide_tables_with_years_across_the_top_become_series():
+    t = {"caption": "Deliveries", "columns": ["Model", "2019", "2020", "2021", "2022"],
+         "rows": [["Total", "367,500", "499,550", "936,222", "1,313,851"], ["Other", "1", "2", "3", "4"]]}
+    got = tables.series_tables([{"tables": [t]}])
+    assert got and got[0][2]["columns"] == ["Model", "Total", "Other"] and got[0][2]["rows"][0] == ["2019", "367,500", "1"]
+
+
+def test_every_numeric_answer_gets_analysis_offers():
+    lookup = {"status": "answered", "kind": "lookup", "line": "Alpha (2025): 2,670.3 USD.",
+              "table": {"columns": ["country", "year", "unit", "value"], "rows": [["Alpha", 2025, "current USD", 2670.3]]},
+              "next": {"kind": "catalogue", "numeric": "value"},
+              "offers": [{"kind": "trend", "label": "Trend over time", "question": "How has it changed?"}]}
+    out = analysis.attach(lookup, "q", None)
+    kinds = [o["kind"] for o in out["analysis"]["offers"]]
+    assert "tweak" in kinds and "drill" in kinds
+    passage = analysis.attach({"status": "answered", "kind": "passage", "line": "about 65%.",
+                               "offers": [{"kind": "trend", "label": "T", "question": "Q?"}]}, "q", None)
+    assert passage["analysis"]["offers"][0]["kind"] == "drill"
+    assert "analysis" not in analysis.attach({"status": "answered", "kind": "passage", "line": "Paris."}, "q", None)
+
+
+def test_series_wanted_only_for_an_asked_span():
+    item = _item(comparison="lookup")
+    assert not analysis.wants_series(item)                       # shape alone, default time: no refetch
+    assert analysis.wants_series(_item(comparison="over time"))
+    assert not analysis.wants_series(_item(comparison="versus"))
+
+
+def test_a_row_labelled_as_the_other_side_never_counts_for_this_side():
+    rows = [{"item": "Beta", "value": "5", "quote": "Alpha is long; 5 km.", "title": "Alpha", "url": "https://en.wikipedia.org/wiki/Alpha"}]
+    assert reader._grounded("Alpha", ["Alpha", "Beta"], rows) == []

@@ -111,21 +111,65 @@ def number_of(cell: str) -> float | None:
         value = float(raw.replace(",", ""))
     except ValueError:
         return None
-    rest = text[m.end():m.end() + 12].lower()
-    for word, k in (("trillion", 1e12), ("billion", 1e9), ("million", 1e6), ("thousand", 1e3)):
-        if rest.strip().startswith(word):
-            value *= k
-    return value
+    return value * _scale(text[m.end():m.end() + 14])
+
+
+# Bare "m"/"k" are left out on purpose: "443 m" is metres, not millions.
+SCALES = (("trillion", 1e12), ("billion", 1e9), ("million", 1e6), ("thousand", 1e3),
+          ("tn", 1e12), ("bn", 1e9), ("mn", 1e6))
+
+
+def _scale(rest: str) -> float:
+    rest = rest.lower().lstrip()
+    for word, k in SCALES:
+        if rest.startswith(word) and (len(word) > 3 or not rest[len(word):len(word) + 1].isalpha()):
+            return k
+    return 1.0
+
+
+RANGE = re.compile(r"(?:between\s+)?(-?\d[\d,]*(?:\.\d+)?)\s*(?:–|—|-|to|and)\s*(-?\d[\d,]*(?:\.\d+)?)")
+
+
+def range_of(cell: str) -> tuple[float, float] | None:
+    """"between 17 and 21 million", "17–21 million", "17 to 21m" → (17e6, 21e6). The scale after the second number
+    applies to both. Years ("2010–2020") are not ranges of a value."""
+    text = (cell or "").replace("−", "-").replace(" ", " ")
+    m = RANGE.search(text)
+    if not m or not re.fullmatch(r"[A-Za-z~≈\s.,:]{0,30}", text[:m.start()]):
+        return None
+    try:
+        a, b = (float(x.replace(",", "")) for x in m.groups())
+    except ValueError:
+        return None
+    yearish = 1600 <= a <= 2199 and a.is_integer() and "," not in m.group(1)
+    if yearish and (1600 <= b <= 2199 or b < 100):      # "2010–2020", "2019–20" are periods
+        return None
+    k = _scale(text[m.end():m.end() + 14])
+    lo, hi = sorted((a * k, b * k))
+    return (lo, hi) if hi > lo else None
+
+
+def _wide(t: dict) -> dict | None:
+    """A table with years across the top (one row per series) turned into one row per year."""
+    years = [year_of(c) for c in t["columns"]]
+    if sum(y is not None for y in years) < 3:
+        return None
+    keep = [i for i, y in enumerate(years) if y is not None]
+    names = [r[0] or f"row{k + 1}" for k, r in enumerate(t["rows"])]
+    rows = [[t["columns"][i]] + [r[i] if i < len(r) else "" for r in t["rows"]] for i in keep]
+    return {"caption": t["caption"], "columns": [t["columns"][0] or "Year"] + names, "rows": rows}
 
 
 def series_tables(docs: list[dict]) -> list[tuple[int, int, dict]]:
-    """Tables that look like a series: a column of years and at least one numeric column."""
+    """Tables that look like a series: a column of years and at least one numeric column
+    (wide tables with years across the top are turned round first)."""
     out = []
     for i, d in enumerate(docs):
         for j, t in enumerate(d.get("tables") or []):
+            t = _wide(t) or t
             cols = list(zip(*t["rows"]))
             has_time = any(sum(year_of(c) is not None for c in col) >= max(3, len(col) // 2) for col in cols)
-            has_num = sum(sum(number_of(c) is not None for c in col) >= max(3, len(col) // 2) for col in cols) >= 2
+            has_num = sum(sum(number_of(c) is not None for c in col) >= max(3, len(col) // 2) for col in cols) >= 1 + has_time
             if has_time and has_num:
                 out.append((i, j, t))
     return out

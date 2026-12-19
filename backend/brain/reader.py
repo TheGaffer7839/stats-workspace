@@ -578,8 +578,12 @@ def _grounded(thing: str, things: list[str], rows: list[dict]) -> list[dict]:
     for r in rows:
         words = " " + " ".join(quick._words(r["quote"])) + " "
         mentions = [t for t in things if " " + " ".join(quick._words(t)) + " " in words]
-        labelled = bool(want) and want <= set(quick._words(r["item"]))
+        label = set(quick._words(r["item"]))
+        named = [t for t in things if set(quick._words(t)) and set(quick._words(t)) <= label]
         others_page = any(_own_article(o, r["title"], r["url"]) for o in things if o != thing)
+        if named and thing not in named:
+            continue          # labelled as another asked thing: never counted for this one
+        labelled = thing in named
         if mentions == [thing] or (not mentions and labelled and not others_page):
             out.append(r)
     out.sort(key=lambda r: not _own_article(thing, r["title"], r["url"]))
