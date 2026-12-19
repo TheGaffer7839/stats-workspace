@@ -52,3 +52,70 @@ def test_answer_carries_all_returned_source_quotes_and_receipts(monkeypatch):
     result = reader.answer(None, "Population?", None, None)
     assert result["quotes"] == [{"quote": quote, "url": "https://example.org", "title": "City"}]
     assert [r["run_id"] for r in result["receipts"]] == ["search", "fetch"]
+
+
+def _count_case():
+    from test_brain import reading
+    from brain.interpret import Interpretation
+    item = Interpretation.model_validate(reading(
+        measure="number of employees", comparison="versus",
+        entities=[{"name": n, "kind": "organization", "status": "real", "named": True}
+                  for n in ["Alpha", "Beta"]]))
+    docs = [{"title": n, "url": "https://en.wikipedia.org/wiki/" + n,
+             "text": f"No. of employees | {v} |", "receipts": [{"run_id": n}]}
+            for n, v in [("Alpha", "125"), ("Beta", "150")]]
+    return item, "Which company has more employees, Alpha or Beta?", docs
+
+
+def test_generic_named_count_without_model(monkeypatch):
+    item, question, docs = _count_case()
+    monkeypatch.setattr(reader, "read", lambda *a: pytest.fail("literal count needs no model"))
+    result = reader.answer_from_documents(None, question, item, docs, [])
+    assert result["status"] == "answered"
+    assert "Beta has 25 more" in result["line"]
+    assert len(result["quotes"]) == 2
+    assert len(result["receipts"]) == 2
+
+
+@pytest.mark.parametrize("change", ["wrong field", "wrong hostname", "wrong title", "conflicting", "missing", "scope"])
+def test_generic_named_count_requires_complete_exact_evidence(change):
+    item, question, docs = _count_case()
+    if change == "wrong field":
+        docs[0]["text"] = "No. of former employees | 125 |"
+    elif change == "wrong hostname":
+        docs[0]["url"] = "https://example.org/wiki/Alpha"
+    elif change == "wrong title":
+        docs[0]["title"] = "Alpha Holdings"
+    elif change == "conflicting":
+        docs[0]["text"] += "\nNo. of employees | 100 |"
+    elif change == "missing":
+        docs.pop()
+    elif change == "scope":
+        question += " in 2024"
+    assert reader.literal_count_rows(item, question, docs) == []
+
+
+def test_generic_count_reads_html_and_pipe_format():
+    item, question, docs = _count_case()
+    item = item.model_copy(update={"measure": "employees"})
+    docs[0]["text"] = reader._strip("<table><tr><th>No. of employees</th><td>125</td></tr></table>")
+    docs[1]["text"] = "| Number of employees | 150 |"
+    assert len(reader.literal_count_rows(item, question, docs)) == 2
+
+
+def test_named_sources_can_be_fetched_through_monid(monkeypatch):
+    item, question, docs = _count_case()
+    monkeypatch.setattr(reader, "structured", lambda *a: reader.Where())
+    monkeypatch.setattr(reader, "_wiki_page", lambda *a: None)
+
+    class Monid:
+        def fetch(self, urls, **kw):
+            assert urls == [d["url"] for d in docs]
+            assert kw == {"prose": True}
+            return {"receipt": {"run_id": "named-fetch"}, "documents": [
+                dict(d, text=d["text"] + "\n" + "Relevant source context. " * 12) for d in docs
+            ]}
+
+    retrieved, _ = reader.retrieve(None, question, item, None, Monid())
+    assert len(reader.literal_count_rows(item, question, retrieved)) == 2
+    assert all(d["receipts"] == [{"run_id": "named-fetch"}] for d in retrieved)

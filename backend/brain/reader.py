@@ -12,7 +12,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
-from urllib.parse import quote as urlquote
+from urllib.parse import quote as urlquote, unquote, urlsplit
 
 from pydantic import Field
 
@@ -59,6 +59,7 @@ READ = ("Read the numbered passages and extract every value that answers the que
         "passage, e.g. '$10.99', '30.9', '1.2 million'), unit, quote (an exact, contiguous, copy of the words "
         "in the passage that state the value — copy character for character), page (the passage's page "
         "number). Copy item, date and unit as written in the quote or page title; leave date and unit empty when not explicit. "
+        "For a simple comparison of total quantities, extract exactly one matching measure per named subject if available, not other quantities or per-period figures. A labelled fact on its own named article can use that page title as item. "
         "Only values literally present in the passages; never add, convert or estimate a value; never "
         "use outside knowledge. For a time window, also include the latest value set BEFORE the window if it still applied during it (and its date), so the answer can say it was unchanged. If the passages hold nothing relevant return no rows.")
 
@@ -177,54 +178,54 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
         where = Where(searches=[item.restatement])
     tried = []
     docs: list[dict] = []
-    titles = list(dict.fromkeys(t.strip() for t in where.wikipedia if t.strip()))
-    # Every named thing gets its own page, so a comparison never reads only one side.
-    names = [e.name.strip() for e in item.entities if e.name.strip()][:3]
-    for n in names:
-        if not any(n.lower() in t.lower() for t in titles):
-            titles.insert(0, n)
-    titles = titles[:5]
-    pool = ThreadPoolExecutor(6)
+    # Prefer exact named subjects; a list article containing the name is not
+    # a substitute for the subject's own source.
+    names = [e.name.strip() for e in item.entities if e.named and e.name.strip()][:3]
+    titles = list(dict.fromkeys(names + [t.strip() for t in where.wikipedia if t.strip()]))[:5]
+    searches = where.searches[:1 if names and item.depth == "quick fact" and item.comparison == "versus" else 2]
+    pool = ThreadPoolExecutor(8)
     try:
         jobs = []
         for t in titles:
             jobs.append(pool.submit(_wiki_page, http, t))
         if monid is not None:
-            urls = [u for u in where.urls if public_url(u)][:3]
+            # Wikipedia's direct API can be blocked or rate limited. Ask Monid
+            # to fetch the same named public articles, not just unrelated tables.
+            named_urls = ["https://en.wikipedia.org/wiki/" + urlquote(n.replace(" ", "_"), safe="") for n in names]
+            if named_urls and item.depth == "quick fact" and item.comparison == "versus":
+                jobs.append(pool.submit(_pages, monid, named_urls))
+            urls = [u for u in where.urls if public_url(u) and u not in named_urls][:3]
             if urls:
                 jobs.append(pool.submit(_pages, monid, urls))
 
-            def searched():
-                found, receipts = [], []
-                for q in where.searches[:2]:
-                    try:
-                        res = monid.search(q, purpose="research")
-                    except Exception:
-                        continue
-                    found += [s["url"] for s in res.get("sources", []) if s.get("url")]
-                    if res.get("receipt"):
-                        receipts.append(res["receipt"])
-                found = [u for u in dict.fromkeys(found) if "wikipedia.org" not in u][:5]
+            def searched(q):
+                try:
+                    res = monid.search(q, purpose="research")
+                except Exception:
+                    return []
+                found = list(dict.fromkeys(s["url"] for s in res.get("sources", []) if s.get("url")))[:3]
                 pages = _pages(monid, found) if found else []
-                for page in pages:
-                    page.setdefault("receipts", []).extend(receipts)
+                if res.get("receipt"):
+                    for page in pages:
+                        page.setdefault("receipts", []).append(res["receipt"])
                 return pages
-            if where.searches:
-                jobs.append(pool.submit(searched))
+            for q in searches:
+                jobs.append(pool.submit(searched, q))
         # Go with whatever has arrived by the deadline; slow sites are left behind, not waited for.
         done, _ = wait(jobs, timeout=deadline)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    if True:
-        for j in done:
-            try:
-                got = j.result()
-            except Exception:
-                continue
-            if isinstance(got, dict):
-                docs.append(got)
-            elif got:
-                docs += got
+    for j in jobs:
+        if j not in done:
+            continue
+        try:
+            got = j.result()
+        except Exception:
+            continue
+        if isinstance(got, dict):
+            docs.append(got)
+        elif got:
+            docs += got
     if not docs:
         # The named articles did not exist: one Wikipedia search on the reading instead.
         for t in _wiki_search(http, item.restatement)[:2]:
@@ -233,13 +234,13 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
                 docs.append(d)
     tried = ([f"Wikipedia: {', '.join(titles)}"] if titles else []) + \
             ([f"Pages: {', '.join(where.urls)}"] if where.urls else []) + \
-            ([f"Web search: {'; '.join(where.searches[:2])}"] if where.searches else [])
-    seen, unique = set(), []
+            ([f"Web search: {'; '.join(searches)}"] if where.searches else [])
+    unique = {}
     for d in docs:
-        if d["url"] not in seen:
-            seen.add(d["url"])
-            unique.append(d)
-    return unique[:9], tried
+        existing = unique.get(d["url"])
+        if existing is None or len(d["text"]) > len(existing["text"]):
+            unique[d["url"]] = d
+    return list(unique.values())[:9], tried
 
 
 # ---------------------------------------------------------------- read
@@ -353,6 +354,85 @@ def _fallback(rows: list[dict]) -> str:
     return "; ".join(f"{r['item']}: {r['value']}" + (f" ({r['date']})" if r["date"] else "") for r in rows[:4]) + "."
 
 
+# A named article's explicit count field is a general structured fact, not a
+# provider-specific adapter. Never reinterpret arbitrary prose as a field.
+_COUNT_WORDS = {"number", "no", "count", "total", "of", "the"}
+_FIELD = re.compile(r"^\s*\|?\s*([^|:\n]+?)\s*(?:\||:)\s*([0-9]+(?:,[0-9]{3})*)\s*\|?\s*$")
+
+
+def _count_terms(text):
+    return {w.rstrip("s") for w in WORD.findall(text.lower()) if w not in _COUNT_WORDS}
+
+
+def _named_article(entity, title, url):
+    parsed = urlsplit(url)
+    article_title = unquote(parsed.path.removeprefix("/wiki/")).replace("_", " ")
+    cleaned_title = re.sub(r"\s*[-–]\s*Wikipedia$", "", title, flags=re.I)
+    def name(value):
+        return " ".join(re.findall(r"\w+", value.casefold()))
+    return (parsed.scheme == "https" and parsed.hostname == "en.wikipedia.org"
+            and parsed.path.startswith("/wiki/") and name(entity) == name(article_title)
+            and name(entity) == name(cleaned_title))
+
+
+def _labelled_count(item, quote):
+    # Only counts without explicit time/units/filters are eligible. Do not
+    # compare rates, dated populations, prices, or inferred equivalent units.
+    if (item.depth != "quick fact" or item.time.asked or item.time.start or (item.time.end and not item.time.default_used)):
+        return None
+    match = _FIELD.fullmatch(quote)
+    if (not match or len(match[2].replace(",", "")) > 16 or re.search(r"\d", match[1])
+            or not re.search(r"\b(?:number|no|count)\b", match[1] + " " + item.measure, re.I)):
+        return None
+    if not _count_terms(match[1]) or _count_terms(match[1]) != _count_terms(item.measure):
+        return None
+    return match[2]
+
+
+def _count_entities(item, question):
+    from . import quick
+    if not item or item.comparison != "versus" or item.issues:
+        return []
+    entities = quick._comparison_entities(item, question)
+    if len(entities) != 2 or len([e for e in item.entities if e.named]) != 2:
+        return []
+    # Avoid interpreting a scoped count as an all-time article field. Only
+    # allow straightforward comparisons after the explicit entity names.
+    rest = " " + " ".join(WORD.findall(question.lower())) + " "
+    for e in sorted(entities, key=lambda e: len(e.name), reverse=True):
+        token = " " + " ".join(WORD.findall(e.name.lower())) + " "
+        if token not in rest:
+            return []
+        rest = rest.replace(token, " ", 1)
+    allowed = set("which what who how many number count total regular aired has have had did does do is are were was of the a an and or vs versus compare comparison between more fewer most least greater less than much both each for in".split()) | set(WORD.findall(item.measure.lower()))
+    # Generic work/entity words may appear in a direct comparison.
+    allowed |= {"tv", "television", "series", "show", "shows", "film", "films", "company", "companies", "country", "countries", "city", "cities", "team", "teams"}
+    if set(rest.split()) - allowed:
+        return []
+    return entities
+
+
+def literal_count_rows(item, question, docs):
+    entities = _count_entities(item, question)
+    if not entities:
+        return []
+    rows = []
+    for entity in entities:
+        hits = []
+        for i, doc in enumerate(docs):
+            if not _named_article(entity.name, doc["title"], doc["url"]):
+                continue
+            for line in doc["text"].splitlines():
+                literal = _labelled_count(item, line.strip())
+                if literal:
+                    hits.append(Row(item=entity.name, value=literal, quote=line.strip(), page=i))
+        if not hits or len({h.value.replace(",", "") for h in hits}) != 1:
+            return []
+        rows.append(hits[0])
+    verified = verify(rows, docs)
+    return verified if len(verified) == len(entities) else []
+
+
 def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> list[dict]:
     """Require a separately grounded, unambiguous value for every named subject."""
     from . import quick
@@ -366,8 +446,12 @@ def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> l
             return []
         row = hits[0]
         words = " " + " ".join(quick._words(row["quote"])) + " "
-        if any((" " + " ".join(quick._words(e.name)) + " " in words) != (e is entity) for e in entities):
-            return []
+        mentions = [e for e in entities if " " + " ".join(quick._words(e.name)) + " " in words]
+        if mentions != [entity]:
+            # A literal key/value field on the subject's own exact article is
+            # grounded by the title rather than by repeating the name in a cell.
+            if mentions or not _count_entities(item, question) or not _named_article(entity.name, row["title"], row["url"]) or _labelled_count(item, row["quote"]) != row["value"]:
+                return []
         found.append(row)
     return found
 
@@ -392,7 +476,8 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
 def answer_from_documents(client, question, item, docs, tried) -> dict | None:
     if not docs:
         return None
-    rows = read(client, question, item, docs)
+    direct = literal_count_rows(item, question, docs)
+    rows = direct or read(client, question, item, docs)
     if not rows:
         return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs]}
     if item and item.comparison == "versus":
@@ -400,7 +485,13 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
         if not rows:
             return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs]}
         # Keep source qualifiers and scope; do not reduce a quote to a relabelled value.
-        line = " ".join("“" + r["quote"] + "”" for r in rows)
+        line = " ".join((r["item"] + ": " if _labelled_count(item, r["quote"]) == r["value"] and _named_article(r["item"], r["title"], r["url"]) else "")
+                        + "“" + r["quote"] + "”" for r in rows)
+        if direct and len(rows) == 2:
+            a, b = sorted(rows, key=lambda r: int(r["value"].replace(",", "")), reverse=True)
+            gap = int(a["value"].replace(",", "")) - int(b["value"].replace(",", ""))
+            line = "; ".join(f"{r['item']}: {r['value']}" for r in rows) + "."
+            line += f" {a['item']} has {gap:,} more in these published counts." if gap else " The published counts are equal."
     else:
         allowed = set().union(*(_numbers(r["value"] + " " + r["quote"] + " " + r["date"]) for r in rows)) | _numbers(question)
         line = None

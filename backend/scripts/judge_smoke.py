@@ -67,6 +67,7 @@ def run_question(question, ask=request):
     else:
         reading = read["reading"]
         print(f"  Interpret {t:.2f}s | {reading.get('restatement')}", flush=True)
+        print("  Reading details:", json.dumps({k: reading.get(k) for k in ("category", "depth", "comparison", "measure", "entities", "time", "issues")}), flush=True)
         if reading.get("blocking"):
             print("  STOP:", [issue.get("message") for issue in reading.get("issues", [])])
             return "stopped", t
