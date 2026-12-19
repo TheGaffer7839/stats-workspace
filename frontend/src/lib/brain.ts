@@ -43,7 +43,7 @@ export interface WebCandidate {
 }
 export interface SourceResult {
   source_id: string;
-  route: "analysis" | "estimate" | "catalogue" | "web" | "missing";
+  route: "analysis" | "estimate" | "catalogue" | "web" | "reference" | "missing";
   depth: Depth;
   need: DataNeed;
   tried: string[];
@@ -159,7 +159,7 @@ export async function ask(question: string, opts: AskOptions = {}):
   }
   opts.signal?.throwIfAborted();
   emitStep("source", "done", src.route === "catalogue" ? src.catalogue?.name : src.route === "web"
-    ? src.web?.candidates[0]?.title : src.route === "analysis" ? "Paired observations ready" : src.route === "estimate" ? "Combining sources" : "Checking other evidence", onStep);
+    ? src.web?.candidates[0]?.title : src.route === "analysis" ? "Paired observations ready" : src.route === "estimate" ? "Combining sources" : src.route === "reference" ? "Published episode records ready" : "Checking other evidence", onStep);
   opts.onSource?.(src);
   emitStep("answer", "active", undefined, onStep);
   let answer: BrainAnswer;

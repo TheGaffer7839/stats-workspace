@@ -23,7 +23,7 @@ from evidence.discovery import csv_bytes
 from llm.client import ProviderError
 from sources import SourceFetchError, fetch_entry, get_entry, public, _today
 
-from . import quick, decision, research, reader, adjust
+from . import quick, decision, research, reader, adjust, reference
 from .interpret import Depth, Interpretation, blocking, interpret
 from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
 
@@ -317,10 +317,13 @@ def register(app, *, store, discovery, parse):
         if body.decision_id and (not saved or saved[0] != body.question):
             raise HTTPException(422, "Please ask the question again.")
         plan = saved[1] if saved else None
+        direct_reference = reference.episode_answer(body.question, item, app.state.http, today)
         estimate = None
-        if plan and not blocking(item):
+        if not direct_reference and plan and not blocking(item):
             estimate = research.derived(plan, body.question, item, client(), app.state.http, component)
-        if estimate:
+        if direct_reference:
+            result = {"route": "reference", "need": need(item), "tried": ["TVmaze regular episode lists"]}
+        elif estimate:
             result = {"route":"estimate", "need":need(item), "tried":plan.parts}
         else:
             search = research.Search(discovery,item) if plan else discovery
@@ -347,7 +350,7 @@ def register(app, *, store, discovery, parse):
                               "score": c["score"], "reasons": c["reasons"]})
             out["web"] = {"query": web.get("query"), "candidates": cands, "receipts": receipts}
         source_id = uuid4().hex
-        sources_cache.put(source_id, {"question": body.question, "item": item, "result": result, "plan":plan, "estimate":estimate})
+        sources_cache.put(source_id, {"question": body.question, "item": item, "result": result, "plan":plan, "estimate":estimate, "reference":direct_reference})
         out["source_id"] = source_id
         out["depth"] = item.depth
         return out
@@ -434,6 +437,13 @@ def register(app, *, store, discovery, parse):
     def finish(saved, evidence):
         question, item, result = saved["question"], saved["item"], saved["result"]
         plan = saved.get("plan")
+        if saved.get("reference"):
+            answer = saved["reference"]
+            frame = pd.DataFrame(answer["table"]["rows"], columns=answer["table"]["columns"])
+            fact = {"kind": answer["kind"], "column": "Regular episodes", "value": int(frame["Regular episodes"].max()),
+                    "rows": [r for _, r in frame.iterrows()]}
+            evidence.update(fact=fact, item=item, frame=frame, units={"Regular episodes": "episodes"})
+            return answer
         if saved.get("estimate"):
             return saved["estimate"]
         reader_state = {}
