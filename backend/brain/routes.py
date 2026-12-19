@@ -308,8 +308,11 @@ def register(app, *, store, discovery, parse):
         try:
             decision_id = None
             if body.answer_first:
-                plan, answer = decision.decide(client(), body)
-                if answer:
+                try:
+                    plan, answer = decision.decide(client(), body)
+                except ProviderError:
+                    plan, answer = None, None
+                if answer and plan is not None:
                     if answer.get("kind") == "compute" and plan.path == "compute":
                         # Keep the plan so the person can change their numbers and recompute.
                         prior = (body.previous or {}).get("question", "")
@@ -322,11 +325,12 @@ def register(app, *, store, discovery, parse):
                     except Exception:
                         pass
                     return {"answer": shown}
-                decision_id = decisions.put(uuid4().hex, (body.question, plan))
+                if plan is not None:
+                    decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,
                         depth=body.depth)
-        except ProviderError as exc:
-            raise HTTPException(503, f"I could not read the question right now: {exc}") from None
+        except ProviderError:
+            raise HTTPException(503, "Could not interpret that question right now. Try rephrasing it or search sources directly.") from None
         return {"reading": reading_json(item, body.question), "need": need(item), "decision_id": decision_id}
 
     @app.post("/brain/source")
