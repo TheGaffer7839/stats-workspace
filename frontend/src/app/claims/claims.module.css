@@ -32,7 +32,7 @@
 .deckWrap{display:grid;grid-template-columns:auto minmax(0,440px) auto;justify-content:center;align-items:center;gap:clamp(10px,3vw,34px)}
 .deck{position:relative;height:236px;outline:none;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .deck:focus-visible{outline:2px solid var(--accent);outline-offset:8px;border-radius:24px}
-.deck .card{position:absolute;inset:0;transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .4s ease,box-shadow .3s}
+.deck .card{position:absolute;inset:0;transition:transform .8s cubic-bezier(.34,1.22,.5,1),opacity .5s ease,box-shadow .3s}
 .topCard:not(:disabled):hover{box-shadow:0 1px 2px #2426380a,0 22px 44px -14px #27233e40}
 .backCard{pointer-events:none}
 .backCard .claim,.backCard .cta,.backCard .cardTop{opacity:.35}

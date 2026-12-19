@@ -125,3 +125,6 @@
 .assume>svg{color:#8f86de;flex:none}
 .assume b{font-weight:650;color:var(--ink)}
 .assume button{border:0;background:transparent;color:var(--accent);font-size:12.5px;font-weight:650;padding:0;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#c9c1f2}
+/* Not found: only the label is red, the card stays calm. Answered: green. */
+.missing .eyebrow{color:#c23b3b}
+.answer .eyebrow{color:#2f7d55}

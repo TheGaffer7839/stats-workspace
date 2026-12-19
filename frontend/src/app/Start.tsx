@@ -46,7 +46,7 @@ export default function Start({initial=""}:{initial?:string}) {
 
   return <main ref={pageRef} className={styles.page}>
    <a className="bp-skip" href="#start-content">Skip to questions</a>
-   <header className={styles.header}><Brand/><nav><span className={styles.labTip}><Link href="/lab" aria-describedby="lab-tip">Analysis lab <ArrowUpRight size={14}/></Link><span id="lab-tip" role="tooltip" className={styles.tip}><b>A separate workspace, not Breakpoint.</b> Upload your own CSV and run statistical tests on it. Opens a different page.</span></span></nav></header>
+   <header className={styles.header}><Brand/><nav><span className={styles.labTip}><Link href="/lab" aria-describedby="lab-tip">Analysis lab <ArrowUpRight size={14}/></Link><span id="lab-tip" role="tooltip" className={styles.tip}><b>Breakpoint for your own data.</b> Upload a CSV and run statistical tests on it. Opens in a separate workspace.</span></span></nav></header>
    <div className={styles.body + (active?" "+styles.activeBody:"")} id="start-content" tabIndex={-1}>
     <div className={styles.workspace + (active?" "+styles.activeWorkspace:"")}>
     <section className={styles.hero}>

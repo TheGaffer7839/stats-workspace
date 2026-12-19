@@ -48,8 +48,8 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
   const [left, setLeft] = useState<{i: number; dir: 1 | -1} | null>(null);
   const [drag, setDrag] = useState(0);
   const deckRef = useRef<HTMLDivElement>(null);
-  const lock = useRef(0);
   const wheel = useRef(0);
+  const gesture = useRef<{fired: boolean; timer: number} | null>(null);
   const pointer = useRef<{x: number; id: number; moved: boolean} | null>(null);
   const indexRef = useRef(0);
   const dragged = useRef(false);
@@ -66,20 +66,32 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
   useEffect(() => {
     const el = deckRef.current;
     if (!el) return;
+    // One gesture = one card: a gesture lasts until the wheel events (momentum tail included) stop for 220 ms,
+    // and fires at most once. Until it fires, the card follows the fingers with resistance, so it feels heavy.
+    const end = () => {
+      const g = gesture.current;
+      gesture.current = null;
+      wheel.current = 0;
+      if (g && !g.fired) setDrag(0);           // not far enough: spring back
+    };
     const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      if (!gesture.current && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
       e.preventDefault();
-      const now = performance.now();
-      if (now < lock.current) return;          // ignore the trackpad's inertia tail
+      const g = gesture.current ?? (gesture.current = {fired: false, timer: 0});
+      window.clearTimeout(g.timer);
+      g.timer = window.setTimeout(end, 220);
+      if (g.fired) return;                     // the inertia tail of a swipe that already moved a card
       wheel.current += e.deltaX;
-      if (Math.abs(wheel.current) > 45) {
+      const pull = -wheel.current;
+      setDrag(Math.sign(pull) * Math.min(160, Math.abs(pull) * 0.55));
+      if (Math.abs(wheel.current) > 120) {
+        g.fired = true;
+        setDrag(0);
         go(wheel.current > 0 ? 1 : -1);
-        wheel.current = 0;
-        lock.current = now + 480;
       }
     };
     el.addEventListener("wheel", onWheel, {passive: false});
-    return () => el.removeEventListener("wheel", onWheel);
+    return () => {el.removeEventListener("wheel", onWheel); if (gesture.current) window.clearTimeout(gesture.current.timer);};
   }, [go]);
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -91,7 +103,7 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
     if (!p || p.id !== e.pointerId) return;
     const dx = e.clientX - p.x;
     if (!p.moved && Math.abs(dx) > 6) {p.moved = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);}
-    if (p.moved) setDrag(dx);
+    if (p.moved) setDrag(Math.sign(dx) * Math.pow(Math.abs(dx), 0.92));   // a little resistance
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const p = pointer.current;
@@ -100,7 +112,7 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
     const dx = e.clientX - p.x;
     dragged.current = true;
     setDrag(0);
-    if (Math.abs(dx) > 70) go(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 90) go(dx < 0 ? 1 : -1);
   };
   // A drag must not also count as a click on the top card.
   const onClickCapture = (e: React.MouseEvent) => {
@@ -119,15 +131,15 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
         const top = pos === 0;
         let style: React.CSSProperties;
         if (top) {
-          style = {transform: `translateX(${drag}px) rotate(${drag / 26}deg)`, zIndex: 30,
-            transition: drag ? "none" : undefined};
+          style = {transform: `translateX(${drag}px) rotate(${drag / 34}deg)`, zIndex: 30,
+            transition: drag ? "transform .08s linear" : undefined};
         } else if (pos <= 2) {
           const tilt = pos === 1 ? -3 : 3.4;
           const shift = pos === 1 ? -14 : 16;
           style = {transform: `translate(${shift}px, ${pos * 15}px) scale(${1 - pos * 0.05}) rotate(${tilt}deg)`, zIndex: 30 - pos};
         } else if (left && left.i === i) {
           style = {transform: `translateX(${left.dir * -125}%) rotate(${left.dir * -14}deg)`, opacity: 0, zIndex: 31,
-            transition: "transform .5s cubic-bezier(.2,.8,.2,1), opacity .28s ease"};
+            transition: "transform .85s cubic-bezier(.3,.7,.2,1), opacity .6s ease .1s"};
         } else {
           style = {transform: "translateY(36px) scale(.84)", opacity: 0, zIndex: 0};
         }
