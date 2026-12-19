@@ -23,7 +23,7 @@ from evidence.discovery import csv_bytes
 from llm.client import ProviderError
 from sources import SourceFetchError, fetch_entry, get_entry, public, _today
 
-from . import quick, decision, research, reader
+from . import quick, decision, research, reader, adjust
 from .interpret import Depth, Interpretation, blocking, interpret
 from .source import _terms, choose_catalogue, fill_window, need, source, web_candidates
 
@@ -292,6 +292,11 @@ def register(app, *, store, discovery, parse):
             if body.answer_first:
                 plan, answer = decision.decide(client(), body)
                 if answer:
+                    if answer.get("kind") == "compute" and plan.path == "compute":
+                        # Keep the plan so the person can change their numbers and recompute.
+                        prior = (body.previous or {}).get("question", "")
+                        context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
+                        answer["adjust"] = adjust.remember_calc(plan, context)
                     return {"answer": with_chart(answer, body.question, plan=plan)}
                 decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,

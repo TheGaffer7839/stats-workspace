@@ -49,6 +49,7 @@ from advanced import answer, followup, views
 from sources import ranking, summaries
 from sources.select import SourceProposal
 from brain import routes as brain_routes
+from brain import adjust as brain_adjust
 from brain.interpret import blocking as reading_blocks
 from brain.source import choose_catalogue, need as data_need
 from brain import quick as brain_quick
@@ -209,7 +210,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"^/(evidence/(search|fetch|prices|discover|preview|read|import)|datasets/from-text(/[^/]+/confirm)?"
             r"|datasets|runs(/[^/]+/(rerun|sweep|interpret))?|plan(/[^/]+/confirm)?"
             r"|catalogue/(fetch|analyze|suggest)"
-            r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students|brain/(interpret|source|answer))$"
+            r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students|brain/(interpret|source|answer|adjust(/open|/text|/calc)?))$"
         )
 
         @app.middleware("http")
@@ -702,4 +703,5 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
         return item
 
     brain_routes.register(app, store=store, discovery=discovery, parse=parse)
+    brain_adjust.register(app, store=store, discovery=discovery, parse=parse)
     return app
