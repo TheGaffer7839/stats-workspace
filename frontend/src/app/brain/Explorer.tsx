@@ -51,13 +51,14 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
   const sy = (y: number) => PAD.t + (1 - (y - yMin) / (yMax - yMin)) * (H - PAD.t - PAD.b);
   const ticks = Array.from({length: 5}, (_, i) => yMin + (i * (yMax - yMin)) / 4);
   const xTicks = pickTicks(all.map(p => p.x));
-  const fit = showTrend && visible[0] ? trend(visible[0].points) : null;
+  const fit = showTrend && view === "values" && visible[0] ? trend(visible[0].points) : null;
+  const du = ex.unit === "%" ? " points" : ex.unit;   // a change in a percentage is in points
   const drill = analysis?.offers.find(o => o.kind === "drill") as {label: string; question: string} | undefined;
   const hoverX = hover === null ? null : nearest(all.map(p => p.x), hover);
   const summary = visible.map(s => {
     const a = s.points[0], b = s.points[s.points.length - 1];
     return {thing: s.thing, color: s.color, text: view === "change"
-      ? `biggest move ${fmt(maxBy(s.points, p => Math.abs(p.y)).y, ex.unit)} in ${xLabel(maxBy(s.points, p => Math.abs(p.y)).x)}`
+      ? `biggest move ${signed(maxBy(s.points, p => Math.abs(p.y)).y, du)} in ${xLabel(maxBy(s.points, p => Math.abs(p.y)).x)}`
       : `${fmt(a.y, ex.unit)} in ${xLabel(a.x)} → ${fmt(b.y, ex.unit)} in ${xLabel(b.x)}${change(a.y, b.y, ex.unit)}`};
   });
 
@@ -94,7 +95,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Chart of ${visible.map(s => s.thing).join(", ")}`}
         onPointerMove={onMove} onPointerLeave={() => setHover(null)} onClick={onClick}>
         {ticks.map((t, i) => <g key={i}><line x1={PAD.l} x2={W - PAD.r} y1={sy(t)} y2={sy(t)} className={styles.grid}/>
-          <text x={PAD.l - 8} y={sy(t) + 4} className={styles.yTick}>{fmt(t, ex.unit === "%" ? "%" : "")}</text></g>)}
+          <text x={PAD.l - 8} y={sy(t) + 4} className={styles.yTick}>{view === "change" ? signed(t, "") : fmt(t, ex.unit === "%" ? "%" : "")}</text></g>)}
         {xTicks.map(x => <text key={x} x={sx(x)} y={H - 10} className={styles.xTick}>{xLabel(x)}</text>)}
         {view === "change" && <line x1={PAD.l} x2={W - PAD.r} y1={sy(0)} y2={sy(0)} className={styles.zero}/>}
         {view === "change" ? visible.map((s, si) => s.points.map(p => {
@@ -114,7 +115,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
       {hoverX !== null && <div className={styles.tip} style={{left: `${(sx(hoverX) / W) * 100}%`}}>
         <b>{xLabel(hoverX)}</b>
         {visible.map(s => {const p = s.points.find(q => q.x === hoverX); return p &&
-          <span key={s.thing}><i style={{background: s.color}}/>{visible.length > 1 && <>{s.thing}: </>}{view === "change" && p.y > 0 ? "+" : ""}{fmt(p.y, ex.unit)}</span>;})}
+          <span key={s.thing}><i style={{background: s.color}}/>{visible.length > 1 && <>{s.thing}: </>}{view === "change" ? signed(p.y, du) : fmt(p.y, ex.unit)}</span>;})}
         {view === "values" && <small>Click for the source</small>}
       </div>}
     </div>
@@ -134,7 +135,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
 
     <ul className={styles.summary}>
       {summary.map(s => <li key={s.thing}><i style={{background: s.color}}/><b>{s.thing}</b> {s.text}</li>)}
-      {fit && <li><i className={styles.dash}/><b>Trend</b> {fit.slope >= 0 ? "rising" : "falling"} about {fmt(Math.abs(fit.slope), ex.unit)} a year · fits {Math.round(fit.r2 * 100)}% of the movement</li>}
+      {fit && <li><i className={styles.dash}/><b>Trend</b> {fit.slope >= 0 ? "rising" : "falling"} about {fmt(Math.abs(fit.slope), du.trim())} a year · fits {Math.round(fit.r2 * 100)}% of the movement</li>}
     </ul>
     {full && view === "values" && !!analysis?.findings?.length && <details className={styles.findings}>
       <summary><Sparkles size={12}/> What the numbers say ({analysis.findings.length})</summary>
@@ -143,7 +144,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
 
     {picked && <div className={styles.picked}>
       <div><b>{picked.thing}, {xLabel(picked.p.x)}: {fmt(picked.p.y, ex.unit)}</b>
-        {picked.p.quote && <q>{picked.p.quote.length > 160 ? picked.p.quote.slice(0, 160) + "…" : picked.p.quote}</q>}
+        {picked.p.quote && !/\|.*\|/.test(picked.p.quote) && <q>{picked.p.quote.length > 160 ? picked.p.quote.slice(0, 160) + "…" : picked.p.quote}</q>}
         {picked.p.url && <a href={picked.p.url} target="_blank" rel="noreferrer">{picked.p.source || "Source"} <ArrowUpRight size={11}/></a>}</div>
       {drill && <button type="button" disabled={busy} onClick={() => onAsk(retarget(drill.question, picked.p.x))}>
         See {xLabel(picked.p.x)} month by month <ArrowRight size={13}/></button>}
@@ -198,8 +199,14 @@ function pickTicks(xs: number[]) {
   const u = [...new Set(xs)].sort((a, b) => a - b);
   if (u.length <= 7) return u;
   const step = Math.ceil(u.length / 6);
-  return u.filter((_, i) => i % step === 0 || i === u.length - 1);
+  const picked = u.filter((_, i) => i % step === 0);
+  if (picked[picked.length - 1] !== u[u.length - 1]) {
+    if (u.length - 1 - u.indexOf(picked[picked.length - 1]) < step / 2) picked.pop();   // keep the last label clear of its neighbour
+    picked.push(u[u.length - 1]);
+  }
+  return picked;
 }
+function signed(y: number, unit: string) {return (y > 0 ? "+" : "") + fmt(y, unit.trim() === "points" ? "" : unit) + (unit.trim() === "points" ? " points" : "");}
 function change(a: number, b: number, unit: string) {
   if (unit === "%") {const d = b - a; return ` (${d >= 0 ? "+" : ""}${fmt(d)} points)`;}
   if (!a) return "";
