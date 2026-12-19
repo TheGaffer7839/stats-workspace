@@ -680,7 +680,145 @@ def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> l
     return found
 
 
+class Group(Model):
+    group: str = ""
+    members: list[str] = Field(default_factory=list, max_length=30)
+
+
+class Second(Model):
+    wikipedia: list[str] = Field(default_factory=list, max_length=4)
+    groups: list[Group] = Field(default_factory=list, max_length=3)
+
+
+SECOND = ("A first search did not find these facts. Name up to 4 exact English Wikipedia article titles whose TABLES "
+          "hold them: ranking tables ('List of countries by ...', 'Average human height by country'), price or value "
+          "by year tables ('History of ...', '... by year'), statistics articles ('Inflation in the United States'). "
+          "Prefer one article whose table covers several of the facts. If a thing is a group (a region, union or bloc "
+          "such as 'the EU', 'the Nordic countries', 'G7', 'Europe'), put its member names in groups, so the figure "
+          "can be computed from the members.")
+
+
+class RowPick(Model):
+    doc: int = -1
+    table: int = -1
+    label_column: str = ""
+    value_column: str = ""
+    unit: str = ""
+
+
+ROWPICK = ("These tables come from pages already fetched. Pick the ONE table and two columns that give the fact's "
+           "measure for the listed names: label_column holds the names, value_column holds exactly that measure "
+           "(not a rank, change or a different measure). Copy column names exactly. unit only if the column or "
+           "caption states it. If no table has it, return doc -1.")
+
+
+def _name_in(name: str, cell: str) -> bool:
+    a = " ".join(WORD.findall((name or "").casefold()))
+    return bool(a) and f" {a} " in " " + " ".join(WORD.findall((cell or "").casefold())) + " "
+
+
+def entity_rows(client, fact: dict, names: list[str], docs: list[dict], group: str | None = None) -> list[dict]:
+    """Make our own table: values for each name from a ranking table on the fetched pages. For a group,
+    the members' values and their unweighted mean, computed in Python and labelled as such."""
+    cand = []
+    for i, d in enumerate(docs):
+        for j, t in enumerate(d.get("tables") or []):
+            cols = list(zip(*t["rows"])) if t["rows"] else []
+            hits = max((sum(any(_name_in(n, c) for c in col) for n in names) for col in cols), default=0)
+            if hits >= max(1, (len(names) + 1) // 2):
+                cand.append((hits, i, j, t))
+    if not cand:
+        return []
+    cand.sort(key=lambda x: -x[0])
+    shown = [{"doc": i, "table": j, "page": docs[i]["title"], "caption": t["caption"], "columns": t["columns"],
+              "first_rows": t["rows"][:3]} for _, i, j, t in cand[:8]]
+    try:
+        pick = structured(client, RowPick, ROWPICK, {"fact": describe_fact(fact), "names": names[:30], "tables": shown}, 300)
+    except Exception:
+        return []
+    match = [(i, j, t) for _, i, j, t in cand if i == pick.doc and j == pick.table]
+    if not match or pick.label_column not in match[0][2]["columns"] or pick.value_column not in match[0][2]["columns"]:
+        return []
+    i, j, t = match[0]
+    li, vi = t["columns"].index(pick.label_column), t["columns"].index(pick.value_column)
+    header = pick.value_column
+    if li == vi or not measure_matches(fact["measure"], header + " " + t["caption"], fact["thing"]):
+        return []
+    if (set(WORD.findall(header.casefold())) & {"rank", "ranking", "change", "growth"}) - set(WORD.findall(fact["measure"].casefold())):
+        return []
+    got = {}
+    for cells in t["rows"]:
+        for n in names:
+            if n not in got and li < len(cells) and vi < len(cells) and _name_in(n, cells[li]) and number_of(cells[vi]) is not None:
+                got[n] = (cells[vi].strip(), " | ".join(c for c in cells if c)[:200])
+    when = year_of(t["caption"] + " " + header)
+    base = {"url": docs[i]["url"], "title": docs[i]["title"], "unit": pick.unit or fact["unit"],
+            "date": str(when) if when else fact["period"], "from_table": t["caption"] or header,
+            "fact_identity": identity(fact)}
+    if group:
+        values = [number_of(v) for v, _ in got.values()]
+        if len(values) < max(2, (len(names) + 1) // 2):
+            return []
+        mean = sum(values) / len(values)
+        return [{**base, "item": group, "value": f"{mean:,.1f}", "computed": True,
+                 "members": {k: v for k, (v, _) in got.items()},
+                 "quote": f"{group}: unweighted mean of {len(values)} of {len(names)} members, computed from "
+                          f"the column '{header}' of {docs[i]['title']}"}]
+    return [{**base, "item": n, "value": v, "quote": q} for n, (v, q) in got.items()]
+
+
+def second_pass(client, item, missing: list[dict], http) -> tuple[list[dict], list[str], dict]:
+    """Fetch the pages whose tables hold the missing facts. Returns (docs, titles, groups)."""
+    try:
+        plan = structured(client, Second, SECOND, {"question": item.restatement,
+                                                   "missing": [describe_fact(f) + (f" · {f['period']}" if f["period"] else "")
+                                                               for f in missing]}, 500)
+    except Exception:
+        return [], [], {}
+    titles = [t.strip() for t in plan.wikipedia if t.strip()][:4]
+    pool = ThreadPoolExecutor(4)
+    try:
+        jobs = [pool.submit(_wiki_page, http, t) for t in titles]
+        done, _ = wait(jobs, timeout=12)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    docs = [j.result() for j in jobs if j in done and j.result()]
+    return docs, titles, {g.group: [m for m in g.members if m.strip()] for g in plan.groups if g.group and g.members}
+
+
+def _score(result) -> tuple:
+    if not result:
+        return (0, 0)
+    return (result.get("status") == "answered", sum(1 for f in result.get("facts") or [] if f.get("found")))
+
+
 def answer(client, question: str, item: Interpretation, http, monid=None, *, prefetched=None) -> dict | None:
+    started = time.monotonic()
+    result = _first_answer(client, question, item, http, monid, prefetched=prefetched)
+    missing = [f for f in facts_of(item) if not any(s.get("found") and s.get("thing") == f["thing"] and
+                                                     s.get("measure") == f["measure"] for s in (result or {}).get("facts") or [])]
+    prior = (result or {}).pop("_docs", []) if result else []
+    if not item or not missing or time.monotonic() - started > 50:
+        return result
+    # FLOW 4 again: the first search missed. Go to the tables that hold these facts and build the table ourselves.
+    docs, titles, groups = second_pass(client, item, missing, http)
+    if not docs:
+        return result
+    extra = []
+    for f in missing[:3]:
+        group = next((g for g in groups if _name_in(g, f["thing"]) or _name_in(f["thing"], g)), None)
+        if group:
+            extra += entity_rows(client, f, groups[group], docs, group=f["thing"])
+        else:
+            extra += entity_rows(client, f, [f["thing"]], docs)
+    again = answer_from_documents(client, question, item, prior + docs,
+                                  ((result or {}).get("tried") or []) + [f"Second look: {', '.join(titles)}"], extra=extra)
+    if again:
+        again.pop("_docs", None)
+    return again if _score(again) > _score(result) else result
+
+
+def _first_answer(client, question: str, item: Interpretation, http, monid=None, *, prefetched=None) -> dict | None:
     # A complete comparison grounded in documents already fetched for this
     # exact question does not need another search/fetch cycle. Incomplete
     # comparisons still take the normal research path.
@@ -694,7 +832,10 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
                         result["receipts"].append(receipt)
                 return result
     docs, tried = retrieve(client, question, item, http, monid)
-    return answer_from_documents(client, question, item, docs, tried)
+    result = answer_from_documents(client, question, item, docs, tried)
+    if result is not None:
+        result["_docs"] = docs
+    return result
 
 
 class Pick(Model):
@@ -714,7 +855,8 @@ PICK = ("These tables come from pages already fetched. Choose the ONE table and 
 def wants_series(item) -> bool:
     if not item:
         return False
-    if item.comparison == "over time" or item.shape == "over time":
+    # A claim relating two measures ("Bitcoin protects you from inflation") needs both series over time.
+    if item.comparison in ("over time", "relationship") or item.shape == "over time":
         return True
     s, e = item.time.start, item.time.end
     return bool(s and e and (e.year - s.year) >= 2)
@@ -769,12 +911,13 @@ def series_rows(client, item, docs: list[dict]) -> list[dict]:
     return out if len(out) >= 3 else []
 
 
-def answer_from_documents(client, question, item, docs, tried) -> dict | None:
+def answer_from_documents(client, question, item, docs, tried, extra=None) -> dict | None:
     if not docs:
         return None
     direct = literal_count_rows(item, question, docs)
     series = series_rows(client, item, docs) if wants_series(item) and not direct else []
     rows = series or direct or read(client, question, item, docs)
+    rows = rows + [r for r in (extra or []) if r not in rows]
     found, missing, rows = by_fact(item, rows)
     facts_state = [{**f, "found": f in found} for f in found + missing]
     if not rows:
