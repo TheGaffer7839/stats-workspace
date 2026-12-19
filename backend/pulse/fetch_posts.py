@@ -56,9 +56,10 @@ def fetch_topic_posts(budget, log, keywords: list[str], deadline: float) -> list
             return
         except MonidError as exc:
             log("fetch.search", keyword[:60], f"free unavailable ({exc}); trying paid")
-        # Paid fallback, inside the cap, bounded pages.
+        # Paid fallback, inside the cap: one page is enough - volume comes
+        # from the reply threads, and paid search calls are the slow part.
         cursor = None
-        for _page in range(3):
+        for _page in range(1):
             if budget_hit or time.monotonic() >= deadline:
                 return
             params = {"query": keyword}

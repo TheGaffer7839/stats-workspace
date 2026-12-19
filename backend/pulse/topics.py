@@ -71,17 +71,16 @@ KEYWORD_INSTRUCTION = (
 )
 
 CLAIM_INSTRUCTION = (
-    "Find the axis the discussion is actually arguing over: what the two "
-    "sides disagree about. Write one plain factual claim on that axis - a "
-    "statement about how much, how many, how often, how long, or how much "
-    "better, worse or costlier something is. Keep it general: the kind of "
-    "statement people on both sides would take a position on, supported or "
-    "refuted by published statistics - not a description of one specific news "
-    "event or product. The claim must stay on the discussion's own subject; "
-    "never introduce a different subject. Then phrase the same claim as a "
+    "Write the claim as the factual assertion one side of this discussion is "
+    "making - the statement the other side disputes. It must be about how "
+    "much, how many, how often, how long, or how safe, healthy, better or "
+    "costlier something is: a statement published data could confirm or "
+    "refute. Keep it general - not a description of one specific news event "
+    "or product. The claim must stay on the discussion's own subject; never "
+    "introduce a different subject, and never write a claim nobody in the "
+    "discussion would take a position on. Then phrase the same claim as a "
     "question a statistics service could check against real published data. "
-    "Use only what the discussion is actually about. No platform names, no "
-    "usernames, no quoted posts."
+    "No platform names, no usernames, no quoted posts."
 )
 
 LABEL_INSTRUCTION = (
