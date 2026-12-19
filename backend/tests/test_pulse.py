@@ -75,7 +75,8 @@ class PipelineFakes:
                     spent[1] += 1
                 else:
                     labels.append("unrelated")
-            return model(labels=[Label(label=label) for label in labels])
+            return model(labels=[Label(i=index, label=label)
+                                 for index, label in enumerate(labels)])
         raise AssertionError(f"unexpected model {model}")
 
 
@@ -185,6 +186,24 @@ def test_pipeline_fetch_gate_skips_thin_topics(tmp_path):
     # 30 posts < MIN_N: no labeling, no brain, nothing kept
     assert doc is None
     assert "unreachable" in log_text
+
+
+def test_unlabeled_posts_are_unrelated_not_repaired(monkeypatch):
+    # The model labels only some indices: the rest stay unrelated, logged.
+    def fake_structured(client, model, instruction, payload):
+        labels = [Label(i=0, label="agree"), Label(i=2, label="disagree")]
+        return model(labels=labels)
+
+    original = tm.structured
+    tm.structured = fake_structured
+    try:
+        log_lines = []
+        labels = tm.label_posts(object(), "claim", make_units(3), batch_size=10,
+                                log=lambda step, detail, outcome: log_lines.append(outcome))
+        assert labels == ["agree", "unrelated", "disagree"]
+        assert any("unlabeled" in line for line in log_lines)
+    finally:
+        tm.structured = original
 
 
 def test_pick_instruction_has_no_seeded_subjects():

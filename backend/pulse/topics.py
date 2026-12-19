@@ -33,6 +33,7 @@ class ClaimForm(Model):
 
 
 class Label(Model):
+    i: int = Field(ge=0, le=9999)   # index of the post this label is for
     label: Literal["agree", "disagree", "unrelated"]
     why: str = Field(default="", max_length=120)
 
@@ -53,7 +54,10 @@ PICK_INSTRUCTION = (
     "even when people argue about it - the argument must be about a general "
     "pattern, not the event itself. Prefer discussions whose factual core "
     "published statistics actually measure: what things cost, how often, how "
-    "much, how safe, how healthy, what works better. For each choice, "
+    "much, how safe, how healthy, what works better - the kind of thing "
+    "statistics offices and public data actually measure: prices and costs, "
+    "savings and inflation, health outcomes, safety rates, weather, "
+    "participation and standings. For each choice, "
     "describe the discussion in plain everyday words - that description is the "
     "topic - and name the trend item verbatim and its source. Up to 8, best "
     "first. If nothing in the list is worth arguing about, return an empty "
@@ -73,10 +77,11 @@ CLAIM_INSTRUCTION = (
     "better, worse or costlier something is. Keep it general: the kind of "
     "statement people on both sides would take a position on, supported or "
     "refuted by published statistics - not a description of one specific news "
-    "event or product. Then phrase the same claim as a question a statistics "
-    "service could check against real published data. Use only what the "
-    "discussion is actually about. No platform names, no usernames, no quoted "
-    "posts."
+    "event or product. The claim must stay on the discussion's own subject; "
+    "never introduce a different subject. Then phrase the same claim as a "
+    "question a statistics service could check against real published data. "
+    "Use only what the discussion is actually about. No platform names, no "
+    "usernames, no quoted posts."
 )
 
 LABEL_INSTRUCTION = (
@@ -84,7 +89,8 @@ LABEL_INSTRUCTION = (
     "takes the claim's side, 'disagree' if it takes the opposite side, "
     "'unrelated' if it does not take a position on the claim at all. Judge "
     "the post's own stance; never guess from the author or from platform. "
-    "Return exactly one label per post, in the same order as the posts."
+    "Return exactly one entry per post, each with that post's index i and "
+    "its label."
 )
 
 
@@ -121,7 +127,7 @@ def make_claim(client: Chat, pick: TopicPick, posts: list) -> ClaimForm:
     return structured(client, ClaimForm, CLAIM_INSTRUCTION,
                       {"topic": pick.topic, "trend_item": pick.item,
                        "posts": [{"text": str(getattr(p, "text", ""))[:350]}
-                                 for p in posts[:16]]})
+                                 for p in posts[:20]]})
 
 
 def label_posts(client: Chat, claim: str, posts: list, batch_size: int = 40,
@@ -143,12 +149,21 @@ def label_posts(client: Chat, claim: str, posts: list, batch_size: int = 40,
                 log("labels", f"batch {start}", f"failed ({exc}); batch dropped")
             labels.extend("unrelated" for _ in batch)
             continue
-        got = result.labels
-        if len(got) != len(batch):
-            if log:
-                log("labels", f"batch {start}",
-                    f"{len(got)} labels for {len(batch)} posts; batch dropped")
-            labels.extend("unrelated" for _ in batch)
-            continue
-        labels.extend(str(item.label) for item in got)
+        # Explicit alignment by index: a post the model did not label is
+        # marked unrelated and logged - never silently repaired.
+        by_index = {}
+        for item in result.labels:
+            if 0 <= item.i < len(batch):
+                by_index[item.i] = str(item.label)
+        missing = 0
+        for offset in range(len(batch)):
+            label = by_index.get(offset)
+            if label in ("agree", "disagree", "unrelated"):
+                labels.append(label)
+            else:
+                missing += 1
+                labels.append("unrelated")
+        if missing and log:
+            log("labels", f"batch {start}",
+                f"{missing} of {len(batch)} posts unlabeled; marked unrelated")
     return labels
