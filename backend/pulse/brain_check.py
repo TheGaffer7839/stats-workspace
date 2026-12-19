@@ -25,6 +25,15 @@ def _best_text(answer: dict) -> str:
         value = answer.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()[:300]
+    # status "analysis": the brain points at a source to check next
+    nxt = answer.get("next")
+    if isinstance(nxt, dict):
+        title = str(nxt.get("title") or "").strip()
+        url = str(nxt.get("url") or "").strip()
+        if title and url:
+            return f"No dataset verdict; the brain points to {title} ({url}) as the source to check."[:300]
+        if title or url:
+            return f"No dataset verdict; the brain points to {title or url} as the source to check."[:300]
     for key in ("caveats", "tried", "need", "options"):
         value = answer.get(key)
         if isinstance(value, str) and value.strip():

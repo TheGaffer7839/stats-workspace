@@ -333,6 +333,11 @@ def test_brain_best_text_falls_through_statuses(monkeypatch):
     assert _best_text({"caveats": ["first caveat", "second"]}) == "first caveat"
     assert _best_text({"options": "tweak this"}) == "tweak this"
     assert _best_text({}) == ""
+    nxt = _best_text({"status": "analysis", "next": {
+        "title": "The Numbers", "url": "https://www.the-numbers.com/x"}})
+    assert "The Numbers" in nxt and "the-numbers.com" in nxt
+    assert _best_text({"status": "analysis", "next": {"title": "Only"}}) == \
+        "No dataset verdict; the brain points to Only as the source to check."
 
     # an 'analysis' status with no line still yields the brain's words
     def fake_post(base_url, path, payload, timeout):

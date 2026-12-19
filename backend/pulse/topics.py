@@ -89,7 +89,8 @@ CLAIM_INSTRUCTION = (
     "ranking - phrased as one lookup a statistics service could make: "
     "'What is the rate of...?', 'What is the trend in...?', 'What is the "
     "main cause of...?'. Never phrase the question as the comparison "
-    "itself, and never join two alternatives with 'or'. No platform names, "
+    "itself: the words 'compared', 'comparison', 'than', 'between' never "
+    "appear in it, and it never joins two alternatives. No platform names, "
     "no usernames, no quoted posts."
 )
 
