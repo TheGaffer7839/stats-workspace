@@ -24,7 +24,8 @@ class TopicPicks(Model):
 
 
 class KeywordSet(Model):
-    keywords: list[str] = Field(default_factory=list, max_length=4)
+    phrases: list[str] = Field(default_factory=list, max_length=3)
+    hashtags: list[str] = Field(default_factory=list, max_length=4)
 
 
 class ClaimForm(Model):
@@ -65,9 +66,12 @@ PICK_INSTRUCTION = (
 )
 
 KEYWORD_INSTRUCTION = (
-    "Write 2 to 4 short search phrases that would find posts by ordinary people "
-    "discussing this topic on social platforms. Use the plain words of the "
-    "topic itself; add no outside subject."
+    "Write search terms that would find posts by ordinary people discussing "
+    "this topic on social platforms. Phrases: 2 to 3 short searches in the "
+    "plain words people actually type (synonyms, the names involved, how an "
+    "everyday person would phrase it). Hashtags: 2 to 4 tags people put on "
+    "such posts, with or without the #. Use only the topic's own subject; "
+    "add no outside subject."
 )
 
 CLAIM_INSTRUCTION = (
@@ -110,15 +114,21 @@ def pick_topics(client: Chat, trend_items: list) -> list[TopicPick]:
     return picks
 
 
-def keywords_for(client: Chat, topic: str) -> list[str]:
-    """Search phrases built from the topic's own words, for stage 2."""
+def keywords_for(client: Chat, topic: str) -> dict:
+    """Search terms built from the topic's own words, for stage 2:
+    {"phrases": [...], "hashtags": [...]}, deduped and capped."""
     result = structured(client, KeywordSet, KEYWORD_INSTRUCTION, {"topic": topic})
-    out: list[str] = []
-    for keyword in result.keywords:
-        keyword = str(keyword).strip()
-        if keyword and keyword not in out:
-            out.append(keyword)
-    return out[:4]
+
+    def clean(values: list[str], cap: int) -> list[str]:
+        out: list[str] = []
+        for value in values:
+            value = str(value).strip().lstrip("#")
+            if value and value.lower() not in {o.lower() for o in out}:
+                out.append(value)
+        return out[:cap]
+
+    return {"phrases": clean(result.phrases, 3),
+            "hashtags": clean(result.hashtags, 4)}
 
 
 def make_claim(client: Chat, pick: TopicPick, posts: list) -> ClaimForm:

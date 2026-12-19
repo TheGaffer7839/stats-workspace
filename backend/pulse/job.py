@@ -1,14 +1,22 @@
-"""One Pulse run, end to end, under a five-minute budget.
+"""One Pulse run, end to end, under a time budget.
 
-Stage 1: read the platforms' trending lists and pick the 2 topics ordinary
-people have opinions about. Stage 2: fetch the posts and replies about each,
-label them, compute the share in code, and run the claim through Breakpoint's
-brain. Every Monid call is logged with its cost; the run stops paying at the
+General pipeline: stage 1 reads the platforms' trending lists and picks
+the topics ordinary people have opinions about; stage 2 fetches the posts
+and replies about each, labels them, computes the share in code, and runs
+the claim through Breakpoint's brain.
+
+Fixed-topic run (owner's instruction): topics come from a file instead of
+the trending data, stage 1 is skipped, and every topic is kept with its
+real n and the brain's honest answer - no candidate cycling, no gates
+that drop a topic for being thin.
+
+Every Monid call is logged with its cost; the run stops paying at the
 cap. Posts are input only - no post text, quote or username reaches the
 output file. A run that finds nothing keeps the last good file.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -27,6 +35,7 @@ load_dotenv("/opt/stats-workspace/backend/.env")  # keys stay on the box, never 
 from llm.client import Client
 
 from pulse import brain_check
+from pulse import dig as dig_mod
 from pulse import fetch_posts
 from pulse import topics as topics_mod
 from pulse import trends as trends_mod
@@ -38,7 +47,8 @@ PULSE_FILE = VAR / "pulse.json"
 LOG_FILE = VAR / "pulse.log"
 
 RUN_BUDGET = 300.0    # five minutes, hard
-MIN_N = 50            # below this agreement sample the topic is dropped
+FIXED_RUN_BUDGET = 900.0  # the owner's fixed-topic run digs deeper
+MIN_N = 50            # general pipeline: below this agreement sample, drop
 TARGET_TOPICS = 2
 POOL_CAP = 120        # posts labelled per topic: volume, not quality
 
@@ -82,53 +92,72 @@ def write_pulse(path: Path, doc: dict) -> None:
 
 def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
          budget=None, pulse_file=None, log_file=None,
-         budget_cap: float = CAP_USD) -> int:
+         budget_cap: float = CAP_USD,
+         topics_override: list[dict] | None = None,
+         run_budget: float = RUN_BUDGET,
+         keep_all: bool = False) -> int:
+    """One run. topics_override skips stage 1 (owner-fixed topics);
+    keep_all keeps every topic with its real n and the brain's honest line."""
     started = time.monotonic()
-    deadline = started + RUN_BUDGET
+    deadline = started + run_budget
     log = RunLog(log_file)
     pulse_file = Path(pulse_file) if pulse_file else PULSE_FILE
     trends_fn = trends_fn or trends_mod.fetch_trends
-    fetch_fn = fetch_fn or fetch_posts.fetch_topic_posts
     brain_fn = brain_fn or brain_check.check
     base_url = os.environ.get("PULSE_BRAIN_URL", "http://127.0.0.1:8500")
     budget = budget if budget is not None else BudgetMonid(log=log, cap=budget_cap)
     client = llm if llm is not None else Client()
 
-    log("run.start", "", "pulse run begins")
+    def fetch(topic_keywords: dict) -> list[Post]:
+        if topics_override is not None:
+            return dig_mod.dig_topic(budget, log, topic_keywords.get("phrases", []),
+                                     topic_keywords.get("hashtags", []), deadline)
+        return (fetch_fn or fetch_posts.fetch_topic_posts)(
+            budget, log, topic_keywords.get("phrases", []), deadline)
+
+    log("run.start", "", "pulse run begins" + (" (fixed topics)" if topics_override else ""))
 
     # --- stage 1: what is trending, and what is arguable about it ---------
-    try:
-        trend_items = trends_fn(budget, log)
-    except Exception as exc:
-        log("trends", "", f"failed ({type(exc).__name__}: {str(exc)[:120]}); keeping last good file")
-        log("run.spent", f"${budget.spent:.4f}", "")
-        return 1
-    sources = sorted({item.source for item in trend_items})
-    log("trends.summary", f"{len(trend_items)} items", ", ".join(sources) or "no sources")
-    if not trend_items:
-        log("run.result", "", "no trending data this run; keeping last good file")
-        return 0
+    if topics_override is not None:
+        picks = [topics_mod.TopicPick(topic=str(t.get("topic", "")),
+                                      item=str(t.get("item") or t.get("topic", "")),
+                                      source=str(t.get("trend_source", "")))
+                 for t in topics_override if t.get("topic")]
+        log("topics.override", f"{len(picks)} topics",
+            "; ".join(p.topic[:50] for p in picks))
+    else:
+        try:
+            trend_items = trends_fn(budget, log)
+        except Exception as exc:
+            log("trends", "", f"failed ({type(exc).__name__}: {str(exc)[:120]}); keeping last good file")
+            log("run.spent", f"${budget.spent:.4f}", "")
+            return 1
+        sources = sorted({item.source for item in trend_items})
+        log("trends.summary", f"{len(trend_items)} items", ", ".join(sources) or "no sources")
+        if not trend_items:
+            log("run.result", "", "no trending data this run; keeping last good file")
+            return 0
 
-    try:
-        picks = topics_mod.pick_topics(client, trend_items)
-    except Exception as exc:
-        log("topics.pick", "", f"failed ({type(exc).__name__}: {str(exc)[:120]}); keeping last good file")
-        return 1
-    log("topics.pick", f"{len(picks)} candidates",
-        "; ".join(f"{p.topic[:50]} [{p.item[:30]}]" for p in picks))
-    if not picks:
-        log("run.result", "", "nothing arguable in today's trends; keeping last good file")
-        log("run.spent", f"${budget.spent:.4f}", "")
-        return 0
+        try:
+            picks = topics_mod.pick_topics(client, trend_items)
+        except Exception as exc:
+            log("topics.pick", "", f"failed ({type(exc).__name__}: {str(exc)[:120]}); keeping last good file")
+            return 1
+        log("topics.pick", f"{len(picks)} candidates",
+            "; ".join(f"{p.topic[:50]} [{p.item[:30]}]" for p in picks))
+        if not picks:
+            log("run.result", "", "nothing arguable in today's trends; keeping last good file")
+            log("run.spent", f"${budget.spent:.4f}", "")
+            return 0
 
     # --- stage 2: what people think, per topic ----------------------------
     kept: list[dict] = []
     budget_hit = False
     for pick in picks:
-        if len(kept) >= TARGET_TOPICS:
+        if not keep_all and len(kept) >= TARGET_TOPICS:
             break
         if time.monotonic() >= deadline:
-            log("run.budget", "", "five-minute budget reached; stopping with what was kept")
+            log("run.budget", "", "time budget reached; stopping with what was kept")
             break
         try:
             keywords = topics_mod.keywords_for(client, pick.topic)
@@ -136,7 +165,7 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
             log("keywords", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
             continue
         try:
-            posts = fetch_fn(budget, log, keywords, deadline)
+            posts = fetch(keywords)
         except BudgetExceeded:
             budget_hit = True
             log("fetch", pick.topic[:40], "budget cap reached; stopping fetches")
@@ -145,7 +174,11 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
             log("fetch", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
             continue
         log("fetch", pick.topic[:40], f"{len(posts)} posts")
-        if len(posts) < MIN_N:
+        if not posts:
+            log("fetch.empty", pick.topic[:40],
+                "no posts found on any platform; topic dropped")
+            continue
+        if not keep_all and len(posts) < MIN_N:
             log("fetch.gate", pick.topic[:40],
                 f"only {len(posts)} posts; n>={MIN_N} unreachable; next topic")
             continue
@@ -162,26 +195,33 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
             log("claim", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
             continue
         log("claim", pick.topic[:40], claim.claim[:90])
+
         labels = topics_mod.label_posts(client, claim.claim, pool, log=log,
                                         topic=pick.topic)
         agree, disagree, n, share = compute_shares(labels)
         log("labels", pick.topic[:40],
             f"agree {agree}, disagree {disagree}, "
             f"unrelated {len(labels) - n}, n {n}")
-        if n < MIN_N:
+        if n < MIN_N and not keep_all:
             log("labels.gate", pick.topic[:40], f"n {n} < {MIN_N}; next topic")
             continue
+
         platforms = sorted({p.platform for p, label in zip(pool, labels)
                             if label in ("agree", "disagree")})
 
         # The brain decides whether the claim is checkable with real data.
-        if time.monotonic() >= deadline:
+        # Fixed-topic runs keep the topic whatever the brain says, with the
+        # brain's honest line as the answer; the general pipeline drops it.
+        if time.monotonic() >= deadline and not keep_all:
             log("brain", pick.topic[:40], "budget reached; topic dropped")
             continue
         ok, line, detail = brain_fn(base_url, claim.question)
-        log("brain", pick.topic[:40], f"{detail}; kept={ok}")
-        if not ok:
+        log("brain", pick.topic[:40], f"{detail}; kept={ok or keep_all}")
+        if not ok and not keep_all:
             continue
+        if keep_all and n < MIN_N:
+            log("keep.below-target", pick.topic[:40],
+                f"n {n} < {MIN_N}; kept with the real number")
         kept.append({
             "topic": pick.topic,
             "trend_source": pick.source,
@@ -195,7 +235,7 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
 
     if not kept:
         log("run.result", "",
-            "0 topics survived the gates; keeping last good file")
+            "0 topics survived; keeping last good file")
         log("run.spent", f"${budget.spent:.4f}", "")
         return 0
 
@@ -212,4 +252,22 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description="One Pulse run.")
+    parser.add_argument("--topics-file", default=None,
+                        help="JSON file of owner-fixed topics; skips stage 1")
+    parser.add_argument("--run-budget", type=float, default=RUN_BUDGET,
+                        help="seconds the run may take (default 300)")
+    parser.add_argument("--keep-all", action="store_true",
+                        help="keep every topic with its real n and the brain's honest line")
+    parser.add_argument("--cap", type=float, default=CAP_USD,
+                        help="per-run paid budget in dollars (default 0.10)")
+    args = parser.parse_args()
+
+    topics_override = None
+    if args.topics_file:
+        topics_override = json.loads(Path(args.topics_file).read_text(encoding="utf-8"))
+
+    raise SystemExit(main(topics_override=topics_override,
+                          run_budget=args.run_budget,
+                          keep_all=args.keep_all,
+                          budget_cap=args.cap))

@@ -33,11 +33,15 @@ def check(base_url: str, question: str, timeout: float = 100.0) -> tuple[bool, s
         answer = _post(base_url, "/brain/answer",
                        {"source_id": source.get("source_id")}, timeout)
         status = answer.get("status")
+        # The brain's own words travel with every outcome: when it cannot
+        # check the claim, its honest line is the answer, not a blank.
+        honest = str(answer.get("line") or answer.get("answer")
+                     or answer.get("message") or "")[:300]
         if status != "answered":
-            return False, "", f"brain status {status!r}"
+            return False, honest, f"brain status {status!r}"
         rows = (answer.get("table") or {}).get("rows") or answer.get("rows") or []
         if not rows:
-            return False, "", "answered but no data rows"
+            return False, honest or "", "answered but no data rows"
         return True, str(answer.get("line") or "")[:300], "answered with data rows"
     except Exception as exc:  # a brain failure drops the topic, it never crashes the run
         return False, "", f"{type(exc).__name__}: {str(exc)[:120]}"

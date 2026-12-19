@@ -118,10 +118,13 @@ def test_pick_topics_requires_items_from_the_trending_data(monkeypatch):
 def test_keywords_deduped_and_capped(monkeypatch):
     def fake_structured(client, model, instruction, payload):
         assert payload == {"topic": "the topic"}
-        return model(keywords=["one", "one", "two", "three"])
+        return model(phrases=["one", "one", "two"],
+                     hashtags=["#a", "A", "b", "c"])
 
     monkeypatch.setattr(tm, "structured", fake_structured)
-    assert tm.keywords_for(object(), "the topic") == ["one", "two", "three"]
+    result = tm.keywords_for(object(), "the topic")
+    assert result["phrases"] == ["one", "two"]      # deduped
+    assert result["hashtags"] == ["a", "b", "c"]  # # stripped, case-deduped
 
 
 def test_pick_instruction_has_no_seeded_subjects():

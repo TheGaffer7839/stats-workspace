@@ -7,6 +7,8 @@ import json
 import pytest
 
 import pulse.topics as tm
+from pulse import brain_check
+from pulse import dig as dig_mod
 from pulse import job
 from pulse.monid_budget import BudgetExceeded
 from pulse.posts import Post
@@ -55,7 +57,7 @@ class PipelineFakes:
         if model is tm.TopicPicks:
             return model(picks=list(self.picks))
         if model is tm.KeywordSet:
-            return model(keywords=["kw about the topic"])
+            return model(phrases=["kw about the topic"], hashtags=["#tag"])
         if model is tm.ClaimForm:
             return model(claim=f"Claim about {payload['topic']}",
                          question=f"Do most people agree that {payload['topic']}?")
@@ -204,6 +206,62 @@ def test_unlabeled_posts_are_unrelated_not_repaired(monkeypatch):
         assert any("unlabeled" in line for line in log_lines)
     finally:
         tm.structured = original
+
+
+def test_fixed_topics_keep_all_with_real_n_and_honest_line(tmp_path, monkeypatch):
+    # Owner-fixed topics: stage 1 skipped, no cycling, every topic kept
+    # with its real n and the brain's honest line when it cannot check.
+    topics = [{"topic": "Topic one", "trend_source": "tiktok"},
+              {"topic": "Topic two", "trend_source": "threads"},
+              {"topic": "Topic three", "trend_source": "threads"}]
+    pulse_file = tmp_path / "pulse.json"
+    log_file = tmp_path / "pulse.log"
+    fakes = PipelineFakes(picks=[], label_plan={"*": (20, 10)})
+    budget = FakeBudget(spent=0.004)
+
+    def fake_brain(base_url, question, timeout=100.0):
+        return False, "I could not find a published statistic for this.", "brain status 'missing'"
+
+    def never_trends(budget_arg, log):
+        raise AssertionError("stage 1 must not run for fixed topics")
+
+    monkeypatch.setattr(dig_mod, "dig_topic",
+                        lambda b, l, ph, ht, dl: make_units(80))
+
+    original = tm.structured
+    tm.structured = fakes
+    try:
+        code = job.main(trends_fn=never_trends, llm=object(), brain_fn=fake_brain,
+                        budget=budget, pulse_file=pulse_file, log_file=log_file,
+                        topics_override=topics, keep_all=True)
+    finally:
+        tm.structured = original
+    doc = json.loads(pulse_file.read_text())
+    assert code == 0
+    assert len(doc["topics"]) == 3
+    for topic in doc["topics"]:
+        assert topic["n"] == 30          # real n, below target, kept anyway
+        assert topic["share_agree"] == pytest.approx(round(20 / 30, 4))
+        assert topic["answer_line"] == "I could not find a published statistic for this."
+        assert "kw about the topic" not in json.dumps(topic)  # no post text out
+    assert doc["topics"][0]["trend_source"] == "tiktok"
+    assert doc["topics"][1]["trend_source"] == "threads"
+
+
+def test_brain_returns_honest_line_when_missing(monkeypatch):
+    def fake_post(base_url, path, payload, timeout):
+        if path == "/brain/interpret":
+            return {"decision_id": "d1", "reading": {}}
+        if path == "/brain/source":
+            return {"source_id": "s1"}
+        return {"status": "missing",
+                "line": "I could not find a published statistic for this."}
+
+    monkeypatch.setattr(brain_check, "_post", fake_post)
+    ok, line, detail = brain_check.check("http://x", "q")
+    assert ok is False
+    assert line == "I could not find a published statistic for this."
+    assert "missing" in detail
 
 
 def test_pick_instruction_has_no_seeded_subjects():
