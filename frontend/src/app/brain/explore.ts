@@ -80,9 +80,10 @@ export function explorable(data: DataTable | null | undefined, chartKind?: strin
   const [ti, di, vi, ui, si, qi, li] = ["thing", "date", "value", "unit", "source", "quote", "url"].map(col);
   if (ti < 0 || vi < 0) return null;
   const byThing = new Map<string, Point[]>();
-  let unit = "";
+  // A row with no unit takes the answer's unit, so "151 feet 1 inch (46 meters)" next to "324 m" reads 46.
+  let unit = ui >= 0 ? String(data.rows.map(r => r[ui]).find(u => u && String(u).trim()) ?? "") : "";
   for (const row of data.rows) {
-    const v = parseValue(row[vi], ui >= 0 ? String(row[ui] ?? "") : "");
+    const v = parseValue(row[vi], (ui >= 0 && String(row[ui] ?? "").trim()) || unit);
     if (!v) continue;
     const thing = String(row[ti] ?? "").trim() || "Value";
     const x = di >= 0 ? parseDate(row[di]) : null;
