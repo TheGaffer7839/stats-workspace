@@ -248,6 +248,68 @@ def test_fixed_topics_keep_all_with_real_n_and_honest_line(tmp_path, monkeypatch
     assert doc["topics"][1]["trend_source"] == "threads"
 
 
+def test_fixed_run_reuses_cached_pool(tmp_path, monkeypatch):
+    # keep_all runs reuse a cached pool for the same topic; the general
+    # pipeline always fetches fresh.
+    import dataclasses as dc
+    from pulse.posts import Post
+    topics = [{"topic": "Cached topic", "trend_source": "x-trends"}]
+    pulse_file = tmp_path / "pulse.json"
+    fakes = PipelineFakes(picks=[], label_plan={"*": (30, 20)})
+    budget = FakeBudget(spent=0.0)
+
+    def fail_dig(b, l, ph, ht, dl):
+        raise AssertionError("cached pool must skip digging")
+
+    monkeypatch.setattr(dig_mod, "dig_topic", fail_dig)
+    monkeypatch.setattr(job, "VAR", tmp_path)
+    pick = TopicPick(topic="Cached topic", item="Cached topic", source="x-trends")
+    cache = job.pool_cache_path(pick)
+    cache.write_text(json.dumps([dc.asdict(p) for p in make_units(80)]))
+
+    original = tm.structured
+    tm.structured = fakes
+    try:
+        code = job.main(llm=object(),
+                        brain_fn=lambda u, q, timeout=100.0: (True, "400 of 500", "rows"),
+                        budget=budget, pulse_file=pulse_file, log_file=tmp_path / "l.log",
+                        topics_override=topics, keep_all=True)
+    finally:
+        tm.structured = original
+    assert code == 0
+    doc = json.loads(pulse_file.read_text())
+    assert doc["topics"][0]["n"] == 50  # 30 agree + 20 disagree from the cache
+
+
+def test_general_pipeline_ignores_pool_cache(tmp_path, monkeypatch):
+    import dataclasses as dc
+    from pulse.posts import Post
+    monkeypatch.setattr(job, "VAR", tmp_path)
+    pick = TopicPick(topic="Fresh topic", item="Iowa", source="x-trends")
+    cache = job.pool_cache_path(pick)
+    cache.write_text(json.dumps([dc.asdict(p) for p in make_units(80)]))
+
+    calls = []
+
+    def fake_fetch(budget_arg, log, keywords, deadline):
+        calls.append(keywords)
+        return make_units(80)
+
+    picks = [TopicPick(topic="Fresh topic", item="Iowa", source="x-trends")]
+    fakes = PipelineFakes(picks, {"*": (30, 20)})
+    original = tm.structured
+    tm.structured = fakes
+    try:
+        code = job.main(trends_fn=lambda b, log: [IOWA], fetch_fn=fake_fetch, llm=object(),
+                        brain_fn=lambda u, q, timeout=100.0: (True, "x", "rows"),
+                        budget=FakeBudget(), pulse_file=tmp_path / "p.json",
+                        log_file=tmp_path / "l.log")
+    finally:
+        tm.structured = original
+    assert code == 0
+    assert calls, "general pipeline must fetch, not read the cache"
+
+
 def test_brain_returns_honest_line_when_missing(monkeypatch):
     def fake_post(base_url, path, payload, timeout):
         if path == "/brain/interpret":

@@ -75,16 +75,17 @@ KEYWORD_INSTRUCTION = (
 )
 
 CLAIM_INSTRUCTION = (
-    "Write the claim as the factual assertion one side of this discussion is "
-    "making - the statement the other side disputes. It must be about how "
-    "much, how many, how often, how long, or how safe, healthy, better or "
-    "costlier something is: a statement published data could confirm or "
-    "refute. Keep it general - not a description of one specific news event "
-    "or product. The claim must stay on the discussion's own subject; never "
-    "introduce a different subject, and never write a claim nobody in the "
-    "discussion would take a position on. Then phrase the same claim as a "
-    "question a statistics service could check against real published data. "
-    "No platform names, no usernames, no quoted posts."
+    "Write the claim as one side's factual assertion in this discussion - "
+    "the statement the other side disputes. It must name one measurable "
+    "thing: how much, how many, how often, how long, or by how much "
+    "something rises, falls or differs - a quantity published data could "
+    "confirm or refute. Never write a vague verdict (safe, unsafe, right, "
+    "wrong, a scam) without the measurable quantity behind it. Keep it "
+    "general - not a description of one specific news event or product - "
+    "and stay on the discussion's own subject. The question asks for "
+    "exactly one quantity: a single number a statistics service could look "
+    "up, never two alternatives joined by 'or'. No platform names, no "
+    "usernames, no quoted posts."
 )
 
 LABEL_INSTRUCTION = (

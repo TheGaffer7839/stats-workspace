@@ -16,7 +16,12 @@ from evidence.monid import MonidError
 from .monid_budget import BudgetExceeded
 from .posts import Post, generic_post, sft_post, scrapecreators_post, tiktok_url, twitterdata_post
 
-POOL_TARGET = 220     # stop digging once this many posts are in hand
+POOL_TARGET = 200     # global backstop: stop digging at this many posts
+
+# Per-platform quotas: every platform gets a turn, so one chatty platform
+# (X's cached search + reply threads) cannot crowd the rest out.
+QUOTAS = {"x": 60, "reddit": 30, "youtube": 20, "tiktok": 30,
+          "instagram": 20, "threads": 30, "facebook": 15}
 
 
 class Dig:
@@ -27,6 +32,10 @@ class Dig:
         self.posts: list[Post] = []
         self.seen: set[str] = set()
         self.budget_hit = False
+        self.counts: dict[str, int] = {}
+
+    def plat_full(self, platform: str) -> bool:
+        return self.counts.get(platform, 0) >= QUOTAS.get(platform, 20)
 
     # -- plumbing ----------------------------------------------------------
     @property
@@ -38,6 +47,7 @@ class Dig:
         if post.text.strip() and key not in self.seen:
             self.seen.add(key)
             self.posts.append(post)
+            self.counts[post.platform] = self.counts.get(post.platform, 0) + 1
 
     def call(self, provider: str, endpoint: str, inputs: dict, where: str | None = None):
         """One Monid call; MonidError/BudgetExceeded become log lines."""
@@ -56,7 +66,7 @@ class Dig:
     # -- per-platform digging ----------------------------------------------
     def dig_x(self, phrases: list[str]) -> None:
         for phrase in phrases[:3]:
-            if self.full:
+            if self.full or self.plat_full("x"):
                 return
             out = self.call("sft", "/free/x/search", {"query": phrase, "limit": 10})
             items = (out or {}).get("posts") or []
@@ -79,7 +89,7 @@ class Dig:
         tops = sorted((p for p in self.posts if p.platform == "x" and not p.is_reply),
                       key=lambda p: p.engagement, reverse=True)[:4]
         for post in tops:
-            if self.full:
+            if self.full or self.plat_full("x"):
                 return
             tweet_id = post.url.split("/status/")[-1].split("?")[0] if "/status/" in post.url else ""
             if not tweet_id:
@@ -103,7 +113,7 @@ class Dig:
     def dig_reddit(self, phrases: list[str]) -> None:
         seeds: list[str] = []
         for phrase in phrases[:2]:
-            if self.full:
+            if self.full or self.plat_full("reddit"):
                 return
             out = self.call("sft", "/free/reddit/search",
                             {"query": phrase, "sort": "top", "postedWithin": "this-month", "limit": 25})
@@ -116,7 +126,7 @@ class Dig:
                         seeds.append(str(url))
             self.log("dig.reddit", phrase[:50], f"{len(items)} posts (free)")
         for url in seeds[:4]:
-            if self.full:
+            if self.full or self.plat_full("reddit"):
                 return
             out = self.call("sft", "/free/reddit/comments", {"post": url, "limit": 25})
             comments = (out or {}).get("comments") or []
@@ -128,7 +138,7 @@ class Dig:
     def dig_youtube(self, phrases: list[str]) -> None:
         seeds: list[str] = []
         for phrase in phrases[:1]:
-            if self.full:
+            if self.full or self.plat_full("youtube"):
                 return
             out = self.call("sft", "/free/youtube/search", {"query": phrase, "limit": 10})
             items = (out or {}).get("videos") or []
@@ -140,7 +150,7 @@ class Dig:
                         seeds.append(str(url))
             self.log("dig.youtube", phrase[:50], f"{len(items)} videos (free)")
         for url in seeds[:3]:
-            if self.full:
+            if self.full or self.plat_full("youtube"):
                 return
             out = self.call("sft", "/free/youtube/comments", {"video": url, "limit": 20})
             comments = (out or {}).get("comments") or []
@@ -152,7 +162,7 @@ class Dig:
     def dig_tiktok(self, hashtags: list[str]) -> None:
         seeds: list[str] = []
         for tag in hashtags[:2]:
-            if self.full:
+            if self.full or self.plat_full("tiktok"):
                 return
             out = self.call("litescrape", "/tiktok/search-hashtag",
                             {"hashtag": tag.lstrip("#"), "count": 12}, "queryParams")
@@ -167,7 +177,7 @@ class Dig:
                         seeds.append(url)
             self.log("dig.tiktok", tag[:40], f"{len(items)} videos (paid)")
         for url in seeds[:4]:
-            if self.full:
+            if self.full or self.plat_full("tiktok"):
                 return
             out = self.call("sft", "/free/tiktok/comments", {"video": url, "limit": 20})
             comments = (out or {}).get("comments") or []
@@ -179,7 +189,7 @@ class Dig:
     def dig_instagram(self, phrases: list[str]) -> None:
         seeds: list[str] = []
         for phrase in phrases[:1]:
-            if self.full:
+            if self.full or self.plat_full("instagram"):
                 return
             out = self.call("litescrape", "/instagram/search-popular", {"query": phrase}, "queryParams")
             items = (out or {}).get("posts") or (out or {}).get("items") or (out or {}).get("results") or []
@@ -191,7 +201,7 @@ class Dig:
                         seeds.append(str(url))
             self.log("dig.instagram", phrase[:50], f"{len(items)} posts (paid)")
         for url in seeds[:2]:
-            if self.full:
+            if self.full or self.plat_full("instagram"):
                 return
             out = self.call("sft", "/free/instagram/comments", {"post": url, "limit": 30})
             comments = (out or {}).get("comments") or []
@@ -203,7 +213,7 @@ class Dig:
     def dig_threads(self, phrases: list[str]) -> None:
         seeds: list[str] = []
         for phrase in phrases[:1]:
-            if self.full:
+            if self.full or self.plat_full("threads"):
                 return
             out = self.call("scrapecreators", "/threads/search", {"query": phrase}, "queryParams")
             download = ((out or {}).get("data") or {}).get("download_link")
@@ -218,7 +228,7 @@ class Dig:
                             seeds.append(str(url))
             self.log("dig.threads", phrase[:50], f"{len(seeds)} posts (paid)")
         for url in seeds[:3]:
-            if self.full:
+            if self.full or self.plat_full("threads"):
                 return
             out = self.call("everyinfra", "/threads/comments", {"url": url, "limit": 10})
             comments = (out or {}).get("results") or []
@@ -229,7 +239,7 @@ class Dig:
 
     def dig_facebook(self, hashtags: list[str]) -> None:
         for tag in hashtags[:1]:
-            if self.full:
+            if self.full or self.plat_full("facebook"):
                 return
             out = self.call("litescrape", "/facebook/hashtag-posts",
                             {"tag": tag.lstrip("#"), "limit": 10}, "queryParams")

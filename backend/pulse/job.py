@@ -17,6 +17,8 @@ output file. A run that finds nothing keeps the last good file.
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import hashlib
 import json
 import os
 import sys
@@ -80,6 +82,15 @@ def compute_shares(labels: list[str]) -> tuple[int, int, int, float]:
     n = agree + disagree
     share = agree / n if n else 0.0
     return agree, disagree, n, share
+
+
+def pool_cache_path(pick) -> Path:
+    """Where a topic's fetched pool is kept for QA and cheap re-runs.
+
+    var/ is gitignored: post text stays on the box, never in the output.
+    """
+    key = hashlib.sha1(f"{pick.topic}|{pick.source}".encode()).hexdigest()[:10]
+    return VAR / f"pulse_pool_{key}.json"
 
 
 def write_pulse(path: Path, doc: dict) -> None:
@@ -159,20 +170,39 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
         if time.monotonic() >= deadline:
             log("run.budget", "", "time budget reached; stopping with what was kept")
             break
-        try:
-            keywords = topics_mod.keywords_for(client, pick.topic)
-        except Exception as exc:
-            log("keywords", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
-            continue
-        try:
-            posts = fetch(keywords)
-        except BudgetExceeded:
-            budget_hit = True
-            log("fetch", pick.topic[:40], "budget cap reached; stopping fetches")
-            break
-        except Exception as exc:
-            log("fetch", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
-            continue
+        # Fixed-topic runs reuse a cached pool (same topic, same box);
+        # the general pipeline always fetches fresh.
+        cache = pool_cache_path(pick)
+        posts: list[Post] | None = None
+        if keep_all and cache.exists():
+            try:
+                posts = [Post(**row) for row in json.loads(cache.read_text(encoding="utf-8"))]
+            except Exception:
+                posts = None
+            if posts:
+                log("fetch.cache", pick.topic[:40], f"{len(posts)} posts (cached pool)")
+
+        if posts is None:
+            try:
+                keywords = topics_mod.keywords_for(client, pick.topic)
+            except Exception as exc:
+                log("keywords", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
+                continue
+            try:
+                posts = fetch(keywords)
+            except BudgetExceeded:
+                budget_hit = True
+                log("fetch", pick.topic[:40], "budget cap reached; stopping fetches")
+                break
+            except Exception as exc:
+                log("fetch", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
+                continue
+            try:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_text(json.dumps([dataclasses.asdict(p) for p in posts],
+                                            ensure_ascii=False), encoding="utf-8")
+            except (OSError, TypeError):
+                pass  # the cache is a convenience, never a requirement
         log("fetch", pick.topic[:40], f"{len(posts)} posts")
         if not posts:
             log("fetch.empty", pick.topic[:40],
