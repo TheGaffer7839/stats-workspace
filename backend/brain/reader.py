@@ -1034,8 +1034,8 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     missing = [f for f in facts_of(item) if not any(s.get("found") and s.get("thing") == f["thing"] and
                                                      s.get("measure") == f["measure"] for s in (result or {}).get("facts") or [])]
     prior = (result or {}).pop("_docs", []) if result else []
-    if not item or not missing or time.monotonic() - started > 95:
-        return result
+    if not item or not missing or time.monotonic() - started > 95 or (result or {}).get("dig"):
+        return result      # the dig already ran its own rounds on the gaps
     # FLOW 4 again: the first search missed. Go to the tables that hold these facts and build the table ourselves.
     fred: list[dict] = []
     docs, titles, groups = second_pass(client, item, missing, http, monid)
@@ -1092,6 +1092,24 @@ def _first_answer(client, question: str, item: Interpretation, http, monid=None,
                     if receipt not in result["receipts"]:
                         result["receipts"].append(receipt)
                 return result
+    from . import findings
+    if item and findings.enabled():
+        # The research dig replaces the one-search retrieve: it pulls everything pertinent, then the
+        # brain tries its NUMBERS path on the pages read and falls back to FINDINGS from the evidence.
+        try:
+            pile = findings.run(question, item)
+        except Exception:  # noqa: BLE001 - a broken dig must not sink the question; the old retrieve still runs
+            pile = None
+        if pile is not None:
+            docs, tried = pile.get("docs") or [], findings.tried(pile)
+            result = answer_from_documents(client, question, item, docs, tried) if docs else None
+            complete = bool(result and result.get("status") == "answered"
+                            and all(f.get("found") for f in result.get("facts") or []))
+            if not complete:
+                result = findings.answer(client, question, item, pile) or result or findings.inconclusive(question, item, pile)
+            result["dig"] = findings.view(pile)
+            result["_docs"] = docs
+            return result
     docs, tried = retrieve(client, question, item, http, monid)
     result = answer_from_documents(client, question, item, docs, tried)
     if result is not None:

@@ -10,8 +10,11 @@ import io
 import json
 import os
 import re
+import tempfile
 import threading
+import time
 import urllib.parse
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import urllib.request
 from pathlib import Path
 
@@ -23,6 +26,20 @@ UA = "Breakpoint/1.0 (research dig; public data)"
 # Paid endpoints we use, with the price Monid quoted when they were inspected (USD per call).
 GOOGLE = ("litescrape", "/google/search", 0.00015)
 PAGE = ("litescrape", "/web/fetch", 0.00015)
+PAGE2 = ("dataforseo", "/onpage/content-parsing", 0.00015)
+
+CACHE = Path(os.getenv("DIG_CACHE_DIR") or (Path(tempfile.gettempdir()) / "breakpoint-dig"))
+
+
+def _cached_get(name: str, url: str, max_age_s: float = 7 * 86400) -> bytes:
+    """Big, slow-changing catalogues (World Bank indicator list, OWID sitemap) are kept on disk for a week."""
+    f = CACHE / name
+    if f.exists() and time.time() - f.stat().st_mtime < max_age_s:
+        return f.read_bytes()
+    data = _get(url, 60, 40_000_000)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(data)
+    return data
 
 
 def _monid_key() -> str:
@@ -59,7 +76,7 @@ class Budget:
                 self.halted = f"cost {actual} above quoted {reserved}"
 
 
-def _paid(budget: Budget, endpoint: tuple, inputs: dict, timeout: float = 60) -> dict | None:
+def _paid(budget: Budget, endpoint: tuple, inputs: dict, timeout: float = 60):
     provider, path, price = endpoint
     key = _monid_key()
     if not key or not budget.take(price):
@@ -76,7 +93,7 @@ def _paid(budget: Budget, endpoint: tuple, inputs: dict, timeout: float = 60) ->
     budget.settle(price, (out.get("cost") or {}).get("value"))
     if out.get("status") != "COMPLETED":
         return None
-    return out.get("output") if isinstance(out.get("output"), dict) else None
+    return out.get("output") if isinstance(out.get("output"), (dict, list)) else None
 
 
 _FREE = threading.local()
@@ -102,7 +119,7 @@ def _words(s: str) -> set[str]:
 
 def google(q: str, budget: Budget, **_) -> list[dict]:
     out = _paid(budget, GOOGLE, {"queryParams": {"q": q, "num": 10}})
-    if out is None:
+    if not isinstance(out, dict):
         return web_free(q)
     found = [{"tool": "google", "title": r.get("title") or r.get("link"), "url": r.get("link"),
               "snippet": r.get("snippet") or ""} for r in out.get("organic_results") or [] if public_url(r.get("link") or "")]
@@ -148,7 +165,7 @@ _WB_LOCK = threading.Lock()
 def worldbank(q: str, *_, countries=None, **__) -> list[dict]:
     with _WB_LOCK:
         if not _WB:
-            rows = json.loads(_get("https://api.worldbank.org/v2/indicator?format=json&per_page=30000&source=2", 60))[1]
+            rows = json.loads(_cached_get("wb_indicators.json", "https://api.worldbank.org/v2/indicator?format=json&per_page=30000&source=2"))[1]
             _WB.update({r["id"]: r["name"] for r in rows})
     want = _words(q)
     best = sorted(_WB.items(), key=lambda kv: -len(want & _words(kv[1])))[:2]
@@ -176,7 +193,7 @@ _OWID_LOCK = threading.Lock()
 def owid(q: str, *_, countries=None, **__) -> list[dict]:
     with _OWID_LOCK:
         if not _OWID:
-            xml = _get("https://ourworldindata.org/sitemap.xml", 60).decode("utf-8", "ignore")
+            xml = _cached_get("owid_sitemap.xml", "https://ourworldindata.org/sitemap.xml").decode("utf-8", "ignore")
             _OWID.extend(dict.fromkeys(re.findall(r"https://ourworldindata\.org/grapher/([a-z0-9-]+)", xml)))
     want = _words(q)
     best = sorted(_OWID, key=lambda s: -len(want & set(s.split("-"))))[:2]
@@ -237,31 +254,82 @@ def _markdown_text(md: str) -> str:
     return re.sub(r"[ \t]+", " ", md)
 
 
-def fetch(result: dict, budget: Budget) -> tuple[dict | None, list[str]]:
-    """Open one result. Tries, in order: data already returned by an API; a direct fetch (allow-listed
-    official/reference hosts only); Monid's paid browser fetch (handles PDFs, overlays, bot checks);
-    Monid's free fetch. Returns the document (or None) and what each attempt did."""
-    url, tried = result["url"], []
+def _flatten(node) -> list[str]:
+    """All 'text' strings in a nested content-parsing result, in page order."""
+    out = []
+    if isinstance(node, dict):
+        if isinstance(node.get("text"), str):
+            out.append(node["text"])
+        for k, v in node.items():
+            if k != "text":
+                out += _flatten(v)
+    elif isinstance(node, list):
+        for v in node:
+            out += _flatten(v)
+    return out
+
+
+def _via_direct(url: str) -> tuple[str, dict | None]:
+    if not trusted(url) or url.lower().split("?")[0].endswith(".pdf"):
+        return "direct", None
+    page = _direct(url)
+    return "direct", ({"url": page["url"], "title": page.get("title"), "text": page["text"], "kind": "page"}
+                      if page and len(page["text"]) > 400 else None)
+
+
+def _via_browser(url: str, budget: Budget) -> tuple[str, dict | None]:
+    out = _paid(budget, PAGE, {"queryParams": {"timeout": 25}, "body": {"url": url, "remove_overlay": True}}, timeout=35)
+    if not isinstance(out, dict) or out.get("target_status") not in (None, 200):
+        return "browser", None
+    text = _markdown_text(str(out.get("content") or ""))
+    return "browser", ({"url": out.get("final_url") or url, "title": out.get("title"), "text": text[:200000],
+                        "kind": "pdf" if out.get("num_pages") else "page"} if len(text) > 400 else None)
+
+
+def _via_parser(url: str, budget: Budget) -> tuple[str, dict | None]:
+    out = _paid(budget, PAGE2, {"body": {"url": url}}, timeout=35)
+    tasks = out if isinstance(out, list) else ((out.get("result") or out.get("tasks") or [out]) if isinstance(out, dict) else [])
+    items = [i for t in tasks if isinstance(t, dict) for i in (t.get("items") or [])]
+    item = next((i for i in items if isinstance(i, dict) and i.get("status_code") in (None, 200)), None)
+    if not item:
+        return "parser", None
+    text = "\n".join(_flatten(item.get("page_content") or {}))
+    return "parser", ({"url": url, "title": None, "text": text[:200000], "kind": "page"} if len(text) > 400 else None)
+
+
+def fetch(result: dict, budget: Budget, timeout: float = 30) -> tuple[dict | None, list[str]]:
+    """Open one result. Data already returned by an API is used as is. Otherwise three endpoints race:
+    a direct fetch (allow-listed official/reference hosts only), Monid's browser fetch (PDFs, overlays,
+    bot checks) and Monid's content parser; the first readable page wins. Monid's free fetch is the last
+    resort. Returns the document (or None) and what each attempt did."""
+    url = result["url"]
     if result.get("doc"):
         return {**result, "text": result["doc"]["text"], "kind": result["doc"].get("kind", "data")}, ["api: ok"]
     if not public_url(url):
         return None, ["not a public URL"]
-    if trusted(url) and not url.lower().split("?")[0].endswith(".pdf"):
-        page = _direct(url)
-        if page and len(page["text"]) > 400:
-            return {**result, "url": page["url"], "text": page["text"], "kind": "page"}, ["direct: ok"]
-        tried.append("direct: failed or blocked")
-    out = _paid(budget, PAGE, {"queryParams": {"timeout": 40}, "body": {"url": url, "remove_overlay": True}}, timeout=55)
-    if out is None:
-        tried.append("browser fetch: " + ("budget used up" if budget.halted or budget.spent >= budget.cap else "failed"))
-    else:
-        text = _markdown_text(str(out.get("content") or ""))
-        status = out.get("target_status")
-        if len(text) > 400 and (status in (None, 200)):
-            kind = "pdf" if out.get("num_pages") else "page"
-            return {**result, "url": out.get("final_url") or url, "title": out.get("title") or result["title"],
-                    "text": text[:200000], "kind": kind}, tried + ["browser fetch: ok"]
-        tried.append(f"browser fetch: empty or HTTP {status}")
+    tried: list[str] = []
+    pool = ThreadPoolExecutor(3)
+    try:
+        jobs = {pool.submit(_via_direct, url)}
+        if not budget.halted and budget.spent < budget.cap:
+            jobs |= {pool.submit(_via_browser, url, budget), pool.submit(_via_parser, url, budget)}
+        end = time.monotonic() + timeout
+        while jobs and time.monotonic() < end:
+            done, jobs = wait(jobs, timeout=max(0, end - time.monotonic()), return_when=FIRST_COMPLETED)
+            for j in done:
+                try:
+                    via, doc = j.result()
+                except Exception:  # noqa: BLE001
+                    via, doc = "endpoint", None
+                if doc:
+                    return {**result, **{k: v for k, v in doc.items() if v}}, tried + [f"{via}: ok"]
+                tried.append(f"{via}: failed")
+        if jobs:
+            tried.append("paid endpoints: timed out")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if budget.halted or budget.spent >= budget.cap:
+        tried.append("budget used up")
     try:
         got = _free().fetch([url], prose=True)
         docs = got.get("documents") or []

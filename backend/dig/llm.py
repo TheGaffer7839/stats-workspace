@@ -36,7 +36,7 @@ def model_name() -> str:
     return os.getenv("DIG_LLM_MODEL") or DEFAULT_MODEL
 
 
-def ask(system: str, payload: dict, max_tokens: int = 3000, timeout: float = 90) -> dict:
+def ask(system: str, payload: dict, max_tokens: int = 3000, timeout: float = 45) -> dict:
     """One JSON-in, JSON-out call. Retries twice; raises DigModelError on failure."""
     base, key, model = _config()
     body = {"model": model, "response_format": {"type": "json_object"}, "reasoning_effort": "none",

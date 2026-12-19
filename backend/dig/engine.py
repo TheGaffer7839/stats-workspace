@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import llm, sources, tools
 
@@ -72,7 +72,7 @@ READ = (
     "low = background), supports_or_contradicts (supports|contradicts|mixed|null). Unknown = null. Never "
     "use outside knowledge or invent numbers. Also list leads: named reports, surveys, datasets, tables or "
     "organisations this page cites that would hold better evidence for a need, each with a search query "
-    "to find it. JSON: {\"records\": [...] (at most 8), \"leads\": [{\"need\": int, \"name\": str, "
+    "to find it. Never write a record that only says the page lacks something. JSON: {\"records\": [...] (at most 8), \"leads\": [{\"need\": int, \"name\": str, "
     "\"query\": str}] (at most 4)}. If nothing is pertinent return empty lists.")
 
 ASSESS = (
@@ -115,7 +115,7 @@ def _passages(text: str, terms: set[str], limit: int = 15000) -> str:
 
 class Dig:
     def __init__(self, claim: str, reading: dict | None = None, *, budget_usd: float = 0.02,
-                 deadline_s: float = 240, rounds: int = 3):
+                 deadline_s: float = 150, rounds: int = 3):
         self.claim, self.reading = claim, reading or {}
         self.budget = tools.Budget(budget_usd)
         self.end = time.monotonic() + deadline_s
@@ -134,6 +134,8 @@ class Dig:
         self.opened: set[str] = set()
         self.errors: list[str] = []
         self.rounds_run = 0
+        self.docs: list[dict] = []            # pages read, kept for the brain's own table reading
+        self.timings: dict[str, float] = {}
 
     # -------------------------------------------------------------- steps
     def _time_left(self) -> float:
@@ -178,13 +180,23 @@ class Dig:
         def one(s):
             found, err = tools.search(s["tool"], s["query"], self.budget, s["countries"])
             return s, found, err
-        with ThreadPoolExecutor(8) as pool:
-            for s, found, err in pool.map(one, todo):
-                s.update({"results": len(found), "error": err})
+        pool = ThreadPoolExecutor(12)
+        try:
+            jobs = [pool.submit(one, s) for s in todo]
+            done, _ = wait(jobs, timeout=max(5, min(25, self._time_left() - 20)))
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        for s, j in zip(todo, jobs):
+            if j not in done:
+                s.update({"results": 0, "error": "out of time"})
                 self.searches.append(s)
-                for f in found:
-                    if f.get("url") and f["url"] not in self.results:
-                        self.results[f["url"]] = {**f, "need": s["need"], "query": s["query"]}
+                continue
+            s, found, err = j.result()
+            s.update({"results": len(found), "error": err})
+            self.searches.append(s)
+            for f in found:
+                if f.get("url") and f["url"] not in self.results:
+                    self.results[f["url"]] = {**f, "need": s["need"], "query": s["query"]}
 
     def pick(self, n: int) -> list[dict]:
         fresh = [r for u, r in self.results.items() if u not in self.opened]
@@ -208,7 +220,7 @@ class Dig:
             self.errors.append(f"pick: {exc}")
             return shown[:n]
 
-    def open_and_read(self, chosen: list[dict], round_no: int) -> None:
+    def open_and_read(self, chosen: list[dict], round_no: int, until: float) -> None:
         for r in chosen:
             self.opened.add(r["url"])
         terms = tools._words(self.claim + " " + " ".join(str(n["evidence"]) for n in self.needs) + " " +
@@ -228,6 +240,8 @@ class Dig:
                 page["outcome"] = f"opened, reading failed ({exc})"
                 return page, [], []
             body = _norm(doc["text"])
+            self.docs.append({"url": doc["url"], "title": doc.get("title") or doc["url"], "text": doc["text"][:150000],
+                              "tables": doc.get("tables") or [], "kind": doc.get("kind")})
             kept, lost = [], 0
             for rec in out.get("records") or []:
                 if not isinstance(rec, dict):
@@ -236,17 +250,33 @@ class Dig:
                 if len(quote) < 20 or quote not in body:
                     lost += 1
                     continue
+                if rec.get("relevance") == "low" and not rec.get("supports_or_contradicts") and not rec.get("values"):
+                    continue    # background with no figure and no bearing on the claim
                 kept.append({**rec, "need": _int(rec.get("need")), "source_url": doc["url"], "source_title": doc.get("title"),
                              "source_type": f"{r['tool']}:{doc.get('kind')}", "round": round_no})
             page.update({"records": len(kept), "dropped": lost})
             leads = [{**l, "need": _int(l.get("need")), "from": doc["url"]} for l in (out.get("leads") or []) if isinstance(l, dict) and l.get("query")]
             return page, kept, leads
-        with ThreadPoolExecutor(6) as pool:
-            for page, kept, leads in pool.map(one, chosen):
-                self.pages.append(page)
-                self.records += kept
-                self.dropped += page.get("dropped", 0)
-                self.leads += leads
+        pool = ThreadPoolExecutor(12)
+        try:
+            jobs = [pool.submit(one, r) for r in chosen]
+            done, _ = wait(jobs, timeout=max(5, until - time.monotonic()))
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        for r, j in zip(chosen, jobs):
+            if j not in done:
+                self.pages.append({"round": round_no, "url": r["url"], "title": str(r.get("title"))[:200], "tool": r["tool"],
+                                   "need": r.get("need"), "outcome": "out of time", "attempts": []})
+                continue
+            try:
+                page, kept, leads = j.result()
+            except Exception as exc:  # noqa: BLE001
+                self.errors.append(f"read: {type(exc).__name__}")
+                continue
+            self.pages.append(page)
+            self.records += kept
+            self.dropped += page.get("dropped", 0)
+            self.leads += leads
 
     def assess(self) -> list[dict]:
         digest = []
@@ -270,24 +300,40 @@ class Dig:
         return [{**s, "need": _int(s.get("need"))} for s in out.get("next") or [] if isinstance(s, dict)]
 
     # -------------------------------------------------------------- run
+    def _tick(self, name: str, since: float) -> float:
+        now = time.monotonic()
+        self.timings[name] = round(self.timings.get(name, 0) + now - since, 1)
+        return now
+
     def run(self) -> dict:
+        t = time.monotonic()
         try:
             self.think_needs()
+            t = self._tick("needs", t)
             queue = self.think_plan()
+            t = self._tick("plan", t)
         except llm.DigModelError as exc:
             self.errors.append(f"planning: {exc}")
             return self.result()
+        # Share what is left between the rounds so every round gets its turn (about 45% / 30% / 25%),
+        # keeping ~12 s per round for judging what is still missing.
+        left = max(30.0, self._time_left())
+        shares = {1: 0.45, 2: 0.75, 3: 1.0}
+        start = time.monotonic()
         for round_no in range(1, self.max_rounds + 1):
-            if self._time_left() < 30:
+            box_end = start + left * shares.get(round_no, 1.0) - (0 if round_no == self.max_rounds else 12)
+            if box_end - time.monotonic() < 15:
                 break
             self.rounds_run = round_no
             self.run_searches(queue, round_no, cap=18 if round_no == 1 else 10)
-            self.open_and_read(self.pick(16 if round_no == 1 else 10), round_no)
-            if round_no == self.max_rounds or self._time_left() < 45:
-                self.assess()
-                break
+            t = self._tick(f"r{round_no}_search", t)
+            chosen = self.pick(16 if round_no == 1 else 10)
+            t = self._tick(f"r{round_no}_pick", t)
+            self.open_and_read(chosen, round_no, until=box_end - (12 if round_no == self.max_rounds else 0))
+            t = self._tick(f"r{round_no}_open_read", t)
             queue = self.assess()
-            if not queue or all(n["status"] == "resolved" for n in self.needs):
+            t = self._tick(f"r{round_no}_assess", t)
+            if round_no == self.max_rounds or not queue or all(n["status"] == "resolved" for n in self.needs):
                 break
         return self.result()
 
@@ -303,7 +349,8 @@ class Dig:
                         "searches": len(self.searches), "pages_tried": len(self.pages),
                         "pages_read": sum(p["outcome"] == "read" for p in self.pages),
                         "rounds": self.rounds_run, "paid_usd": round(self.budget.spent, 5),
-                        "seconds": round(time.monotonic() - self.t0, 1)},
+                        "seconds": round(time.monotonic() - self.t0, 1), "timings": self.timings},
+            "docs": self.docs,
             "errors": self.errors,
         }
 
