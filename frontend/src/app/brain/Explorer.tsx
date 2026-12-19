@@ -1,11 +1,35 @@
 "use client";
-import {useMemo, useRef, useState} from "react";
-import {ArrowRight, ArrowUpRight, BarChart3, CircleDashed, RotateCcw, Sparkles, Table2, TrendingUp} from "lucide-react";
+import {useEffect, useMemo, useRef, useState} from "react";
+import {ArrowRight, ArrowUpRight, BarChart3, CircleDashed, Crown, RotateCcw, Sparkles, Table2, TrendingUp} from "lucide-react";
 import {explorable, fmt, parseValue, trend, xLabel, type Analysis, type DataTable, type Explorable, type Point} from "./explore";
 import styles from "./explorer.module.css";
 
-const COLORS = ["#5b4fd1", "#1f8f7a", "#d1813a", "#3f7fc4", "#b5508a", "#7a8a2e"];
+const COLORS = ["#4338ca", "#0d9488", "#d97706", "#2563eb", "#be185d", "#4d7c0f"];
 const W = 720, H = 300, PAD = {l: 54, r: 18, t: 18, b: 34};
+
+/** Smooth count-up for exact numeric hero figures; immediately shows ranges or reduced-motion values. */
+function AnimatedFigure({value, unit, hasRange, fallback}: {value: number; unit: string; hasRange?: boolean; fallback: string}) {
+  const [shown, setShown] = useState<number>(value);
+  useEffect(() => {
+    if (hasRange || !Number.isFinite(value) || typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const duration = 520;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(value * eased);
+      if (t < 1) raf = requestAnimationFrame(tick);
+      else setShown(value);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, hasRange]);
+  if (hasRange) return <>{fallback}</>;
+  return <>{fmt(shown, unit)}</>;
+}
 
 /** True when the answer carries enough of its own data to explore in the page. */
 export function canExplore(data?: DataTable | null, chartKind?: string | null) {return Boolean(explorable(data, chartKind));}
@@ -310,10 +334,12 @@ function CompareExplorer({ex, analysis, missingFacts = []}: {ex: Explorable; ana
             style={{"--c": it.color, cursor: items.length > 2 ? "pointer" : "default"} as React.CSSProperties}>
             <div className={styles.scoreTop}>
               <span className={styles.scoreName} title={it.thing}><i/><span>{it.thing}</span></span>
-              {idx === 0 && clearLeader && <span className={styles.leaderPill}>Highest</span>}
+              {idx === 0 && clearLeader && <span className={styles.leaderPill}><Crown size={11}/> Leader</span>}
               {showPeriodTop && <span className={styles.periodPill}>{it.p.label}</span>}
             </div>
-            <div className={styles.scoreValue}>{displayPoint(it.p, ex.unit)}</div>
+            <div className={styles.scoreValue}>
+              <AnimatedFigure value={it.p.y} unit={ex.unit} hasRange={it.p.low !== undefined} fallback={displayPoint(it.p, ex.unit)}/>
+            </div>
             {it.p.low !== undefined && <span className={styles.rangeNote}>Reported range</span>}
             {q && <p className={styles.scoreQuote}>“{q}”</p>}
             <div className={styles.scoreFoot}>
@@ -325,7 +351,7 @@ function CompareExplorer({ex, analysis, missingFacts = []}: {ex: Explorable; ana
         })}
         {missingFacts.map(m => <article key={m} className={`${styles.scoreCard} ${styles.scoreMissing}`}>
           <div className={styles.scoreTop}>
-            <span className={styles.scoreName}><CircleDashed size={13}/>{m}</span>
+            <span className={styles.scoreName}><CircleDashed size={13}/><span>{m}</span></span>
           </div>
           <div className={styles.missingValue}>Not found yet</div>
           <div className={styles.scoreFoot}><span className={styles.missingTag}>Missing evidence</span></div>
@@ -334,9 +360,26 @@ function CompareExplorer({ex, analysis, missingFacts = []}: {ex: Explorable; ana
 
       {ex.spreadOf && <p className={styles.hint}>{items.length} readings give {ex.spreadOf} as {fmt(spreadLow, ex.unit)} to {fmt(max, ex.unit)}. These are estimates of one thing, not a trend.</p>}
 
-      <div className={styles.versus}>
-        <span><i style={{background: a.color}}/>{a.thing}</span><em>vs</em><span><i style={{background: b.color}}/>{b.thing}</span>
-        <strong>{!exactCompare ? "Reported range; no exact ratio or gap" : `${ratio(a.p.y, b.p.y)} · gap ${fmt(Math.abs(a.p.y - b.p.y), ex.unit)}`}</strong>
+      <div className={styles.arenaBar}>
+        <div className={styles.versus}>
+          <span><i style={{background: a.color}}/>{a.thing}</span><em>vs</em><span><i style={{background: b.color}}/>{b.thing}</span>
+          <strong>{!exactCompare ? "Reported range; no exact ratio or gap" : `${ratio(a.p.y, b.p.y)} · gap ${fmt(Math.abs(a.p.y - b.p.y), ex.unit)}`}</strong>
+        </div>
+        {exactCompare && a.p.y > 0 && b.p.y > 0 && (() => {
+          const total = a.p.y + b.p.y;
+          const pctA = (a.p.y / total) * 100;
+          const pctB = 100 - pctA;
+          return <div className={styles.splitWrap} aria-label={`Proportion split ${pctA.toFixed(1)}% vs ${pctB.toFixed(1)}%`}>
+            <div className={styles.splitBar}>
+              <div className={styles.splitSeg} style={{width: `${pctA}%`, background: a.color}}/>
+              <div className={styles.splitSeg} style={{width: `${pctB}%`, background: b.color}}/>
+            </div>
+            <div className={styles.splitLabels}>
+              <span>{a.thing}: <b>{pctA.toFixed(1)}%</b></span>
+              <span>{b.thing}: <b>{pctB.toFixed(1)}%</b></span>
+            </div>
+          </div>;
+        })()}
       </div>
 
       <div className={styles.tableWrap}>

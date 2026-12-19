@@ -139,4 +139,25 @@
 .cellSource{line-height:1.35;max-width:160px}
 .rowMissing td{background:#fafafd;color:#7a7f96}
 
-@media (prefers-reduced-motion:reduce){.explorer,.line,.area,.barFill,.bars li,.picked{animation:none}.line{stroke-dashoffset:0}.area{opacity:.07}}
+/* ---- Flagship VS Arena, Tug-of-War split bar & monospace precision ---- */
+.explorer{border-color:rgba(16,18,27,.09);border-radius:20px;background:linear-gradient(180deg,#ffffff 0%,#fbfaf7 100%);box-shadow:0 16px 38px -26px rgba(16,18,27,.28)}
+.kpiTile{border-color:rgba(16,18,27,.08);background:#fff}
+.kpiTile strong{font-family:var(--font-geist-mono),ui-monospace,monospace}
+.scoreCard{background:linear-gradient(180deg,color-mix(in srgb,var(--c,#4338ca) 4%,#fff) 0%,#fff 42%);border:1px solid rgba(16,18,27,.09);border-top:3px solid var(--c,#4338ca);border-radius:18px;padding:16px 17px}
+.scoreCard:hover{transform:translateY(-2px);box-shadow:0 14px 28px -18px rgba(16,18,27,.26)}
+.scoreMissing{background:#f8f7f3;border:1px dashed #d4d1c7;border-top:3px dashed #c7c4b8}
+.scoreMissing:hover{transform:none;box-shadow:none}
+.scoreValue{font-family:var(--font-geist-mono),ui-monospace,monospace;font-size:clamp(22px,2.5vw,30px);font-weight:750;letter-spacing:-.04em;color:#10121b}
+.leaderPill{display:inline-flex;align-items:center;gap:4px;color:#0f766e;background:#e5f6f3;border:1px solid #bce8df}
+.arenaBar{display:grid;gap:10px;padding:13px 15px;border-radius:16px;background:linear-gradient(135deg,#f5f4ff 0%,#f0faf8 100%);border:1px solid rgba(67,56,202,.12)}
+.arenaBar .versus{padding:0;background:transparent;border-radius:0}
+.arenaBar .versus strong{font-family:var(--font-geist-mono),ui-monospace,monospace;font-weight:700;font-size:13px;color:#2e268c;background:#fff;border:1px solid rgba(67,56,202,.14);border-radius:999px;padding:4px 11px}
+.splitWrap{display:grid;gap:6px}
+.splitBar{display:flex;height:10px;border-radius:999px;overflow:hidden;gap:2px;background:#e6e5ef}
+.splitSeg{height:100%;border-radius:999px;transform-origin:left;animation:grow .85s cubic-bezier(.2,.9,.2,1) both}
+.splitLabels{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:#555a70;font-family:var(--font-geist-mono),ui-monospace,monospace}
+.splitLabels b{color:#10121b}
+.compTable th{background:#f5f4ef;color:#55596d;border-bottom:1px solid #e7e5dc}
+.cellVal strong{font-family:var(--font-geist-mono),ui-monospace,monospace}
+
+@media (prefers-reduced-motion:reduce){.explorer,.line,.area,.barFill,.bars li,.picked,.splitSeg{animation:none}.line{stroke-dashoffset:0}.area{opacity:.07}}

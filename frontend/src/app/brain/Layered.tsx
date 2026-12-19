@@ -8,10 +8,12 @@ export function layersOf(answer: BrainAnswer): Layers {
   if (answer.status === "analysis") return {headline: ""};
   const given = answer.layers;
   if (answer.status === "missing") {
+    const parsedMissing = parseMissingFacts(answer.line);
+    const notFound = given?.not_found?.length ? given.not_found : parsedMissing;
     return {
       headline: given?.headline || shortHeadline(answer.line),
       found: given?.found ?? [],
-      not_found: given?.not_found ?? [],
+      not_found: notFound,
       searched: given?.searched?.length ? given.searched : answer.tried,
       suggestion: given ? given.suggestion ?? null : answer.options[0] ?? null,
     };
@@ -23,6 +25,13 @@ export function layersOf(answer: BrainAnswer): Layers {
     searched: given?.searched ?? [],
     suggestion: given?.suggestion ?? null,
   };
+}
+
+function parseMissingFacts(line: string): string[] {
+  const m = line.match(/^I couldn[’']t find\s+(.+?)(?:\s+in the pages I read:|\s+A reliable answer needs|\.|$)/i);
+  if (!m) return [];
+  const parts = m[1].split(/\s*;\s*/).map(s => s.replace(/\.$/, "").trim()).filter(Boolean);
+  return parts.length >= 2 || (parts.length === 1 && parts[0].length > 35) ? parts : [];
 }
 
 /** "I couldn't find X in the pages I read: A, B" -> "I couldn't find X." (the pages go in the fold). */

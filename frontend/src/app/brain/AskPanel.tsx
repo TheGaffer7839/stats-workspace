@@ -2,7 +2,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {ArrowRight, ArrowUpRight, Check, CircleAlert, Info, LoaderCircle, Pencil, SearchX, Sparkles, Table2} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Check, CircleAlert, Info, LoaderCircle, Pencil, Radio, SearchX, Sparkles, Table2} from "lucide-react";
 import {API_BASE_URL} from "@/lib/api";
 import {catalogue, saveSourceSnapshot, type SourceSnapshot} from "@/lib/catalogue";
 import {
@@ -258,10 +258,10 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
         {answer.references?.map((r,i) => <p key={i} className={styles.small}>{link(r.url)
           ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
         <div className={styles.evidencePills}>
+          {!!receipts.length && <details className={`${styles.pillDetails} ${styles.monidPill}`}><summary><Radio size={12}/> Monid Verified · {receipts.length} {receipts.length === 1 ? "receipt" : "receipts"}</summary><div className={styles.pillBody}><ReceiptTrail receipts={receipts}/></div></details>}
           {!!answer.quotes?.length && <details className={styles.pillDetails}><summary>Read source quotes ({answer.quotes.length})</summary>
             <div className={styles.pillBody}>{answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11}/></a> : r.title}</p>)}</div>
           </details>}
-          {!!receipts.length && <details className={styles.pillDetails}><summary>Monid evidence receipts ({receipts.length})</summary><div className={styles.pillBody}><ReceiptTrail receipts={receipts}/></div></details>}
         </div>
         {!view && <Searched items={layers.searched}/>}
       </div>,
@@ -288,6 +288,12 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
   </section>;
 }
 
+const PIPELINE_STAGES: {key: StepName; label: string}[] = [
+  {key: "interpret", label: "Interpret"},
+  {key: "source", label: "Monid & sources"},
+  {key: "answer", label: "Verify & compute"},
+];
+
 /** Real progress only: do not imply an answer is complete before it arrives. */
 export function Working({steps}:{steps:AskState["steps"]}){
   const [elapsed,setElapsed]=useState(0);
@@ -295,9 +301,26 @@ export function Working({steps}:{steps:AskState["steps"]}){
   const step = Object.values(steps).reverse().find(s => s.state === "active");
   const completed = Object.values(steps).filter(s => s.state === "done");
   return <div className={styles.working} role="status">
-    <span className={styles.workingIcon}><LoaderCircle className={styles.spin} size={18}/></span>
-    <div><strong>{step?.label ?? "Starting investigation"}</strong><small>{elapsed >= 15 ? "This step can take a little longer. You can stop at any time." : "The answer will appear here as soon as it is ready."}</small>{completed.length > 0 && <small>Completed: {completed.map(s => s.label).join(" · ")}</small>}</div>
-    <time aria-hidden="true">{elapsed}s</time>
+    <div className={styles.workingTop}>
+      <span className={styles.workingIcon}><LoaderCircle className={styles.spin} size={17}/></span>
+      <div className={styles.workingMeta}>
+        <strong>{step?.label ?? "Starting investigation"}</strong>
+        <small>{elapsed >= 15 ? "Fetching live sources and verifying exact numbers — you can stop at any time." : "Retrieving live evidence via Monid & public sources, then verifying in Python."}</small>
+      </div>
+      <time aria-hidden="true">{elapsed}s</time>
+    </div>
+    <ol className={styles.pipelineRail} aria-label="Investigation progress">
+      {PIPELINE_STAGES.map((stage, i) => {
+        const ev = steps[stage.key];
+        const st = ev?.state ?? (i === 0 && !step ? "active" : "pending");
+        return <li key={stage.key} className={styles.pipeStage} data-state={st}>
+          <span className={styles.pipeDot}>{st === "done" ? <Check size={11}/> : `0${i + 1}`}</span>
+          <span>{stage.label}</span>
+        </li>;
+      })}
+    </ol>
+    <div className={styles.shimmerTrack}><div className={styles.shimmerBar}/></div>
+    {completed.length > 0 && <div className={styles.workingDone}>Completed: {completed.map(s => s.label).join(" · ")}</div>}
   </div>;
 }
 
