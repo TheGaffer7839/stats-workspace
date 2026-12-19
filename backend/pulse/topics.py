@@ -76,6 +76,67 @@ LABEL_INSTRUCTION = (
 )
 
 
+class TopicPick(Model):
+    topic: str = Field(min_length=6, max_length=160)
+    item: str = Field(min_length=1, max_length=200)   # the trend item, verbatim
+    source: str = Field(default="", max_length=60)
+
+
+class TopicPicks(Model):
+    picks: list[TopicPick] = Field(default_factory=list, max_length=6)
+
+
+class KeywordSet(Model):
+    keywords: list[str] = Field(default_factory=list, max_length=4)
+
+
+PICK_INSTRUCTION = (
+    "You are given trending items from social platforms right now, taken from "
+    "the platforms' own trending lists. Choose the items that ordinary people "
+    "have real opinions about: discussions of everyday life where normal people "
+    "would agree or disagree - whether a habit or practice is right or wrong, "
+    "what is good value, how things should be done, and the like. Reject bare "
+    "names with no position, product launches, breaking-news headlines with "
+    "nothing to argue about, and results or scores nobody disputes. For each "
+    "choice, describe the discussion in plain everyday words - that description "
+    "is the topic - and name the trend item verbatim and its source. Up to 6, "
+    "best first. If nothing in the list is worth arguing about, return an empty "
+    "list. Never invent an item that is not in the list."
+)
+
+KEYWORD_INSTRUCTION = (
+    "Write 2 to 4 short search phrases that would find posts by ordinary people "
+    "discussing this topic on social platforms. Use the plain words of the "
+    "topic itself; add no outside subject."
+)
+
+
+def pick_topics(client: Chat, trend_items: list) -> list[TopicPick]:
+    """Pick the arguable everyday topics from the trending items. Only items
+    that actually appear in the trending data survive - a hallucinated pick is
+    dropped, never repaired."""
+    payload = {"trends": [{"source": t.source, "item": t.name, "detail": t.detail}
+                          for t in trend_items]}
+    result = structured(client, TopicPicks, PICK_INSTRUCTION, payload)
+    known = {t.name.strip().lower() for t in trend_items}
+    picks = []
+    for pick in result.picks:
+        if pick.item.strip().lower() in known:
+            picks.append(pick)
+    return picks
+
+
+def keywords_for(client: Chat, topic: str) -> list[str]:
+    """Search phrases built from the topic's own words, for stage 2."""
+    result = structured(client, KeywordSet, KEYWORD_INSTRUCTION, {"topic": topic})
+    out: list[str] = []
+    for keyword in result.keywords:
+        keyword = str(keyword).strip()
+        if keyword and keyword not in out:
+            out.append(keyword)
+    return out[:4]
+
+
 def _units(units) -> list[dict]:
     return [{"i": i, "platform": getattr(u, "platform", ""),
              "text": str(getattr(u, "text", ""))[:350]}
