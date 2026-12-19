@@ -21,7 +21,7 @@ import unicodedata
 from datetime import date
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from contract import Model
 from discovery.planner import sanity_flags
@@ -39,12 +39,33 @@ IssueKind = Literal["typo", "nonexistent", "impossible", "forecast", "ambiguous"
 assert set(Shape.__args__) == set(SHAPES)
 
 
+def _coerce_fields(data, *, strs: dict[str, int] = (), lists: dict[str, int] = ()):
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k, limit in dict(strs).items():
+        if k in out:
+            if out[k] is None:
+                out[k] = ""
+            elif isinstance(out[k], str) and len(out[k]) > limit:
+                out[k] = out[k][:limit].rstrip()
+    for k, limit in dict(lists).items():
+        if isinstance(out.get(k), list) and len(out[k]) > limit:
+            out[k] = out[k][:limit]
+    return out
+
+
 class Entity(Model):
     name: str = Field(min_length=1, max_length=120)
     kind: EntityKind
     status: Literal["real", "unknown", "nonexistent"]
     named: bool = Field(True, description="true if the question names it (even misspelled); false if inferred")
     note: str = Field("", max_length=240)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean(cls, data):
+        return _coerce_fields(data, strs={"name": 120, "note": 240})
 
 
 class Issue(Model):
@@ -54,6 +75,38 @@ class Issue(Model):
     stop: bool = Field(False, description="true only when the question cannot be answered until the person chooses")
     source: Literal["model", "rule"] = "model"
 
+    @model_validator(mode="before")
+    @classmethod
+    def _clean(cls, data):
+        return _coerce_fields(data, strs={"message": 320}, lists={"options": 4})
+
+
+def _parse_date(value, *, end: bool = False):
+    if value is None or isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if not s:
+        return None
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s[:10]):
+        try:
+            return date.fromisoformat(s[:10])
+        except ValueError:
+            return None
+    if re.fullmatch(r"\d{4}-\d{2}", s):
+        y, m = int(s[:4]), int(s[5:7])
+        try:
+            return date(y, m, 28 if end and m == 2 else (30 if end and m in (4, 6, 9, 11) else (31 if end else 1)))
+        except ValueError:
+            return None
+    if re.fullmatch(r"\d{4}", s):
+        try:
+            return date(int(s), 12, 31) if end else date(int(s), 1, 1)
+        except ValueError:
+            return None
+    return None
+
 
 class TimeScope(Model):
     asked: str = Field("", max_length=80, description="the time the question names, verbatim meaning; empty if none")
@@ -62,10 +115,26 @@ class TimeScope(Model):
     start: date | None = None
     end: date | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _clean(cls, data):
+        out = _coerce_fields(data, strs={"asked": 80, "chosen": 80})
+        if isinstance(out, dict):
+            if "start" in out:
+                out["start"] = _parse_date(out["start"], end=False)
+            if "end" in out:
+                out["end"] = _parse_date(out["end"], end=True)
+        return out
+
 
 class Need(Model):
     row: str = Field(min_length=1, max_length=80, description="one row per what")
     columns: list[str] = Field(min_length=2, max_length=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean(cls, data):
+        return _coerce_fields(data, strs={"row": 80}, lists={"columns": 10})
 
 
 class Fact(Model):
@@ -74,13 +143,18 @@ class Fact(Model):
     period: str = Field("", max_length=80)
     unit: str = Field("", max_length=40)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _clean(cls, data):
+        return _coerce_fields(data, strs={"thing": 120, "measure": 120, "period": 80, "unit": 40})
+
 
 class Interpretation(Model):
     restatement: str = Field(min_length=5, max_length=300)
     category: str = Field(min_length=1, max_length=40)
     depth: Depth
     entities: list[Entity] = Field(default_factory=list, max_length=6)
-    measure: str = Field("", max_length=80)
+    measure: str = Field("", max_length=120)
     unit: str | None = Field(None, max_length=40)
     time: TimeScope
     comparison: Comparison
@@ -91,6 +165,15 @@ class Interpretation(Model):
     facts: list[Fact] = Field(default_factory=list, max_length=6,
                               description="the separate facts the answer needs: one per thing per measure")
     topic: str = Field("", max_length=120, description="likely title of a reference article or dataset holding the answer")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clean(cls, data):
+        return _coerce_fields(
+            data,
+            strs={"restatement": 300, "category": 40, "measure": 120, "topic": 120},
+            lists={"entities": 6, "issues": 6, "facts": 6},
+        )
 
 
 INSTRUCTION = (
