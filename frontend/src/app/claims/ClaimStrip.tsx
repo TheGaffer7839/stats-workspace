@@ -122,10 +122,12 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
           style = {transform: `translateX(${drag}px) rotate(${drag / 26}deg)`, zIndex: 30,
             transition: drag ? "none" : undefined};
         } else if (pos <= 2) {
-          const tilt = pos === 1 ? -2.2 : 2.6;
-          style = {transform: `translateY(${pos * 13}px) scale(${1 - pos * 0.055}) rotate(${tilt}deg)`, zIndex: 30 - pos};
+          const tilt = pos === 1 ? -3 : 3.4;
+          const shift = pos === 1 ? -14 : 16;
+          style = {transform: `translate(${shift}px, ${pos * 15}px) scale(${1 - pos * 0.05}) rotate(${tilt}deg)`, zIndex: 30 - pos};
         } else if (left && left.i === i) {
-          style = {transform: `translateX(${left.dir * -125}%) rotate(${left.dir * -14}deg)`, opacity: 0, zIndex: 31};
+          style = {transform: `translateX(${left.dir * -125}%) rotate(${left.dir * -14}deg)`, opacity: 0, zIndex: 31,
+            transition: "transform .5s cubic-bezier(.2,.8,.2,1), opacity .28s ease"};
         } else {
           style = {transform: "translateY(36px) scale(.84)", opacity: 0, zIndex: 0};
         }
@@ -154,7 +156,7 @@ function Drift({onAsk, disabled}: {onAsk: (text: string) => void; disabled: bool
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let raf = 0, last = performance.now(), carry = 0;
     const tick = (now: number) => {
-      const dt = Math.min(now - last, 64);
+      const dt = Math.min(now - last, 250);
       last = now;
       if (!hovering.current && now > pausedUntil.current && !document.hidden) {
         carry += dt * 0.035;                       // ~35 px per second
