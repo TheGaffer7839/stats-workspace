@@ -41,7 +41,9 @@ def frame(rows: list[dict]) -> pd.DataFrame:
         if unit and adjacent and unit not in adjacent:
             continue
         span = range_of(text)
-        v = sum(span) / 2 if span and len(embedded) <= 1 and (not embedded or unit in embedded) else numeric_value(text, unit)
+        if span and (len(embedded) > 1 or (embedded and unit not in embedded)):
+            span = None
+        v = sum(span) / 2 if span else numeric_value(text, unit)
         if v is None or not math.isfinite(v):
             continue
         out.append({"thing": r.get("item") or r.get("title") or "value", "date": r.get("date") or "",
@@ -243,9 +245,12 @@ def enrich(answer: dict, question: str, item, series_ok: bool | None = None) -> 
     if df.empty:
         return attach(answer, question, item)
     unit = next(iter(units))
-    answer["data"] = {"columns": ["thing", "date", "value", "unit", "source", "quote", "url"],
+    answer["data"] = {"columns": ["thing", "date", "value", "unit", "source", "quote", "url", "low", "high", "raw_value"],
                       "rows": [[r.get("item", ""), r.get("date", ""), float(v), unit,
-                                r.get("title", ""), r.get("quote", ""), r.get("url", "")] for r, v in zip(rows, df["value"])]}
+                                r.get("title", ""), r.get("quote", ""), r.get("url", ""),
+                                float(lo) if pd.notna(lo) else None, float(hi) if pd.notna(hi) else None,
+                                str(r.get("value", ""))]
+                               for r, v, lo, hi in zip(rows, df["value"], df["low"], df["high"])]}
     measure = str(rows[0].get("fact_measure") or getattr(item, "measure", "") or "value").strip()
     if series_ok is None:
         # A trend needs one consistent source: a table read whole, or a question that asks for change over time.

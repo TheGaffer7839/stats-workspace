@@ -140,6 +140,12 @@ def test_ranges_and_scale_words_are_not_bare_numbers():
     out = analysis.enrich({"status": "answered", "kind": "read", "line": "x", "rows": rows}, "how many live in Cityx", None)
     assert out["line"] == "x"                                    # estimates from several sources are not a trend
     assert out["analysis"]["findings"] == ["Cityx: sources give 17,000,000 to 28,000,000."]
+    assert not out.get("chart"), "independent estimates must not authorize a trend"
+    assert out["data"]["columns"][-3:] == ["low", "high", "raw_value"]
+    assert out["data"]["rows"][1][2] == 19e6
+    assert out["data"]["rows"][1][-3:] == [17e6, 21e6, "between 17 and 21 million"]
+    assert out["data"]["rows"][0][-3:] == [None, None, "some 23.5 million"]
+
 
 
 def test_percent_series_keeps_its_unit():
