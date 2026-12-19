@@ -1018,3 +1018,32 @@ def test_compare_offer_does_not_treat_abstract_topic_as_table_row():
     fact = quick.frame_fact(df, {}, it, "score", "value")
     compare = [o for o in quick.offers(it, df, "score", fact) if o["kind"] == "compare"]
     assert compare and "Abstract concept" not in compare[0]["question"] and "Delta" in compare[0]["question"]
+
+
+def test_empirical_claims_never_shortcut_to_generic_fact_explanations():
+    from brain import decision
+    from brain.routes import Ask
+    class FactLLM:
+        def complete(self, messages, max_tokens=None):
+            return json.dumps({"path": "fact", "answer": "General textbook explanation without numbers.",
+                               "reference": "General Encyclopedia", "deeper": ["a", "b", "c", "d"], "proxy": None})
+    plan, answer = decision.decide(FactLLM(), Ask(question="Regional rainfall is rising faster than before."))
+    assert plan.path == "external" and answer is None
+    # Pure definitional questions may still use the fast qualitative fact path.
+    plan2, answer2 = decision.decide(FactLLM(), Ask(question="What is compound interest?"))
+    assert plan2.path == "fact" and answer2 and answer2["status"] == "answered"
+
+
+def test_decision_provider_error_falls_through_to_interpret_without_leaking_schema_errors(tmp_path):
+    class FailingDecide(Scripted):
+        def complete(self, messages, max_tokens=None):
+            if messages[0]["content"].startswith("Decide what"):
+                raise ProviderError("Provider failed JSON schema validation twice.")
+            return super().complete(messages, max_tokens)
+    client = app(tmp_path, FailingDecide(fx_reading("quick fact")))
+    resp = client.post("/brain/interpret", json={"question": "yen per pound today?"})
+    assert resp.status_code == 200 and resp.json()["reading"]["depth"] == "quick fact"
+    # Even if interpret itself fails, raw schema validation details are never leaked to the user.
+    broken = app(tmp_path, Scripted(None))
+    err = broken.post("/brain/interpret", json={"question": "yen per pound today?"})
+    assert err.status_code == 503 and "schema" not in err.json()["detail"].lower()
