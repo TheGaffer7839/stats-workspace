@@ -26,7 +26,9 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
   const xs = useMemo(() => [...new Set(ex.series.flatMap(s => s.points.map(p => p.x)))].sort((a, b) => a - b), [ex]);
   const [range, setRange] = useState<[number, number]>([0, xs.length - 1]);
   const [shown, setShown] = useState<string[]>(() => ex.series.slice(0, 4).map(s => s.thing));
-  const [view, setView] = useState<"values" | "change">("values");
+  const [selectedView, setView] = useState<"values" | "change">("values");
+  const hasRanges = ex.series.some(s => s.points.some(p => p.low !== undefined));
+  const view = hasRanges ? "values" : selectedView;
   const [showTrend, setShowTrend] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [picked, setPicked] = useState<{thing: string; p: Point} | null>(null);
@@ -51,7 +53,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
   const sy = (y: number) => PAD.t + (1 - (y - yMin) / (yMax - yMin)) * (H - PAD.t - PAD.b);
   const ticks = Array.from({length: 5}, (_, i) => yMin + (i * (yMax - yMin)) / 4);
   const xTicks = pickTicks(all.map(p => p.x));
-  const fit = showTrend && view === "values" && visible[0] ? trend(visible[0].points) : null;
+  const fit = !hasRanges && showTrend && view === "values" && visible[0] ? trend(visible[0].points) : null;
   const du = ex.unit === "%" ? " points" : ex.unit;   // a change in a percentage is in points
   const drill = analysis?.offers.find(o => o.kind === "drill") as {label: string; question: string} | undefined;
   const hoverX = hover === null ? null : nearest(all.map(p => p.x), hover);
@@ -59,7 +61,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
     const a = s.points[0], b = s.points[s.points.length - 1];
     return {thing: s.thing, color: s.color, text: view === "change"
       ? `biggest move ${signed(maxBy(s.points, p => Math.abs(p.y)).y, du)} in ${xLabel(maxBy(s.points, p => Math.abs(p.y)).x)}`
-      : `${fmt(a.y, ex.unit)} in ${xLabel(a.x)} → ${fmt(b.y, ex.unit)} in ${xLabel(b.x)}${change(a.y, b.y, ex.unit)}`};
+      : `${displayPoint(a, ex.unit)} in ${xLabel(a.x)} → ${displayPoint(b, ex.unit)} in ${xLabel(b.x)}${hasRanges ? "" : change(a.y, b.y, ex.unit)}`};
   });
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -79,9 +81,9 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
     <div className={styles.bar}>
       <div className={styles.segment} role="group" aria-label="What to plot">
         <button type="button" aria-pressed={view === "values"} onClick={() => setView("values")}>Values</button>
-        <button type="button" aria-pressed={view === "change"} onClick={() => setView("change")}>Change each reading</button>
+        <button type="button" aria-pressed={view === "change"} disabled={hasRanges} onClick={() => setView("change")}>Change each reading</button>
       </div>
-      <button type="button" className={styles.toggle} aria-pressed={showTrend} onClick={() => setShowTrend(t => !t)} disabled={view === "change"}>
+      <button type="button" className={styles.toggle} aria-pressed={!hasRanges && showTrend} onClick={() => setShowTrend(t => !t)} disabled={view === "change" || hasRanges}>
         <TrendingUp size={13}/> Trend line</button>
       {ex.series.length > 1 && <div className={styles.things} role="group" aria-label="Series">
         {ex.series.map((s, i) => <button key={s.thing} type="button" aria-pressed={shown.includes(s.thing)}
@@ -106,6 +108,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
         })) : visible.map(s => <g key={s.thing + lo + hi}>
           <path d={area(s.points, sx, sy, yMin)} fill={s.color} className={styles.area}/>
           <path d={line(s.points, sx, sy)} stroke={s.color} className={styles.line} pathLength={1}/>
+          {s.points.map(p => p.low !== undefined && <line key={`range-${p.x}`} x1={sx(p.x)} x2={sx(p.x)} y1={sy(p.low)} y2={sy(p.high!)} stroke={s.color} strokeWidth={3}/>)}
           {s.points.map(p => <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} r={hoverX === p.x ? 5.5 : 3}
             fill="#fff" stroke={s.color} strokeWidth={2} className={styles.dot}/>)}
         </g>)}
@@ -115,11 +118,12 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
       {hoverX !== null && <div className={styles.tip} style={{left: `${(sx(hoverX) / W) * 100}%`}}>
         <b>{xLabel(hoverX)}</b>
         {visible.map(s => {const p = s.points.find(q => q.x === hoverX); return p &&
-          <span key={s.thing}><i style={{background: s.color}}/>{visible.length > 1 && <>{s.thing}: </>}{view === "change" ? signed(p.y, du) : fmt(p.y, ex.unit)}</span>;})}
+          <span key={s.thing}><i style={{background: s.color}}/>{visible.length > 1 && <>{s.thing}: </>}{view === "change" ? signed(p.y, du) : displayPoint(p, ex.unit)}</span>;})}
         {view === "values" && <small>Click for the source</small>}
       </div>}
     </div>
 
+    {hasRanges && <p className={styles.hint}>Lines show midpoints of reported ranges; vertical marks show their bounds. Changes and fitted trends are disabled for ranged observations.</p>}
     <div className={styles.rangeRow}>
       <span>{xLabel(lo)}</span>
       <div className={styles.range}>
@@ -143,7 +147,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
     </details>}
 
     {picked && <div className={styles.picked}>
-      <div><b>{picked.thing}, {xLabel(picked.p.x)}: {fmt(picked.p.y, ex.unit)}</b>
+      <div><b>{picked.thing}, {xLabel(picked.p.x)}: {displayPoint(picked.p, ex.unit)}</b>
         {picked.p.quote && !/\|.*\|/.test(picked.p.quote) && <q>{picked.p.quote.length > 160 ? picked.p.quote.slice(0, 160) + "…" : picked.p.quote}</q>}
         {picked.p.url && <a href={picked.p.url} target="_blank" rel="noreferrer">{picked.p.source || "Source"} <ArrowUpRight size={11}/></a>}</div>
       {drill && <button type="button" disabled={busy} onClick={() => onAsk(retarget(drill.question, picked.p.x))}>
@@ -159,6 +163,7 @@ function CompareExplorer({ex, analysis}: {ex: Explorable; analysis?: Analysis | 
   const items = ex.series.map((s, i) => ({thing: s.thing, p: s.points[0], color: COLORS[i % COLORS.length]})).sort((a, b) => b.p.y - a.p.y);
   const [pair, setPair] = useState<[string, string]>([items[0].thing, items[1].thing]);
   const max = Math.max(...items.map(i => i.p.high ?? i.p.y));
+  const spreadLow = Math.min(...items.map(i => i.p.low ?? i.p.y));
   const a = items.find(i => i.thing === pair[0])!, b = items.find(i => i.thing === pair[1])!;
   const toggle = (t: string) => setPair(p => p.includes(t) ? p : [p[1], t]);
   return <div className={styles.explorer}>
@@ -168,13 +173,13 @@ function CompareExplorer({ex, analysis}: {ex: Explorable; analysis?: Analysis | 
         <span className={styles.barLabel}>{it.thing}</span>
         <span className={styles.barTrack}><span className={styles.barFill}/>
           {it.p.low !== undefined && <span className={styles.barRange} style={{left: `${(it.p.low / max) * 100}%`, width: `${((it.p.high! - it.p.low) / max) * 100}%`}}/>}</span>
-        <b>{it.p.low !== undefined && !ex.spreadOf ? `${fmt(it.p.low)}–${fmt(it.p.high!, ex.unit)}` : fmt(it.p.y, ex.unit)}</b>
+        <b>{displayPoint(it.p, ex.unit)}</b>
       </li>)}
     </ul>
-    {ex.spreadOf && <p className={styles.hint}>{items.length} sources give {ex.spreadOf} as {fmt(items[items.length - 1].p.y, ex.unit)} to {fmt(items[0].p.y, ex.unit)}. These are estimates of one thing, not a trend.</p>}
+    {ex.spreadOf && <p className={styles.hint}>{items.length} readings give {ex.spreadOf} as {fmt(spreadLow, ex.unit)} to {fmt(max, ex.unit)}. These are estimates of one thing, not a trend.</p>}
     <div className={styles.versus}>
       <span><i style={{background: a.color}}/>{a.thing}</span><em>vs</em><span><i style={{background: b.color}}/>{b.thing}</span>
-      <strong>{ratio(a.p.y, b.p.y)} · gap {fmt(Math.abs(a.p.y - b.p.y), ex.unit)}</strong>
+      <strong>{a.p.low !== undefined || b.p.low !== undefined ? "Reported range; no exact ratio or gap" : `${ratio(a.p.y, b.p.y)} · gap ${fmt(Math.abs(a.p.y - b.p.y), ex.unit)}`}</strong>
     </div>
     {items.length > 2 && <p className={styles.hint}>Click any two bars to put them head to head.</p>}
     {!!analysis?.findings?.length && <details className={styles.findings}>
@@ -205,6 +210,9 @@ function pickTicks(xs: number[]) {
     picked.push(u[u.length - 1]);
   }
   return picked;
+}
+function displayPoint(p: Point, unit: string) {
+  return p.low !== undefined && p.high !== undefined ? `${fmt(p.low)}–${fmt(p.high, unit)}` : fmt(p.y, unit);
 }
 function signed(y: number, unit: string) {return (y > 0 ? "+" : "") + fmt(y, unit.trim() === "points" ? "" : unit) + (unit.trim() === "points" ? " points" : "");}
 function change(a: number, b: number, unit: string) {
