@@ -46,6 +46,21 @@ python3 backend/scripts/judge_smoke.py --via-frontend --live
 python3 backend/scripts/judge_smoke.py --via-frontend --live --case television
 ```
 
+Also check the actual sponsor paths (Node 22+):
+
+```bash
+(cd frontend && node scripts/test-sponsor-smoke.mjs)
+(cd frontend && node scripts/sponsor-smoke.mjs --live)
+```
+
+The live gate requires explicit `--live`; it makes two OpenUI composition
+requests with an eight-second acceptance budget, one free Monid search and
+one free Monid source read. It checks actual generated OpenUI Lang, provider
+selection, run IDs, zero-price receipts and a literal quantity-bearing passage.
+Cached receipts are identified, no paid routes are used, and no requests are
+retried. A pass checks transport and rendering contracts, not factual accuracy
+or the automated quick-fact path. Inspect those separately.
+
 Three ordinary questions must return a sourced answer, and the nonexistent
 entity must stop or return missing rather than invent a number. A successful HTTP
 response or an "analysis" redirect alone does not satisfy these quick-fact
@@ -112,5 +127,4 @@ against the same shared hourly quota.
 **No-go:** unverified source numbers, ordinary questions silently missing in the
 featured flow, expired URL, broken adjustments, exposed unrestricted routes or
 keys, or public fallback labelled as live. Prefer an already verified release
-over a newer untested deployment. Obtain explicit approval for any new
-stats-workspace push.
+over a newer untested deployment. Coordinate pushes to main via breakpoint-ops; never force-push.

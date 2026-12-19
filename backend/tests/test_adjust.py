@@ -202,3 +202,16 @@ def test_calc_endpoint(tmp_path, monkeypatch):
     ref = adjust.remember_calc(PLAN, ASKED)
     out = api.post("/brain/adjust/calc", json={"calc_id": ref["calc_id"], "inputs": {"15": "25"}}).json()
     assert out["line"] == "Three items cost $180.00 after the discount."
+
+
+def test_adjusted_savings_chart_uses_recalculated_values(tmp_path, monkeypatch):
+    api = client(tmp_path, monkeypatch)
+    plan = Decision.model_validate({"path": "compute", "finance": {
+        "kind": "savings", "amount": "1500", "rate": "0", "years": "1",
+        "per_year": "12", "start": "0", "currency": "₹"}})
+    ref = adjust.remember_calc(plan, "Save ₹1500 per month for 1 year at 0% interest, 12 periods.")
+    out = api.post("/brain/adjust/calc", json={"calc_id": ref["calc_id"], "inputs": {"1500": "2500"}}).json()
+    assert out["status"] == "answered"
+    assert "30,000" in out["line"]
+    assert out["chart"]["view"]["points"][-1]["y"] == 30000
+    assert out["chart"]["view"]["points"][0]["y"] == 0

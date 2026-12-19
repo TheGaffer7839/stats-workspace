@@ -165,7 +165,7 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       </div>
     </section>;
   }
-  const chart = view ? null : answer.chart;
+  const chart = view ? view.chart : answer.chart;
   const table = view ? view.table : answer.table;
   const receipts = [...(answer.receipts ?? []), ...(source?.web?.receipts ?? [])]
     .filter((r, i, all) => !r.run_id || all.findIndex(k => k.run_id === r.run_id) === i);

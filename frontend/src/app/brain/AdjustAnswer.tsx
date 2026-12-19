@@ -8,7 +8,7 @@ import type {BrainAnswer, Next, Reading} from "@/lib/brain";
 import {adjustApi, type AdjustResult, type AdjustStep, type CalcRef, type Control, type TableView} from "@/lib/adjustAnswer";
 import styles from "./adjust.module.css";
 
-export interface AdjustedView {line: string; table: TableView | null; labels: string[]; note?: string | null; missing?: boolean}
+export interface AdjustedView {line: string; table: TableView | null; labels: string[]; note?: string | null; missing?: boolean; chart?: import("./QuickChart").ChartData | null}
 type Answered = Extract<BrainAnswer, {status: "answered"}>;
 
 export function hasAdjust(answer: Answered): boolean {
@@ -280,7 +280,7 @@ function CalcPanel({calc, onView}: {calc: CalcRef; onView: (v: AdjustedView | nu
       setValues(next);
       const changed = calc.inputs.filter(i => next[i.value] !== i.value)
         .map(i => `${i.label}: ${i.value} → ${next[i.value]}`);
-      onView(changed.length ? {line: r.line, table: r.table, labels: changed} : null);
+      onView(changed.length ? {line: r.line, table: r.table, labels: changed, chart:r.chart} : null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not recalculate.");
     } finally { setBusy(false); }

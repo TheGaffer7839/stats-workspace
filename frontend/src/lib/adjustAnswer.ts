@@ -50,7 +50,7 @@ export const adjustApi = {
     return call<{status: "step"; step: AdjustStep} | {status: "unusable"; message: string}>("/brain/adjust/text", {adjust_id, steps, text});
   },
   calc(calc_id: string, inputs: Record<string, string>) {
-    return call<{status: "answered"; line: string; table: TableView | null} | {status: "unusable"; message: string}>(
+    return call<{status: "answered"; line: string; table: TableView | null; chart?: import("@/app/brain/QuickChart").ChartData | null} | {status: "unusable"; message: string}>(
       "/brain/adjust/calc", {calc_id, inputs});
   },
   /** The partner's column options for the stored data (GET /datasets/{id}/adjust). */

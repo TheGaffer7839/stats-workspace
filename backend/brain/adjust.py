@@ -377,7 +377,7 @@ def _swap(text: str, old: Decimal, new: str) -> str:
     return LONE.sub(one, text)
 
 
-def recalc(plan: Decision, context: str, inputs: dict[str, str]) -> tuple[str, dict | None]:
+def recalc_with_plan(plan: Decision, context: str, inputs: dict[str, str]) -> tuple[str, dict | None, Decision]:
     """Put the person's new numbers in place of the old ones, everywhere the plan and question
     use them, and run the same Python calculator again."""
     data = plan.model_dump()
@@ -403,9 +403,16 @@ def recalc(plan: Decision, context: str, inputs: dict[str, str]) -> tuple[str, d
             return value
         data = walk(data)
     try:
-        return calculate(Decision.model_validate(data), text)
+        updated = Decision.model_validate(data)
+        line, table = calculate(updated, text)
+        return line, table, updated
     except (ValueError, DecimalException, ValidationError) as exc:
         raise Unusable(f"That calculation does not work with these numbers ({exc}).") from None
+
+
+def recalc(plan: Decision, context: str, inputs: dict[str, str]) -> tuple[str, dict | None]:
+    line, table, _ = recalc_with_plan(plan, context, inputs)
+    return line, table
 
 
 # ---------------------------------------------------------------------------
@@ -533,7 +540,16 @@ def register(app, *, store, discovery, parse):
             raise HTTPException(404, "This calculation expired; ask again to change its numbers.")
         plan, context = saved
         try:
-            line, table = recalc(plan, context, body.inputs)
+            line, table, updated = recalc_with_plan(plan, context, body.inputs)
         except Unusable as exc:
             return {"status": "unusable", "message": str(exc)}
-        return {"status": "answered", "line": line, "table": table}
+        # Rebuild the chart from the recalculated values, never from the old
+        # answer. Rendering failure cannot invalidate a successful calculation.
+        chart = None
+        try:
+            from .charts import calculation
+            chart = calculation(updated, table)
+            json.dumps(chart, allow_nan=False)
+        except Exception:
+            chart = None
+        return {"status": "answered", "line": line, "table": table, "chart": chart}
