@@ -59,3 +59,71 @@ def test_nothing_found_names_the_facts_not_a_table(monkeypatch):
     assert result["status"] == "missing"
     assert result["line"].startswith("I couldn’t find Alpha Tower height; Beta Tower height")
     assert "Gamma" in result["line"] and "row" not in result["line"] and result["options"] == []
+
+
+# ---------------------------------------------------------------- 057: series, analysis, offers
+from brain import analysis, tables
+
+
+def test_html_tables_and_numbers():
+    html = ("<table class='wikitable'><caption>Population</caption><tr><th>Year</th><th>Pop.</th><th>±%</th></tr>"
+            "<tr><td>2000</td><td>38,263,303<sup>[1]</sup></td><td>-</td></tr><tr><td>2010</td><td>38,529,866</td><td>+0.7%</td></tr>"
+            "<tr><td>2020</td><td>38,265,013</td><td>-0.7%</td></tr></table>")
+    t = tables.tables(html)[0]
+    assert t["columns"] == ["Year", "Pop.", "±%"] and t["rows"][0][:2] == ["2000", "38,263,303"]
+    assert tables.number_of("8,7 millions") == 8_700_000 and tables.number_of("38,623,119") == 38_623_119
+    assert reader._strip('speed":{"wt":"{{convert|17,500|mph}}"} done').split() == ["speed\":", "done"] or "{{" not in reader._strip("a {{convert|1|km}} b")
+
+
+def test_series_is_read_from_the_picked_table_every_value_in_the_window(monkeypatch):
+    item = _item(comparison="over time", measure="population",
+                 entities=[{"name": "Alpha", "kind": "country", "status": "real"}])
+    item = item.model_copy(update={"time": item.time.model_copy(update={"start": __import__("datetime").date(2005, 1, 1),
+                                                                        "end": __import__("datetime").date(2020, 12, 31)})})
+    rows = [[str(y), f"{1000 + y:,}", "x"] for y in range(2000, 2023)]
+    docs = [{"title": "Alpha", "url": "https://en.wikipedia.org/wiki/Alpha", "text": "",
+             "tables": [{"caption": "Population", "columns": ["Year", "Population", "Note"], "rows": rows}]}]
+    monkeypatch.setattr(reader, "structured", lambda *a: reader.Pick(doc=0, table=0, time_column="Year", value_column="Population"))
+    got = reader.series_rows(None, item, docs)
+    assert [r["date"] for r in got] == [str(y) for y in range(2005, 2021)]
+    assert got[0]["value"] == "3,005" and got[0]["item"] == "Alpha"
+    monkeypatch.setattr(reader, "structured", lambda *a: reader.Pick(doc=0, table=0, time_column="Year", value_column="Invented"))
+    assert reader.series_rows(None, item, docs) == []
+
+
+def test_analysis_runs_on_the_answer_rows_and_offers_what_it_found():
+    item = _item(comparison="over time", measure="population",
+                 entities=[{"name": "Alpha", "kind": "country", "status": "real"}])
+    rows = [{"item": "Alpha", "date": str(y), "value": f"{100 + 2 * (y - 2000)}", "unit": "", "quote": "q",
+             "url": "https://en.wikipedia.org/wiki/Alpha", "title": "Alpha"} for y in range(2000, 2011)]
+    out = analysis.enrich({"status": "answered", "kind": "read", "line": "x", "rows": rows, "layers": {"headline": "x", "not_found": []}},
+                          "how has the population of Alpha changed", item)
+    assert len(out["data"]["rows"]) == 11 and out["chart"]["kind"] == "line"
+    assert out["line"].startswith("Alpha: 100 in 2000 to 120 in 2010 (+20.0%)")
+    assert any("rising" in f for f in out["analysis"]["findings"])
+    kinds = {o["kind"] for o in out["analysis"]["offers"]}
+    assert {"chart", "tweak", "analysis", "drill"} <= kinds
+    assert out["next"]["kind"] == "rows"
+
+
+def test_versus_numbers_get_bars_a_gap_and_head_to_head():
+    item = _item(comparison="versus", measure="height", entities=[
+        {"name": "Alpha", "kind": "other", "status": "real"}, {"name": "Beta", "kind": "other", "status": "real"}])
+    rows = [{"item": "Alpha", "date": "", "value": "300 m", "unit": "m", "quote": "q", "url": "u", "title": "Alpha"},
+            {"item": "Beta", "date": "", "value": "200 m", "unit": "m", "quote": "q", "url": "u", "title": "Beta"}]
+    out = analysis.enrich({"status": "answered", "kind": "read", "line": "x", "rows": rows}, "which is taller", item)
+    assert out["chart"]["kind"] in ("bars", "pair")
+    assert any("1.50×" in f for f in out["analysis"]["findings"])
+    offers = out["analysis"]["offers"]
+    assert any(o["kind"] == "head_to_head" for o in offers)
+    assert not any(o["kind"] == "drill" for o in offers)      # a height does not change over time
+
+
+def test_ambiguity_with_a_default_answers_and_states_the_assumption():
+    from brain.routes import reading_json, reading_in
+    doubt = [{"kind": "ambiguous", "message": "Read 'football' as soccer.", "options": ["American football"], "stop": True}]
+    item = _item(issues=doubt, entities=[{"name": "Alpha", "kind": "team", "status": "real"}])
+    out = reading_json(item, "q")
+    assert out["blocking"] is False and out["issues"][0]["severity"] == "info" and out["issues"][0]["stop"] is False
+    assert out["assumption"] == {"text": "Read 'football' as soccer.", "alternative": "American football"}
+    Interpretation.model_validate(reading_in(out))      # the page can send it back unchanged

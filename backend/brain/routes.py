@@ -254,10 +254,28 @@ def plan_from_reading(item: Interpretation, question: str) -> dict:
     }
 
 
+def reading_in(reading: dict) -> dict:
+    """The reading as sent back by the page, without the display-only fields reading_json adds."""
+    out = {k: v for k, v in reading.items() if k not in ("question", "blocking", "assumption")}
+    out["issues"] = [{k: v for k, v in i.items() if k != "severity"} for i in out.get("issues") or []]
+    return out
+
+
 def reading_json(item: Interpretation, question: str) -> dict:
     out = item.model_dump(mode="json")
     out["question"] = question
-    out["blocking"] = bool(blocking(item))
+    hard = blocking(item)
+    out["blocking"] = bool(hard)
+    assumption = None
+    for issue, shown in zip(item.issues, out["issues"]):
+        # severity: block = cannot answer as asked; warning = a real problem with the question; info = how it was read
+        shown["severity"] = ("block" if issue in hard else
+                             "warning" if issue.kind in ("premise", "nonexistent", "impossible", "forecast") else "info")
+        if issue.stop and issue not in hard:
+            shown["stop"] = False
+            if assumption is None:
+                assumption = {"text": issue.message, "alternative": (issue.options or [None])[0]}
+    out["assumption"] = assumption
     return out
 
 
@@ -309,7 +327,7 @@ def register(app, *, store, discovery, parse):
     def brain_source(body: SourceAsk):
         try:
             item = Interpretation.model_validate_json(json.dumps(
-                {k: v for k, v in body.reading.items() if k not in ("question", "blocking")}))
+                reading_in(body.reading)))
         except ValidationError:
             raise HTTPException(422, "The reading is not valid; interpret the question again.") from None
         today = _today()
@@ -435,6 +453,16 @@ def register(app, *, store, discovery, parse):
             raise HTTPException(404, "This search expired; ask again.")
         evidence = {}
         answer = finish(saved, evidence)
+        if answer.get("status") == "answered" and answer.get("kind") == "read":
+            # FLOW 5-8: keep the full data, analyse it in Python, offer charts, tweaks, drill-downs and comparisons.
+            from . import analysis
+            try:
+                answer = analysis.enrich(answer, saved["question"], saved["item"])
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("analysis skipped")
+            if answer.get("chart"):
+                return answer
         return with_chart(answer, saved["question"], **evidence)
 
     def finish(saved, evidence):

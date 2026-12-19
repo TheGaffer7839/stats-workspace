@@ -336,7 +336,10 @@ def validate(item: Interpretation, question: str, *, today: date | None = None, 
 
 def blocking(item: Interpretation) -> list[Issue]:
     """Issues that stop sourcing: the thing asked about cannot be looked up as asked."""
-    return [i for i in item.issues if i.kind in ("nonexistent", "impossible", "forecast") or i.stop]
+    # A slip or ambiguity that has a likely reading is answered with that reading and stated as an
+    # assumption (054); only a question with no reasonable default stops.
+    return [i for i in item.issues if i.kind in ("nonexistent", "impossible", "forecast")
+            or (i.stop and not (i.kind == "ambiguous" and i.options and all(e.named for e in item.entities)))]
 
 
 def seasons_in_progress(today: date) -> dict:

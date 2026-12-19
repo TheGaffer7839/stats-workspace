@@ -19,6 +19,7 @@ from pydantic import Field
 
 from contract import Model
 from .facts import describe as describe_fact, facts as facts_of
+from .tables import number_of, series_tables, tables as html_tables, year_of
 from evidence.monid import public_url
 from llm.client import ProviderError, structured
 
@@ -92,6 +93,8 @@ def _strip(text: str) -> str:
     text = re.sub(r"<[^>]+>", " ", text)
     text = htmllib.unescape(text)
     text = re.sub(r"\[\s*(\d+|[a-z]|citation needed|note \d+)\s*\]", "", text, flags=re.I)
+    text = re.sub(r"\{\{[^{}]*\}\}", " ", text)                       # wiki templates
+    text = re.sub(r'"[\w-]+"\s*:\s*\{\s*"wt"\s*:\s*"[^"]*"\s*\}', " ", text)  # Parsoid template JSON
     return re.sub(r"[ \t\r\f\v]+", " ", text)
 
 
@@ -136,12 +139,13 @@ def _wiki_page_raw(http, title: str) -> dict | None:
         html = html.get("*", "")
     html = re.sub(r'<(?:div|ol|ul)[^>]*class="[^"]*(?:reflist|references|navbox|mw-references)[^"]*".*?</(?:div|ol|ul)>', " ",
                   html[:1_500_000], flags=re.S | re.I)
+    found_tables = html_tables(html)
     text = _strip(html)
     if len(text) < 200:
         return None
     name = parsed["parse"].get("title") or title
     return {"url": "https://en.wikipedia.org/wiki/" + urlquote(name.replace(" ", "_")), "title": name,
-            "text": text[:200000]}
+            "text": text[:200000], "tables": found_tables}
 
 
 def _wiki_search(http, query: str) -> list[str]:
@@ -219,7 +223,7 @@ def _direct(url: str) -> dict | None:
     if len(text) < 300:
         return None
     return {"url": final, "title": htmllib.unescape(title.group(1).strip())[:200] if title else final,
-            "text": text[:150000]}
+            "text": text[:150000], "tables": html_tables(raw)}
 
 
 def _pages(monid, urls: list[str]) -> list[dict]:
@@ -651,16 +655,78 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     return answer_from_documents(client, question, item, docs, tried)
 
 
+class Pick(Model):
+    doc: int = -1
+    table: int = -1
+    time_column: str = ""
+    value_column: str = ""
+    unit: str = ""
+
+
+PICK = ("These tables come from pages already fetched. Choose the ONE table and two columns that give the series this "
+        "fact needs: time_column holds years or dates, value_column holds exactly the fact's measure for the fact's thing "
+        "(not a percentage change, rank or a different measure). Copy the column names exactly. unit only if the column "
+        "or caption states it. If no table holds that measure for that thing, return doc -1.")
+
+
+def wants_series(item) -> bool:
+    if not item:
+        return False
+    if item.comparison == "over time" or item.shape == "over time":
+        return True
+    s, e = item.time.start, item.time.end
+    return bool(s and e and (e.year - s.year) >= 2)
+
+
+def series_rows(client, item, docs: list[dict]) -> list[dict]:
+    """Every value in the asked window from the table the model picks, per fact. Same table, same values, every run."""
+    candidates = series_tables(docs)
+    if not candidates:
+        return []
+    lo = item.time.start.year if item.time.start else None
+    hi = item.time.end.year if item.time.end else None
+    shown = [{"doc": i, "table": j, "page": docs[i]["title"], "caption": t["caption"], "columns": t["columns"],
+              "first_rows": t["rows"][:3], "last_rows": t["rows"][-2:]} for i, j, t in candidates[:12]]
+    out = []
+    for fact in facts_of(item)[:3]:
+        try:
+            pick = structured(client, Pick, PICK, {"fact": describe_fact(fact), "period": fact["period"], "tables": shown}, 300)
+        except Exception:
+            continue
+        match = [(i, j, t) for i, j, t in candidates if i == pick.doc and j == pick.table]
+        if not match or pick.time_column not in match[0][2]["columns"] or pick.value_column not in match[0][2]["columns"]:
+            continue
+        i, j, t = match[0]
+        ti, vi = t["columns"].index(pick.time_column), t["columns"].index(pick.value_column)
+        seen = set()
+        for cells in t["rows"]:
+            year, value = year_of(cells[ti]), cells[vi].strip()
+            if year is None or number_of(value) is None or year in seen:
+                continue
+            if (lo and year < lo) or (hi and year > hi):
+                continue
+            seen.add(year)
+            out.append({"item": fact["thing"] or docs[i]["title"], "date": cells[ti].strip(), "value": value,
+                        "unit": pick.unit, "quote": " | ".join(c for c in cells if c)[:300],
+                        "url": docs[i]["url"], "title": docs[i]["title"], "from_table": t["caption"] or pick.value_column})
+    return out if len(out) >= 3 else []
+
+
 def answer_from_documents(client, question, item, docs, tried) -> dict | None:
     if not docs:
         return None
     direct = literal_count_rows(item, question, docs)
-    rows = direct or read(client, question, item, docs)
+    series = series_rows(client, item, docs) if wants_series(item) and not direct else []
+    rows = series or direct or read(client, question, item, docs)
     found, missing, rows = by_fact(item, rows)
     facts_state = [{**f, "found": f in found} for f in found + missing]
     if not rows:
+        line = not_found_line(missing, docs, partial=False)
         return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs], "facts": facts_state,
-                "line": not_found_line(missing, docs, partial=False), "options": []}
+                "line": line, "options": [],
+                "layers": {"headline": line.split(" in the pages I read")[0] + ".", "found": [],
+                           "not_found": [describe_fact(f) for f in missing], "searched": tried + [d["title"] for d in docs],
+                           "suggestion": None}}
     versus = bool(item and item.comparison == "versus")
     # Keep source qualifiers and scope; a plain sentence is used only when every number in it comes from the rows.
     line = " ".join((r["item"] + ": " if versus and _labelled_count(item, r["quote"]) == r["value"] and _named_article(r["item"], r["title"], r["url"]) else "")
@@ -681,6 +747,9 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
             pass
         line = line or _fallback(rows)
     caveats = [f"Read from {len({r['url'] for r in rows})} page(s); extracted values were checked against source text; check the scope and context."]
+    if series:
+        caveats[0] = f"Every value in the window read from one table on {rows[0]['title']} ({len(rows)} readings)."
+    headline = line
     if missing:
         gap = not_found_line(missing, docs, partial=True)
         line = line.rstrip() + " " + gap
@@ -697,10 +766,13 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
         for receipt in doc.get("receipts", []):
             if receipt not in receipts:
                 receipts.append(receipt)
-    return {"status": "answered", "line": line, "kind": "read", "receipts": receipts, "facts": facts_state,
+    layers = {"headline": headline, "found": [describe_fact(f) for f in found],
+              "not_found": [describe_fact(f) for f in missing], "searched": tried + [d["title"] for d in docs],
+              "suggestion": None}
+    return {"status": "answered", "line": line, "kind": "read", "receipts": receipts, "facts": facts_state, "layers": layers,
             "evidence": "“" + first["quote"][:300] + "”",
             "quotes": [{"quote": r["quote"][:300], "url": r["url"], "title": r["title"]} for r in rows[:8]],
             "source": {"name": first["title"], "url": first["url"]},
             "offers": [], "caveats": caveats,
             "table": {"columns": table_columns, "rows": table_rows},
-            "rows": rows, "tried": tried, "next": None}
+            "rows": rows, "tried": tried, "next": None}   # analysis.enrich adds data, chart, analysis and next
