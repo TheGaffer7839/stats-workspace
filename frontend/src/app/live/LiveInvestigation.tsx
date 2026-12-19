@@ -64,7 +64,7 @@ function Topic({topic}: {topic: LiveTopic}) {
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  const {finding} = topic;
+  const finding = topic.state === "done" ? topic.finding : null;
   const share = Math.round(topic.agree / topic.n * 100);
   const verdict = finding && VERDICT[finding.verdict];
   const Icon = verdict?.icon;
@@ -85,8 +85,8 @@ function Topic({topic}: {topic: LiveTopic}) {
           {finding.sources.length > 0 && <><h4>Sources</h4><ul>{finding.sources.map(s => <li key={s.url}>
             <a href={s.url} target="_blank" rel="noreferrer">{s.title} <ArrowUpRight size={11}/></a></li>)}</ul></>}
         </div>}
-        <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen(o => !o)}>
-          {open ? "Show less" : "See what it found"} <ChevronDown size={14}/></button>
+        {finding.sources.length > 0 && <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          {open ? "Show less" : "See what it found"} <ChevronDown size={14}/></button>}
       </> : <span className={styles.pill}><span className={styles.dots} aria-hidden><i/><i/><i/></span>
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>

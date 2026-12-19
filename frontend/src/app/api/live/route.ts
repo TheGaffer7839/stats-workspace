@@ -28,9 +28,9 @@ export async function GET() {
       platforms: Array.isArray(t.platforms) ? t.platforms.filter(p => typeof p === "string") : [],
       state: finding ? "done" : "waiting", finding});
   }
-  const next = reserve(topics.filter(t => !t.finding).map(t => t.claim));
+  const next = reserve(topics.filter(t => !t.finding?.sources.length).map(t => t.claim));
   if (next) after(() => check(next));
-  for (const t of topics) if (!t.finding && isChecking(t.claim)) t.state = "checking";
+  for (const t of topics) if (isChecking(t.claim)) t.state = "checking";
   const feed: LiveFeed = {updated: typeof raw.generated_at === "string" ? raw.generated_at : null, topics};
   return Response.json(feed, {headers: {"Cache-Control": "no-store"}});
 }

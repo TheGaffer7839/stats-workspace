@@ -5,7 +5,7 @@ import type {LiveFinding, LiveSource, Verdict} from "@/app/live/types";
 
 /**
  * The dig takes minutes, so each claim is checked once and its finding kept on disk.
- * One claim at a time; a failed check waits an hour before it is tried again.
+ * One claim at a time. A check that failed, or came back with no sources at all, is tried again after an hour.
  */
 const FILE = process.env.LIVE_VERDICTS_FILE ?? path.join(os.tmpdir(), "breakpoint-live-verdicts.json");
 const DIG = process.env.LIVE_DIG_URL ?? process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
@@ -87,6 +87,10 @@ export async function check(claim: string) {
     }
     const finding = toFinding(answer);
     if (!finding) throw new Error("The dig returned no finding");
+    if (!finding.sources.length) {
+      failedAt.set(claim, Date.now());
+      finding.text = "The dig found nothing that measures this yet. It will look again.";
+    }
     const all = await load();
     all[claim] = finding;
     await mkdir(path.dirname(FILE), {recursive: true});
