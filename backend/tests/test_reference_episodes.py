@@ -122,3 +122,38 @@ def test_web_candidates_returns_without_waiting_for_slow_worker(monkeypatch):
         assert result["documents"] == []
     finally:
         release.set()
+
+
+@pytest.mark.parametrize("measure", ["total number of episodes of each TV series",
+                                     "total number of episodes of both television shows",
+                                     "total number of their respective episodes"])
+@pytest.mark.parametrize("end", [None, TODAY])
+def test_reference_accepts_default_as_of_today(measure, end):
+    item = Interpretation.model_validate(reading_data(
+        measure=measure, time={"asked": "", "chosen": "all aired episodes up to today (both series have ended)",
+                              "default_used": True, "start": None, "end": end}))
+    result = reference.episode_answer(QUESTION, item, provider(), TODAY)
+    assert result and result["table"]["rows"] == [["Alpha", 4], ["Beta", 5]]
+
+
+@pytest.mark.parametrize("window", [
+    {"asked": "as of 2020", "chosen": "2020", "default_used": False, "end": date(2020, 12, 31)},
+    {"asked": "", "chosen": "2020", "default_used": True, "end": date(2020, 12, 31)},
+    {"asked": "", "chosen": "today", "default_used": False, "end": TODAY},
+    {"asked": "", "chosen": "since 2020", "default_used": True, "start": date(2020, 1, 1)},
+])
+def test_reference_does_not_ignore_historical_windows(window):
+    item = Interpretation.model_validate(reading_data(time=window))
+    assert reference.episode_answer(QUESTION, item, lambda _: pytest.fail("wrong date scope"), TODAY) is None
+
+
+def test_reference_probe_replays_live_shape(monkeypatch, capsys):
+    from scripts import reference_probe
+
+    monkeypatch.setattr(reference_probe, "_today", lambda: TODAY)
+    monkeypatch.setattr(reference_probe, "default_http_get", provider())
+    assert reference_probe.main(["Alpha", "Beta"]) == 0
+    out = capsys.readouterr().out
+    assert "Route eligibility: ['Alpha', 'Beta']" in out
+    assert "matched and counted all named series" in out
+    assert "Beta has 1 more than Alpha" in out

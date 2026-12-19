@@ -74,6 +74,8 @@ def run_question(question, ask=request):
         source, s = ask("/brain/source", {"question": question, "reading": reading,
                                           "decision_id": read.get("decision_id")})
         print(f"  Source {s:.2f}s | {source.get('route')}", flush=True)
+        if source.get("tried"):
+            print("  Source attempts:", source["tried"], flush=True)
         result, a = ask("/brain/answer", {"source_id": source["source_id"]})
         elapsed += s + a
         print(f"  Answer computation {a:.2f}s", flush=True)

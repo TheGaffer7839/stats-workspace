@@ -19,17 +19,20 @@ def _name(text):
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold()))
 
 
-def _eligible(question, item):
+def _eligible(question, item, today):
     if (blocking(item) or item.category != "film-tv" or item.depth != "quick fact"
             or item.comparison not in ("lookup", "versus") or item.time.asked
-            or item.time.start or item.time.end or item.issues):
+            or item.time.start or item.issues
+            or (item.time.end is not None and
+                (not item.time.default_used or item.time.end != today))):
         return []
+    # A default as-of-today end date is not an explicit historical filter.
     # Interpretations are natural language: harmless articles and subject
     # labels must not disqualify an otherwise exact count request. Require
     # an episode term and reject qualifiers that change what is counted.
     measure_words = set(_name(item.measure).split())
     if (not measure_words & {"episode", "episodes"} or
-            measure_words - {"total", "number", "count", "of", "the", "aired",
+            measure_words - {"total", "number", "count", "of", "the", "each", "both", "their", "respective", "aired",
                              "regular", "tv", "television", "series", "show", "shows",
                              "episode", "episodes"}):
         return []
@@ -88,24 +91,34 @@ def _count(http, title, today):
     return show["name"], len(ids), url, sid
 
 
-def episode_answer(question, item, http, today):
-    names = _eligible(question, item)
+def episode_answer(question, item, http, today, *, trace=None):
+    trace = trace if trace is not None else []
+    names = _eligible(question, item, today)
     if not names:
         return None
+    trace.append("TVmaze: exact completed-series count lookup attempted")
     pool = ThreadPoolExecutor(max_workers=len(names))
     try:
         jobs = [pool.submit(_count, http, name, today) for name in names]
         done, pending = wait(jobs, timeout=10)
         if pending:
+            trace.append("TVmaze: retrieval deadline reached")
             return None
         rows = [job.result() for job in jobs]
-    except (SourceFetchError, OSError, ValueError, TypeError, LookupError):
+    except (SourceFetchError, OSError, ValueError, TypeError, LookupError) as exc:
+        trace.append(f"TVmaze: upstream lookup failed ({type(exc).__name__})")
         return None
     finally:
         # A slow provider must not delay the ordinary research fallback.
         pool.shutdown(wait=False, cancel_futures=True)
-    if any(row is None for row in rows) or len({r[3] for r in rows}) != len(rows):
+    missing = [name for name, row in zip(names, rows) if row is None]
+    if missing:
+        trace.append("TVmaze: no exact complete episode list for " + ", ".join(missing))
         return None
+    if len({r[3] for r in rows}) != len(rows):
+        trace.append("TVmaze: titles resolved to the same record")
+        return None
+    trace.append("TVmaze: matched and counted all named series")
     first = rows[0]
     if len(rows) == 1:
         line = f"{first[0]} has {first[1]} regular episodes."

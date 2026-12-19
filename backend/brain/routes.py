@@ -317,7 +317,8 @@ def register(app, *, store, discovery, parse):
         if body.decision_id and (not saved or saved[0] != body.question):
             raise HTTPException(422, "Please ask the question again.")
         plan = saved[1] if saved else None
-        direct_reference = reference.episode_answer(body.question, item, app.state.http, today)
+        reference_trace = []
+        direct_reference = reference.episode_answer(body.question, item, app.state.http, today, trace=reference_trace)
         estimate = None
         if not direct_reference and plan and not blocking(item):
             estimate = research.derived(plan, body.question, item, client(), app.state.http, component)
@@ -328,6 +329,8 @@ def register(app, *, store, discovery, parse):
         else:
             search = research.Search(discovery,item) if plan else discovery
             result = source(client(), item, question=body.question, discovery=search, http=app.state.http, today=today)
+        if reference_trace:
+            result["tried"] = reference_trace + result.get("tried", [])
         if result["route"] == "catalogue":
             pick = result["catalogue"]
             entry = get_entry(pick["entry_id"])
