@@ -126,3 +126,22 @@ assert.equal(answerResponse.status,200);
 assert.equal(validAnswerReport(await answerResponse.text(),answerShape),true);
 assert.equal((await post({claim:"Compare observations",kind:"answer"})).status,400);
 console.log("PASS answer composition uses only layout metadata and rejects missing shape");
+
+process.env.BREAKPOINT_PUBLIC_DEMO="1";
+process.env.BREAKPOINT_COMPOSE_HOURLY="10";
+let streamedCalls=0;
+globalThis.fetch=async()=>{
+  streamedCalls++;
+  return new Response(sse({choices:[{delta:{content:entityProgram}}]})+"data: [DONE]\n\n");
+};
+const streamPost=(chunks,headers={})=>POST(new Request("http://localhost/api/investigation",{
+  method:"POST",headers,duplex:"half",body:new ReadableStream({start(c){
+    for(const chunk of chunks)c.enqueue(new TextEncoder().encode(chunk));
+    c.close();
+  }})
+}));
+assert.equal((await streamPost(['{"claim":"Compare',' platforms","kind":"entity"}'])).status,200);
+assert.equal((await streamPost(["x".repeat(5000),"x".repeat(5000)])).status,413);
+assert.equal((await streamPost(["x".repeat(9000)],{"content-length":"1"})).status,413);
+assert.equal(streamedCalls,1);
+console.log("PASS streamed public body caps before provider call");

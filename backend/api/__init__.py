@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import Field, JsonValue, ValidationError
 
 from api.sweeps import sweep
-from api.demo_limits import DemoQuota, positive_limit
+from api.demo_limits import DemoQuota, PublicDemoGuard, positive_limit
 from contract import Design, Model, Result
 from contract.experiments import Sweep, SweepHistory, SweepRequest
 from evidence import MonidClient, MonidError, football_evidence
@@ -194,11 +194,17 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
     discovery = Discovery(app.state.monid)
     app.state.http = http_client if http_client is not None else default_http_get
 
+    public_demo = os.environ.get("BREAKPOINT_PUBLIC_DEMO") == "1"
+    revision = os.environ.get("BREAKPOINT_BUILD_REVISION", "")
+
     @app.get("/healthz")
     def healthz():
+        if re.fullmatch(r"[0-9a-f]{40}", revision):
+            return JSONResponse({"ok": True, "revision": revision, "public_demo": public_demo},
+                                headers={"Cache-Control": "no-store"})
         return {"ok": True}
 
-    if os.environ.get("BREAKPOINT_PUBLIC_DEMO") == "1":
+    if public_demo:
         quota = DemoQuota(positive_limit(os.getenv("BREAKPOINT_EVIDENCE_HOURLY"), 80))
         # GETs are local, deterministic reads. POSTs share one hourly allowance
         # across live evidence fetches and LLM steps; paid shopping stays out.
@@ -213,24 +219,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students|brain/(interpret|source|answer|adjust(/open|/text|/calc)?))$"
         )
 
-        @app.middleware("http")
-        async def public_demo_guard(request, call_next):
-            path = request.url.path
-            method = request.method
-            if method == "GET" and read.match(path):
-                return await call_next(request)
-            if method != "POST" or not write.match(path):
-                return JSONResponse({"detail": "This route is disabled in the public demo."}, 403)
-            limit = 10 * 1024 * 1024 if path == "/datasets" else 16384
-            try:
-                length = int(request.headers.get("content-length", "0"))
-            except ValueError:
-                return JSONResponse({"detail": "Invalid request length."}, 400)
-            if length > limit:
-                return JSONResponse({"detail": "Request too large for the demo."}, 413)
-            if not quota.allow():
-                return JSONResponse({"detail": "Demo allowance is exhausted for this hour. Try a saved investigation."}, 429, headers={"Retry-After": "60"})
-            return await call_next(request)
+        app.add_middleware(PublicDemoGuard, quota=quota, read=read, write=write)
 
     @app.exception_handler(MonidError)
     def evidence_unavailable(request, exc):

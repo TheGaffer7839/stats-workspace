@@ -45,9 +45,11 @@ cleanup(){
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-tip="$(git -C "$ROOT" rev-parse --short HEAD)"
+revision="$(git -C "$ROOT" rev-parse HEAD)"
+tip="${revision:0:7}"
+export BREAKPOINT_BUILD_REVISION="$revision" NEXT_PUBLIC_BREAKPOINT_REVISION="$revision"
 echo "Previewing committed revision $tip in an isolated directory."
-git -C "$ROOT" archive HEAD | tar -x -C "$QA"
+git -C "$ROOT" archive "$revision" | tar -x -C "$QA"
 # Clone on APFS if supported. Copy instead of symlinking to avoid Next/Turbopack
 # resolving node_modules outside the isolated project root.
 if ! cp -cR "$DEPS_ROOT/frontend/node_modules" "$QA/frontend/node_modules" 2>/dev/null; then

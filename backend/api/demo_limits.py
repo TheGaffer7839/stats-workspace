@@ -28,3 +28,66 @@ def positive_limit(raw, default):
         return max(1, min(1000, int(raw)))
     except (TypeError, ValueError):
         return default
+
+
+class PublicDemoGuard:
+    """Bound the received body, including chunked requests, before routing writes.
+
+    Reserve quota before reading streamed bodies; rejected attempts can consume
+    quota. An edge rate limiter and request timeout are still required in production.
+    """
+
+    def __init__(self, app, *, quota, read, write):
+        self.app, self.quota, self.read, self.write = app, quota, read, write
+
+    async def __call__(self, scope, receive, send):
+        from starlette.responses import JSONResponse
+
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def reject(status, detail, headers=None):
+            await JSONResponse({"detail": detail}, status, headers=headers)(scope, receive, send)
+
+        path, method = scope["path"], scope["method"]
+        if method == "GET" and self.read.fullmatch(path):
+            return await self.app(scope, receive, send)
+        if method != "POST" or not self.write.fullmatch(path):
+            return await reject(403, "This route is disabled in the public demo.")
+        limit = 10 * 1024 * 1024 if path == "/datasets" else 16384
+        lengths = [value for name, value in scope["headers"] if name.lower() == b"content-length"]
+        if lengths:
+            try:
+                if any(not length.isdigit() for length in lengths) or len(set(lengths)) != 1:
+                    raise ValueError
+                length = int(lengths[0])
+            except ValueError:
+                return await reject(400, "Invalid request length.")
+            if length > limit:
+                return await reject(413, "Request too large for the demo.")
+        if not self.quota.allow():
+            return await reject(429, "Demo allowance is exhausted for this hour. Try a saved investigation.",
+                                {"Retry-After": "60"})
+
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if len(body) + len(chunk) > limit:
+                return await reject(413, "Request too large for the demo.")
+            body.extend(chunk)
+            if not message.get("more_body", False):
+                break
+
+        delivered = False
+
+        async def replay():
+            nonlocal delivered
+            if delivered:
+                return await receive()
+            delivered = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        return await self.app(scope, replay, send)

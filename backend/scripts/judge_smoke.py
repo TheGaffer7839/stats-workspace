@@ -7,6 +7,7 @@ source and observations separately. Exit nonzero for any failed expectation.
 """
 import argparse
 import json
+import re
 from functools import partial
 from time import perf_counter
 from urllib.error import HTTPError, URLError
@@ -146,7 +147,10 @@ def main(argv=None):
     target.add_argument("--base-url", type=origin, help="A deployed frontend origin, e.g. https://example.com.")
     parser.add_argument("--case", choices=[q[0] for q in QUESTIONS],
                         help="With --live, run just this question after the offline smoke.")
+    parser.add_argument("--revision", help="Require both public services to report this full Git SHA.")
     args = parser.parse_args(argv)
+    if args.revision and (not re.fullmatch(r"[0-9a-f]{40}", args.revision) or not (args.base_url or args.via_frontend)):
+        parser.error("--revision requires a full lowercase Git SHA and a frontend target")
     if args.case and not args.live:
         parser.error("--case requires --live")
     base = (args.base_url or FRONTEND) + "/api/backend" if args.base_url or args.via_frontend else BASE
@@ -166,6 +170,13 @@ def main(argv=None):
     def health():
         result, _ = ask("/healthz")
         require(result.get("ok") is True, "Health endpoint not OK.")
+        if args.revision:
+            web, _ = request("/api/release", base=args.base_url or FRONTEND)
+            for name, service in (("backend", result), ("frontend", web)):
+                require(service.get("revision") == args.revision,
+                        f"{name} revision mismatch: {service.get('revision')!r}")
+                require(service.get("public_demo") is True, f"{name} public guard not enabled.")
+            print(f"  Both services report {args.revision[:12]} in public-demo mode.")
 
     check("health", health)
     if failures:

@@ -158,3 +158,28 @@ def test_demo_mode_quota_covers_lab_writes(monkeypatch, tmp_path):
     assert (
         client.post("/datasets", files={"file": ("t2.csv", CSV)}).status_code == 429
     )
+
+
+def test_streamed_body_limit_and_health_revision(monkeypatch, tmp_path):
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("BREAKPOINT_BUILD_REVISION", "a" * 40)
+    monkeypatch.setenv("BREAKPOINT_EVIDENCE_HOURLY", "10")
+    calls = []
+
+    class FakeEvidence:
+        def search(self, claim):
+            calls.append(claim)
+            return {"sources": []}
+
+    client = TestClient(create_app(tmp_path / "stream.sqlite3", monid_client=FakeEvidence()))
+    health = client.get("/healthz")
+    assert health.json() == {"ok": True, "revision": "a" * 40, "public_demo": True}
+    assert health.headers["cache-control"] == "no-store"
+    assert client.post("/evidence/search", content=iter([b'{"claim":', b'"test claim"}']),
+                       headers={"Content-Type": "application/json"}).status_code == 200
+    for headers in ({"Content-Type": "application/json"},
+                    {"Content-Type": "application/json", "Content-Length": "1"}):
+        response = client.post("/evidence/search", content=iter([b"x" * 9000, b"x" * 9000]), headers=headers)
+        assert response.status_code == 413
+    assert client.post("/evidence/search", content=b"{}", headers={"Content-Length": "-1"}).status_code == 400
+    assert calls == ["test claim"]

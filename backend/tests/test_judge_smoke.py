@@ -91,3 +91,20 @@ def test_live_gate_rejects_answer_after_browser_deadline(monkeypatch):
     monkeypatch.setattr(smoke, "adjust", lambda ask: None)
     monkeypatch.setattr(smoke, "run_question", lambda q, ask: ("answered", 76))
     assert smoke.main(["--live", "--case", "television"]) == 1
+
+
+@pytest.mark.parametrize("mismatch", [None, "frontend", "backend", "guard"])
+def test_release_revision_gate(monkeypatch, mismatch):
+    sha = "a" * 40
+    called = []
+
+    def ask(path, payload=None, *, base):
+        name = "frontend" if path == "/api/release" else "backend"
+        assert base == smoke.FRONTEND + ("/api/backend" if name == "backend" else "")
+        return {"ok": True, "revision": "b" * 40 if mismatch == name else sha,
+                "public_demo": not (mismatch == "guard" and name == "frontend")}, 0
+
+    monkeypatch.setattr(smoke, "request", ask)
+    monkeypatch.setattr(smoke, "adjust", lambda ask: called.append(True))
+    assert smoke.main(["--via-frontend", "--revision", sha]) == int(mismatch is not None)
+    assert bool(called) == (mismatch is None)

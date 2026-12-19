@@ -28,7 +28,7 @@ linked checkout.
 ```bash
 (cd backend && uv run pytest tests -q)
 (cd frontend && npx tsc --noEmit && npm run build)
-python3 backend/scripts/judge_smoke.py --via-frontend
+python3 backend/scripts/judge_smoke.py --via-frontend --revision "$(git rev-parse HEAD)"
 ```
 
 The last command requires only the Python standard library and checks the actual
@@ -103,13 +103,27 @@ expose only the intended frontend with same-origin backend proxy. Set public-dem
 guards on both services at build/runtime, bound request body size and request
 rate, configure provider budgets, keep paid routes disabled, and avoid unlimited
 retries. Do not expose the unrestricted development API. The public quota is
-process-local, so configure edge rate limits if hosting supports them.
+process-local, so configure edge rate limits if hosting supports them. Build
+from a clean committed checkout and set both revision stamps before building
+and starting the services:
+
+```bash
+export BREAKPOINT_BUILD_REVISION="$(git rev-parse HEAD)"
+export NEXT_PUBLIC_BREAKPOINT_REVISION="$BREAKPOINT_BUILD_REVISION"
+export BREAKPOINT_PUBLIC_DEMO=1
+```
+
+Both services must report the intended revision and public-demo mode. This
+checks the deployment stamp, not a cryptographic attestation of the build.
+The preview launcher stamps its archived revision automatically. The body cap
+also checks streamed request bytes; rejected streamed POST attempts may consume
+quota. Configure edge timeouts and rate limits for slow or concurrent requests.
 
 Re-run before replacing the old demo:
 
 ```bash
-python3 backend/scripts/judge_smoke.py --base-url https://YOUR-DEPLOYED-ORIGIN
-python3 backend/scripts/judge_smoke.py --base-url https://YOUR-DEPLOYED-ORIGIN --live
+python3 backend/scripts/judge_smoke.py --base-url https://YOUR-DEPLOYED-ORIGIN --revision "$(git rev-parse HEAD)"
+python3 backend/scripts/judge_smoke.py --base-url https://YOUR-DEPLOYED-ORIGIN --revision "$(git rev-parse HEAD)" --live
 ```
 
 Then open the public URL without relying on local browser state; verify HTTPS,

@@ -11,9 +11,33 @@ const requestSchema = z.object({
   answerShape:z.object({chart:z.boolean(),table:z.boolean(),evidence:z.boolean(),caveats:z.boolean()}).optional(),
   claim:z.string().max(400), kind:z.enum(["rates","plans","football","ownership","source","entity","answer"]).default("rates"), outcome:z.boolean().optional(),group:z.boolean().optional(),reversal:z.boolean().optional(), live:z.boolean().optional(), sources:z.number().int().nonnegative().max(100).optional(), periods:z.number().int().positive().optional(), segment:z.string().max(100).optional(), metric:z.string().max(100).optional(),
 });
+// A missing or dishonest Content-Length cannot bypass the public cap.
+async function publicJson(request: Request): Promise<{value:unknown; tooLarge:boolean}> {
+  const limit=8192;
+  if(Number(request.headers.get("content-length")||0)>limit)return {value:null,tooLarge:true};
+  const reader=request.body?.getReader();
+  if(!reader)return {value:null,tooLarge:false};
+  const decoder=new TextDecoder();
+  let bytes=0, text="";
+  try {
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      bytes+=value.byteLength;
+      if(bytes>limit){
+        void reader.cancel().catch(()=>{});
+        return {value:null,tooLarge:true};
+      }
+      text+=decoder.decode(value,{stream:true});
+    }
+    return {value:JSON.parse(text+decoder.decode()),tooLarge:false};
+  } catch {return {value:null,tooLarge:false};}
+  finally {reader.releaseLock();}
+}
 export async function POST(request:Request) {
-  if(publicDemo()&&Number(request.headers.get("content-length")||0)>8192)return Response.json({error:"Request too large"},{status:413});
-  const parsed=requestSchema.safeParse(await request.json().catch(()=>null));
+  const body=publicDemo()?await publicJson(request):{value:await request.json().catch(()=>null),tooLarge:false};
+  if(body.tooLarge)return Response.json({error:"Request too large"},{status:413});
+  const parsed=requestSchema.safeParse(body.value);
   if(!parsed.success || (parsed.data.kind==="answer" && !parsed.data.answerShape))return Response.json({error:"Invalid comparison"},{status:400});
   const key=process.env.THESYS_API_KEY;
   if(!key)return Response.json({error:"Gateway key missing"},{status:503});
