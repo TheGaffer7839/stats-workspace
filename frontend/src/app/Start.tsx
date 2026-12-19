@@ -1,11 +1,12 @@
 "use client";
 import {useEffect, useRef, useState} from "react";
 import Link from "next/link";
-import {ArrowRight, ArrowUpRight, Coffee, Table2, LoaderCircle} from "lucide-react";
-import {Coins, Goal, FlaskConical} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Table2, LoaderCircle} from "lucide-react";
+import {Goal, FlaskConical} from "lucide-react";
 import Brand from "./Brand";
 import AskPanel, {useAsk} from "./brain/AskPanel";
 import ClaimStrip from "./claims/ClaimStrip";
+import LiveInvestigation from "./live/LiveInvestigation";
 import styles from "./start.module.css";
 
 export default function Start({initial=""}:{initial?:string}) {
@@ -67,13 +68,7 @@ export default function Start({initial=""}:{initial?:string}) {
     </div>
     {!active&&<>
     <ClaimStrip onAsk={askClaim} disabled={busy!=="idle"}/>
-    <section className={styles.liveExamples} aria-label="Live evidence examples">
-     <div className={styles.sectionHeader}><h2>Try a live investigation</h2><span>Free Monid search · review sources before calculating</span></div>
-     <div className={styles.liveCards}>
-       <Link href="/investigate?case=subscriptions"><span className={styles.cardIcon}><Coins size={19}/></span><div><strong>When should I switch to an annual plan?</strong><small>Compare real membership prices across durations.</small></div><ArrowRight size={17}/></Link>
-       <Link href="/decision"><span className={styles.cardIcon}><Coffee size={19}/></span><div><strong>When does buying become cheaper?</strong><small>Find a product price and explore the break-even.</small></div><ArrowRight size={17}/></Link>
-     </div>
-    </section>
+    <LiveInvestigation/>
     <section className={styles.cases} aria-label="More ways in">
      <div className={styles.more}>
       <Link href="/text"><Table2 size={16}/> Bring your own table <ArrowUpRight size={13}/></Link>
