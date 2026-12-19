@@ -77,7 +77,7 @@ const TIME_KINDS = ["line", "lines", "area", "steps", "multiples"];
 export function explorable(data: DataTable | null | undefined, chartKind?: string | null): Explorable | null {
   if (!data?.rows?.length) return null;
   const col = (name: string) => data.columns.indexOf(name);
-  const [ti, di, vi, ui, si, qi, li] = ["thing", "date", "value", "unit", "source", "quote", "url"].map(col);
+  const [ti, di, vi, ui, si, qi, li, lowi, highi, rawi] = ["thing", "date", "value", "unit", "source", "quote", "url", "low", "high", "raw_value"].map(col);
   if (ti < 0 || vi < 0) return null;
   const byThing = new Map<string, Point[]>();
   // A row with no unit takes the answer's unit, so "151 feet 1 inch (46 meters)" next to "324 m" reads 46.
@@ -85,18 +85,24 @@ export function explorable(data: DataTable | null | undefined, chartKind?: strin
   for (const row of data.rows) {
     const v = parseValue(row[vi], (ui >= 0 && String(row[ui] ?? "").trim()) || unit);
     if (!v) continue;
+    // Trust only explicit, numeric backend bounds; never infer bounds from a source quotation.
+    const low = row[lowi], high = row[highi];
+    if (typeof low === "number" && typeof high === "number" && Number.isFinite(low) &&
+        Number.isFinite(high) && low < high && low <= v.y && v.y <= high) {
+      v.low = low; v.high = high;
+    }
     const thing = String(row[ti] ?? "").trim() || "Value";
     const x = di >= 0 ? parseDate(row[di]) : null;
     unit ||= ui >= 0 ? String(row[ui] ?? "") : "";
     const p: Point = {x: x ?? NaN, label: di >= 0 ? String(row[di] ?? "") : "", y: v.y, low: v.low, high: v.high,
-      raw: String(row[vi]), source: si >= 0 ? String(row[si] ?? "") : "", url: li >= 0 ? String(row[li] ?? "") : "",
+      raw: String(row[rawi] ?? row[vi]), source: si >= 0 ? String(row[si] ?? "") : "", url: li >= 0 ? String(row[li] ?? "") : "",
       quote: qi >= 0 ? String(row[qi] ?? "") : ""};
     byThing.set(thing, [...(byThing.get(thing) ?? []), p]);
   }
   if (!byThing.size) return null;
   const dated = [...byThing.values()].flat().filter(p => Number.isFinite(p.x));
   const distinct = new Set(dated.map(p => p.x)).size;
-  if (distinct >= 3 && (!chartKind || TIME_KINDS.includes(chartKind))) {
+  if (distinct >= 3 && chartKind && TIME_KINDS.includes(chartKind)) {
     const series = [...byThing].map(([thing, pts]) => {
       const seen = new Set<number>();
       const points = pts.filter(p => Number.isFinite(p.x) && !seen.has(p.x) && seen.add(p.x)).sort((a, b) => a.x - b.x);
@@ -108,7 +114,8 @@ export function explorable(data: DataTable | null | undefined, chartKind?: strin
   if (byThing.size === 1) {
     const [[thing, pts]] = [...byThing];
     if (pts.length < 2) return null;
-    const series = pts.map(p => ({thing: [p.label, p.source].filter(Boolean).join(" · ") || thing, points: [p]}));
+    const labels = pts.map(p => [p.label, p.source].filter(Boolean).join(" · ") || thing);
+    const series = pts.map((p, i) => ({thing: labels.filter(l => l === labels[i]).length > 1 ? `${labels[i]} · reading ${i + 1}` : labels[i], points: [p]}));
     return {mode: "compare", series, unit: cleanUnit(unit), spreadOf: thing};
   }
   // Comparison: one value per thing. Several undated readings of one thing show as a range on its bar, never one
@@ -116,9 +123,10 @@ export function explorable(data: DataTable | null | undefined, chartKind?: strin
   const series = [...byThing].map(([thing, pts]) => {
     const dated = pts.filter(p => Number.isFinite(p.x));
     if (dated.length) return {thing, points: [dated.reduce((a, b) => (b.x > a.x ? b : a))]};
-    const ys = pts.map(p => p.y), lo = Math.min(...ys), hi = Math.max(...ys);
-    const top = pts.find(p => p.y === hi)!;
-    return {thing, points: [lo < hi ? {...top, low: lo, high: hi} : top]};
+    const lows = pts.map(p => p.low ?? p.y), highs = pts.map(p => p.high ?? p.y);
+    const lo = Math.min(...lows), hi = Math.max(...highs);
+    if (pts.length === 1 || lo === hi) return {thing, points: [pts[0]]};
+    return {thing, points: [{...pts[0], y: (lo + hi) / 2, low: lo, high: hi, source: "", url: "", quote: "", raw: `${lo}–${hi}`} ]};
   });
   return {mode: "compare", series, unit: cleanUnit(unit)};
 }
