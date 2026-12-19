@@ -19,6 +19,21 @@ def _post(base_url: str, path: str, payload: dict, timeout: float) -> dict:
         return json.loads(response.read().decode("utf-8"))
 
 
+def _best_text(answer: dict) -> str:
+    """The brain's own words, whatever shape the status comes back in."""
+    for key in ("line", "answer", "message", "analysis", "summary"):
+        value = answer.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:300]
+    for key in ("caveats", "tried", "need", "options"):
+        value = answer.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:300]
+        if isinstance(value, list) and value and isinstance(value[0], str):
+            return value[0].strip()[:300]
+    return ""
+
+
 def check(base_url: str, question: str, timeout: float = 100.0) -> tuple[bool, str, str]:
     """(kept, answer_line, detail) for one claim through the full brain."""
     try:
@@ -35,13 +50,12 @@ def check(base_url: str, question: str, timeout: float = 100.0) -> tuple[bool, s
         status = answer.get("status")
         # The brain's own words travel with every outcome: when it cannot
         # check the claim, its honest line is the answer, not a blank.
-        honest = str(answer.get("line") or answer.get("answer")
-                     or answer.get("message") or "")[:300]
+        honest = _best_text(answer)
         if status != "answered":
             return False, honest, f"brain status {status!r}"
         rows = (answer.get("table") or {}).get("rows") or answer.get("rows") or []
         if not rows:
-            return False, honest or "", "answered but no data rows"
-        return True, str(answer.get("line") or "")[:300], "answered with data rows"
+            return False, honest, "answered but no data rows"
+        return True, honest, "answered with data rows"
     except Exception as exc:  # a brain failure drops the topic, it never crashes the run
         return False, "", f"{type(exc).__name__}: {str(exc)[:120]}"

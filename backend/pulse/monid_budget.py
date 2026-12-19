@@ -76,7 +76,7 @@ def worst_case_price(price: dict) -> float:
 class BudgetMonid:
     """One caller for every Monid endpoint Pulse may use, paid or free."""
 
-    MIN_GAP = 2.5          # seconds between calls
+    MIN_GAP = 3.5          # seconds between calls (sft free windows are tight)
     POLL_TIMEOUT = 45.0    # seconds to wait for an async run
     POLL_INTERVAL = 2.0
 
@@ -142,8 +142,19 @@ class BudgetMonid:
                 f"{provider} {endpoint} would exceed the ${self.cap:.2f} cap")
 
         self._pace()
-        result = self.client.request("/v1/run",
-                                     {**ident, "input": {where or details.get("_where", "body"): inputs}})
+        try:
+            result = self.client.request("/v1/run",
+                                         {**ident, "input": {where or details.get("_where", "body"): inputs}})
+        except MonidError as exc:
+            # Free endpoints sit in tight request windows: one patient retry
+            # beats losing the call. Paid providers have not throttled.
+            if free and "429" in str(exc):
+                time.sleep(6.0)
+                self._pace()
+                result = self.client.request("/v1/run",
+                                             {**ident, "input": {where or details.get("_where", "body"): inputs}})
+            else:
+                raise
         if result.get("status") == "RUNNING":
             run_id = result.get("runId")
             if not run_id:

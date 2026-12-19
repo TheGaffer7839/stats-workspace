@@ -326,6 +326,28 @@ def test_brain_returns_honest_line_when_missing(monkeypatch):
     assert "missing" in detail
 
 
+def test_brain_best_text_falls_through_statuses(monkeypatch):
+    from pulse.brain_check import _best_text
+    assert _best_text({"line": "the line"}) == "the line"
+    assert _best_text({"answer": "the answer"}) == "the answer"
+    assert _best_text({"caveats": ["first caveat", "second"]}) == "first caveat"
+    assert _best_text({"options": "tweak this"}) == "tweak this"
+    assert _best_text({}) == ""
+
+    # an 'analysis' status with no line still yields the brain's words
+    def fake_post(base_url, path, payload, timeout):
+        if path == "/brain/interpret":
+            return {"decision_id": "d1", "reading": {}}
+        if path == "/brain/source":
+            return {"source_id": "s1"}
+        return {"status": "analysis", "caveats": ["no single dataset covers this"]}
+
+    monkeypatch.setattr(brain_check, "_post", fake_post)
+    ok, line, detail = brain_check.check("http://x", "q")
+    assert ok is False
+    assert line == "no single dataset covers this"
+
+
 def test_pick_instruction_has_no_seeded_subjects():
     for banned in ("football", "politics", "coffee", "nba", "election", "superman"):
         assert banned not in tm.PICK_INSTRUCTION.lower()

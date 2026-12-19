@@ -44,7 +44,7 @@ def test_reddit_search_and_comments():
         ("sft", "/free/reddit/comments"): {"comments": [
             {"text": "yes it is", "likes": 5}, {"text": "no it is not", "likes": 3}]},
     })
-    dig.dig_reddit(["vaccine safety"])
+    dig.dig_reddit(["vaccine safety"], [])
     posts = dig.posts
     assert [p.platform for p in posts] == ["reddit", "reddit", "reddit"]
     assert posts[0].is_reply is False and posts[1].is_reply is True
@@ -62,7 +62,7 @@ def test_threads_download_link_and_comments(monkeypatch):
         ("scrapecreators", "/threads/search"): {"data": {"download_link": "https://signed"}},
         ("everyinfra", "/threads/comments"): {"results": [{"text": "safer than humans", "likes": 2}]},
     })
-    dig.dig_threads(["ai air traffic"])
+    dig.dig_threads(["ai air traffic"], [])
     posts = dig.posts
     assert posts[0].platform == "threads" and posts[0].likes == 12
     assert posts[1].is_reply is True
@@ -134,6 +134,6 @@ def test_duplicate_posts_are_counted_once():
         ("sft", "/free/reddit/search"): {"posts": [
             {"url": "https://reddit.com/r/x/comments/1/t", "title": "same post"}]},
     })
-    dig.dig_reddit(["a"])
-    dig.dig_reddit(["a"])  # same seed again
+    dig.dig_reddit(["a"], [])
+    dig.dig_reddit(["a"], [])  # same seed again
     assert len(dig.posts) == 1

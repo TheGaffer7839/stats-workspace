@@ -110,9 +110,10 @@ class Dig:
                     self.add(twitterdata_post(item))
             self.log("dig.x-replies-paid", post.url[-30:], f"{len(replies)} replies (paid)")
 
-    def dig_reddit(self, phrases: list[str]) -> None:
+    def dig_reddit(self, phrases: list[str], hashtags: list[str]) -> None:
         seeds: list[str] = []
-        for phrase in phrases[:2]:
+        # Literal search engines miss long phrases: try terms until hits.
+        for phrase in _candidates(phrases, hashtags)[:3]:
             if self.full or self.plat_full("reddit"):
                 return
             out = self.call("sft", "/free/reddit/search",
@@ -125,6 +126,8 @@ class Dig:
                     if url:
                         seeds.append(str(url))
             self.log("dig.reddit", phrase[:50], f"{len(items)} posts (free)")
+            if items:
+                break
         for url in seeds[:4]:
             if self.full or self.plat_full("reddit"):
                 return
@@ -135,9 +138,9 @@ class Dig:
                     self.add(generic_post(item, "reddit", is_reply=True))
             self.log("dig.reddit-comments", url[-40:], f"{len(comments)} comments (free)")
 
-    def dig_youtube(self, phrases: list[str]) -> None:
+    def dig_youtube(self, phrases: list[str], hashtags: list[str]) -> None:
         seeds: list[str] = []
-        for phrase in phrases[:1]:
+        for phrase in _candidates(hashtags, phrases)[:2]:
             if self.full or self.plat_full("youtube"):
                 return
             out = self.call("sft", "/free/youtube/search", {"query": phrase, "limit": 10})
@@ -149,6 +152,8 @@ class Dig:
                     if url:
                         seeds.append(str(url))
             self.log("dig.youtube", phrase[:50], f"{len(items)} videos (free)")
+            if items:
+                break
         for url in seeds[:3]:
             if self.full or self.plat_full("youtube"):
                 return
@@ -186,9 +191,9 @@ class Dig:
                     self.add(generic_post(item, "tiktok", is_reply=True))
             self.log("dig.tiktok-comments", url[-30:], f"{len(comments)} comments (free)")
 
-    def dig_instagram(self, phrases: list[str]) -> None:
+    def dig_instagram(self, phrases: list[str], hashtags: list[str]) -> None:
         seeds: list[str] = []
-        for phrase in phrases[:1]:
+        for phrase in _candidates(phrases, hashtags)[:2]:
             if self.full or self.plat_full("instagram"):
                 return
             out = self.call("litescrape", "/instagram/search-popular", {"query": phrase}, "queryParams")
@@ -200,6 +205,8 @@ class Dig:
                     if url:
                         seeds.append(str(url))
             self.log("dig.instagram", phrase[:50], f"{len(items)} posts (paid)")
+            if items:
+                break
         for url in seeds[:2]:
             if self.full or self.plat_full("instagram"):
                 return
@@ -210,9 +217,9 @@ class Dig:
                     self.add(generic_post(item, "instagram", is_reply=True))
             self.log("dig.instagram-comments", url[-30:], f"{len(comments)} comments (free)")
 
-    def dig_threads(self, phrases: list[str]) -> None:
+    def dig_threads(self, phrases: list[str], hashtags: list[str]) -> None:
         seeds: list[str] = []
-        for phrase in phrases[:1]:
+        for phrase in _candidates(hashtags, phrases)[:2]:
             if self.full or self.plat_full("threads"):
                 return
             out = self.call("scrapecreators", "/threads/search", {"query": phrase}, "queryParams")
@@ -227,6 +234,8 @@ class Dig:
                         if url:
                             seeds.append(str(url))
             self.log("dig.threads", phrase[:50], f"{len(seeds)} posts (paid)")
+            if seeds:
+                break
         for url in seeds[:3]:
             if self.full or self.plat_full("threads"):
                 return
@@ -251,11 +260,11 @@ class Dig:
 
     def dig(self, phrases: list[str], hashtags: list[str]) -> list[Post]:
         self.dig_x(phrases)
-        self.dig_reddit(phrases)
-        self.dig_youtube(phrases)
+        self.dig_reddit(phrases, hashtags)
+        self.dig_youtube(phrases, hashtags)
         self.dig_tiktok(hashtags or phrases)
-        self.dig_instagram(phrases)
-        self.dig_threads(phrases)
+        self.dig_instagram(phrases, hashtags)
+        self.dig_threads(phrases, hashtags)
         self.dig_facebook(hashtags or phrases)
         return self.posts
 
@@ -264,6 +273,17 @@ def dig_topic(budget, log, phrases: list[str], hashtags: list[str],
               deadline: float) -> list[Post]:
     """One topic, every platform, inside the budget."""
     return Dig(budget, log, deadline).dig(phrases, hashtags)
+
+
+def _candidates(*groups: list[str]) -> list[str]:
+    """Deduped search terms, order preserved."""
+    out: list[str] = []
+    for group in groups:
+        for value in group:
+            value = str(value).strip()
+            if value and value.lower() not in {o.lower() for o in out}:
+                out.append(value)
+    return out
 
 
 def _download_json(url: str, timeout: int = 30) -> list:

@@ -1,6 +1,8 @@
 """Budget gate and post-parser tests: offline, no network."""
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from evidence.monid import MonidError
@@ -128,6 +130,44 @@ def test_async_run_is_polled(monkeypatch):
     monkeypatch.setattr(budget, "_poll", lambda run_id: polled)
     out = budget.run("everyinfra", "/twitter/trending", {"limit": 5})
     assert out == {"polled": True}
+
+
+def test_free_429_gets_one_patient_retry(monkeypatch):
+    budget, client, log_lines = make(price=FREE)
+    calls = {"n": 0}
+    original = client.request
+
+    def flaky(path, payload):
+        if path == "/v1/run":
+            calls["n"] += 1
+            if calls["n"] == 1:
+                from evidence.monid import MonidError
+                raise MonidError("Monid HTTP 429.")
+        return original(path, payload)
+
+    monkeypatch.setattr(client, "request", flaky)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    out = budget.run("sft", "/free/x/search", {"query": "x"})
+    assert out == {"ok": True}
+    assert calls["n"] == 2  # first failed with 429, retry succeeded
+
+
+def test_paid_429_is_not_retried(monkeypatch):
+    budget, client, log_lines = make(price=PAID)
+    calls = {"n": 0}
+    original = client.request
+
+    def flaky(path, payload):
+        if path == "/v1/run":
+            calls["n"] += 1
+            from evidence.monid import MonidError
+            raise MonidError("Monid HTTP 429.")
+        return original(path, payload)
+
+    monkeypatch.setattr(client, "request", flaky)
+    with pytest.raises(MonidError):
+        budget.run("litescrape", "/google/trends", {"limit": 5})
+    assert calls["n"] == 1  # no retry for paid providers
 
 
 def test_upstream_error_raises():
