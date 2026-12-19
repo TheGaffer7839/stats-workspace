@@ -50,9 +50,12 @@ PICK_INSTRUCTION = (
     "names with no position, product launches, breaking-news headlines with "
     "nothing to argue about, and results or scores nobody disputes. For each "
     "choice, describe the discussion in plain everyday words - that description "
-    "is the topic - and name the trend item verbatim and its source. Up to 6, "
-    "best first. If nothing in the list is worth arguing about, return an empty "
-    "list. Never invent an item that is not in the list."
+    "is the topic - and name the trend item verbatim and its source. Prefer "
+    "discussions whose disagreement has a factual core that published "
+    "statistics could weigh - what things cost, how often, how much, what "
+    "works better - over purely moral questions. Up to 6, best first. If "
+    "nothing in the list is worth arguing about, return an empty list. Never "
+    "invent an item that is not in the list."
 )
 
 KEYWORD_INSTRUCTION = (
@@ -62,9 +65,12 @@ KEYWORD_INSTRUCTION = (
 )
 
 CLAIM_INSTRUCTION = (
-    "Turn the discussion into one checkable claim: a single plain statement "
-    "people could agree or disagree with, and the same claim phrased as a "
-    "question a statistics service could check against real published data. "
+    "Turn the discussion into one checkable claim: a single plain factual "
+    "statement that published statistics could support or refute - about how "
+    "much, how many, how often, how long, or how much better or worse "
+    "something is. Do not write a moral question about who is right; find the "
+    "factual core the argument is really about. Then phrase the same claim as "
+    "a question a statistics service could check against real published data. "
     "Use only what the discussion is actually about. No platform names, no "
     "usernames, no quoted posts."
 )
