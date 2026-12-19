@@ -168,7 +168,7 @@ function CompareExplorer({ex, analysis}: {ex: Explorable; analysis?: Analysis | 
         <span className={styles.barLabel}>{it.thing}</span>
         <span className={styles.barTrack}><span className={styles.barFill}/>
           {it.p.low !== undefined && <span className={styles.barRange} style={{left: `${(it.p.low / max) * 100}%`, width: `${((it.p.high! - it.p.low) / max) * 100}%`}}/>}</span>
-        <b>{fmt(it.p.y, ex.unit)}</b>
+        <b>{it.p.low !== undefined && !ex.spreadOf ? `${fmt(it.p.low)}–${fmt(it.p.high!, ex.unit)}` : fmt(it.p.y, ex.unit)}</b>
       </li>)}
     </ul>
     {ex.spreadOf && <p className={styles.hint}>{items.length} sources give {ex.spreadOf} as {fmt(items[items.length - 1].p.y, ex.unit)} to {fmt(items[0].p.y, ex.unit)}. These are estimates of one thing, not a trend.</p>}

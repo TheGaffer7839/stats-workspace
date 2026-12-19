@@ -21,10 +21,16 @@ const SCALE: Record<string, number> = {thousand: 1e3, million: 1e6, mn: 1e6, bil
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /** "5,895 m (19,341 ft)" -> 5895; "between 17 and 21 million" -> 19e6 (range 17e6–21e6); "US$5.58" -> 5.58. */
-export function parseValue(raw: string | number | null): {y: number; low?: number; high?: number} | null {
+export function parseValue(raw: string | number | null, unit = ""): {y: number; low?: number; high?: number} | null {
   if (raw === null || raw === undefined) return null;
   if (typeof raw === "number") return Number.isFinite(raw) ? {y: raw} : null;
-  const text = raw.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const text = raw.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/\s+/g, " ");
+  // "151 feet 1 inch (46 meters)" with unit "meters": take the number written next to the stated unit.
+  const u = unitWords(unit);
+  if (u) {
+    const at = text.match(new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(?:${u})\\b`));
+    if (at && !/between|range/.test(text)) return {y: Number(at[1])};
+  }
   const scaleOf = (s: string) => {const m = s.match(/^\s*(thousand|million|mn|billion|bn|trillion|tn)\b/); return m ? SCALE[m[1]] : 1;};
   const range = text.match(/(-?\d+(?:\.\d+)?)\s*(?:and|to|–|-|—)\s*(-?\d+(?:\.\d+)?)(.*)/);
   if (range && /between|range|from|–|—|\bto\b/.test(text)) {
@@ -36,6 +42,16 @@ export function parseValue(raw: string | number | null): {y: number; low?: numbe
   if (!m) return null;
   const y = Number(m[1]) * scaleOf(m[2]);
   return Number.isFinite(y) ? {y} : null;
+}
+
+function unitWords(unit: string) {
+  const u = unit.trim().toLowerCase();
+  if (["m", "metre", "metres", "meter", "meters"].includes(u)) return "m|metres?|meters?";
+  if (["km", "kilometre", "kilometres", "kilometer", "kilometers"].includes(u)) return "km|kilometres?|kilometers?";
+  if (["ft", "feet", "foot"].includes(u)) return "ft|feet|foot";
+  if (["kg", "kilogram", "kilograms"].includes(u)) return "kg|kilograms?";
+  if (["mi", "mile", "miles"].includes(u)) return "mi|miles?";
+  return "";
 }
 
 /** "2007" -> 2007; "September 2026" -> 2026.67; "Q3 2024" -> 2024.5; "2026-09" -> 2026.67. Empty -> null. */
@@ -66,7 +82,7 @@ export function explorable(data: DataTable | null | undefined, chartKind?: strin
   const byThing = new Map<string, Point[]>();
   let unit = "";
   for (const row of data.rows) {
-    const v = parseValue(row[vi]);
+    const v = parseValue(row[vi], ui >= 0 ? String(row[ui] ?? "") : "");
     if (!v) continue;
     const thing = String(row[ti] ?? "").trim() || "Value";
     const x = di >= 0 ? parseDate(row[di]) : null;
@@ -94,8 +110,15 @@ export function explorable(data: DataTable | null | undefined, chartKind?: strin
     const series = pts.map(p => ({thing: [p.label, p.source].filter(Boolean).join(" · ") || thing, points: [p]}));
     return {mode: "compare", series, unit: cleanUnit(unit), spreadOf: thing};
   }
-  // Comparison: one value per thing (the latest reading when there are several).
-  const series = [...byThing].map(([thing, pts]) => ({thing, points: [pts.reduce((a, b) => (b.x > a.x ? b : a))]}));
+  // Comparison: one value per thing. Several undated readings of one thing show as a range on its bar, never one
+  // silently picked; a dated set uses the latest.
+  const series = [...byThing].map(([thing, pts]) => {
+    const dated = pts.filter(p => Number.isFinite(p.x));
+    if (dated.length) return {thing, points: [dated.reduce((a, b) => (b.x > a.x ? b : a))]};
+    const ys = pts.map(p => p.y), lo = Math.min(...ys), hi = Math.max(...ys);
+    const top = pts.find(p => p.y === hi)!;
+    return {thing, points: [lo < hi ? {...top, low: lo, high: hi} : top]};
+  });
   return {mode: "compare", series, unit: cleanUnit(unit)};
 }
 
