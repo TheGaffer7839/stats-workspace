@@ -439,7 +439,10 @@ def register(app, *, store, discovery, parse):
         answer = resolve(question,item,result,plan,evidence)
         # Only a verified catalogue answer stands on its own; loose web tables/passages, proxies
         # and misses all go through the reader (retrieve -> read anything -> verify).
-        weak = answer["status"]=="answered" and (str(answer.get("line","")).startswith("Closest available measure")
+        # A catalogue answer that names none of the things asked about answered a different question.
+        named = [w for e in item.entities for w in re.findall(r"[a-z]{4,}", e.name.lower())]
+        off_subject = bool(named) and answer["status"]=="answered" and answer.get("kind") in ("rank","lookup") and not any(w in str(answer.get("line","")).lower() for w in named)
+        weak = answer["status"]=="answered" and (off_subject or str(answer.get("line","")).startswith("Closest available measure")
                                                  or answer.get("kind") in ("passage","table") or not (answer.get("next") or {}).get("kind")=="catalogue")
         if (answer["status"]=="missing" or weak) and not blocking(item):
             # FLOW 4-6: retrieve pages, read any content, verify every value against its quote.
@@ -449,7 +452,7 @@ def register(app, *, store, discovery, parse):
                 found = None
             if found and found["status"]=="answered":
                 return found
-            if answer["status"]=="answered" and not str(answer.get("line","")).startswith("Closest available measure"):
+            if answer["status"]=="answered" and not off_subject and not str(answer.get("line","")).startswith("Closest available measure"):
                 return answer
             if found:
                 answer.setdefault("tried", []).extend(found.get("tried", []))

@@ -207,6 +207,11 @@ def calculation(plan, evidence):
             steps=steps,
             table=evidence,
         )
+    if plan.finance and len(rows) >= 2:
+        frame = pd.DataFrame({"Year": [int(r[0]) for r in rows], cols[-1]: [float(r[-1]) for r in rows]})
+        made = series(frame, cols[-1], (plan.finance.currency or "").strip() or cols[-1], ordered_by="Year")
+        if made:
+            return made["chart"]
     if plan.prices:
         return card(
             "steps",

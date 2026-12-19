@@ -54,8 +54,22 @@ class Prices(Model):
     currency: str = ""
 
 
+class Finance(Model):
+    kind: Literal["loan_payment", "savings", "growth"] = Field(
+        description="loan_payment: repayment per period on a loan. savings: balance after regular deposits "
+        "(plus an optional starting sum). growth: a single sum compounding over time"
+    )
+    amount: str = Field(description="Loan principal, the regular deposit, or the starting sum")
+    rate: str = Field(description="Annual interest or growth rate in percent, as written")
+    years: str
+    per_year: str = Field("12", description="Payments or compounding periods per year")
+    start: str = Field("0", description="savings only: starting balance, otherwise 0")
+    currency: str = ""
+
+
 class Decision(Model):
     path: Literal["compute", "fact", "external", "clarify"]
+    finance: Finance | None = None
     prices: Prices | None = None
     crossover: Crossover | None = None
     money: bool = False
@@ -73,6 +87,7 @@ compute: inputs are given, including hypothetical prices, percentage changes, sa
 For break-even use crossover instead of steps. Each option has fixed_fee and per_use as strings; a pure per-unit rate has fixed_fee "0". Unit is plural. For strictly cheaper set strict true. Comparing package costs on a common unit MUST use prices, without steps or answer: quantities in the same source unit,
 prices for the whole packages, scale is source units per requested unit. Currency is a symbol only.
 Copy original numbers as strings, never simplify inputs. For both modes omit steps and answer.
+Loan repayments, savings with regular deposits, and a sum growing at a rate MUST use finance (loan_payment, savings or growth), without steps or answer: amount, annual rate in percent, years, per_year (12 for loans and savings, 1 for growth, unless the question states otherwise), start for an initial savings balance. Python applies the standard formula.
 Otherwise plan ordered arithmetic steps. Set money true for monetary results and prefix monetary placeholders with currency symbols. Each operand is a numeric string copied from the question (no currency symbol,
 commas or percent sign), a conventional constant (0,1,2,7,12,24,60,100,365,1000), or s1, s2 etc referencing
 earlier steps numbered from one. For tax or markup use increase_percent(a=base,b=original percentage). For discount use decrease_percent the same way. percent_of computes a times b percent. Do not convert b to a decimal. Label every step. Put placeholders
@@ -144,6 +159,58 @@ def numeric_text(question):
     )
 
 
+def _money(v, cur):
+    return f"{cur}{v:,.2f}"
+
+
+def _finance(f, operand):
+    """Standard loan / savings / growth formulas in Decimal. Inputs must come from the question."""
+    amount, rate, years = operand(f.amount), operand(f.rate), operand(f.years)
+    per = Decimal(f.per_year.strip() or "12")
+    if per not in {Decimal(n) for n in (1, 2, 4, 12, 26, 52, 365)}:
+        per = operand(f.per_year)
+    start = operand(f.start) if f.start.strip() not in ("", "0") else Decimal(0)
+    if amount < 0 or rate < 0 or years <= 0 or years > 100 or per <= 0:
+        raise ValueError("Finance inputs must be positive")
+    n = int((years * per).to_integral_value())
+    r = rate / 100 / per
+    g = (1 + r) ** n
+    cur = f.currency.strip()[:3]
+    rows = []
+    if f.kind == "loan_payment":
+        pay = amount / n if r == 0 else amount * r * g / (g - 1)
+        total = pay * n
+        bal = amount
+        for k in range(1, n + 1):
+            interest = bal * r
+            bal = bal + interest - pay
+            if k % int(per) == 0 or k == n:
+                rows.append([str(k // int(per) if k % int(per) == 0 else k), f"{max(bal, Decimal(0)):.2f}"])
+        line = (f"Your payment is {_money(pay, cur)} per period ({n} payments), "
+                f"{_money(total, cur)} in total, of which {_money(total - amount, cur)} is interest.")
+        if per == 12:
+            line = line.replace("per period", "a month")
+        return line, {"columns": ["Year", "Balance left"], "rows": rows}
+    if f.kind == "savings":
+        bal, paid = start, start
+        for k in range(1, n + 1):
+            bal = bal * (1 + r) + amount
+            paid += amount
+            if k % int(per) == 0 or k == n:
+                rows.append([str(k // int(per) if k % int(per) == 0 else k), f"{paid:.2f}", f"{bal:.2f}"])
+        line = (f"After {years:,f} years you would have {_money(bal, cur)}: {_money(paid, cur)} paid in "
+                f"and {_money(bal - paid, cur)} earned in interest.").replace(".000000", "")
+        return line, {"columns": ["Year", "Paid in", "Balance"], "rows": rows}
+    bal = amount
+    for k in range(1, n + 1):
+        bal = bal * (1 + r)
+        if k % int(per) == 0 or k == n:
+            rows.append([str(k // int(per) if k % int(per) == 0 else k), f"{bal:.2f}"])
+    line = (f"{_money(amount, cur)} growing at {rate:f}% a year becomes {_money(bal, cur)} after "
+            f"{years:f} years, a gain of {_money(bal - amount, cur)}.")
+    return line, {"columns": ["Year", "Value"], "rows": rows}
+
+
 def calculate(plan, question, parts=()):
     question = numeric_text(question)
     allowed = CONSTANTS | {
@@ -163,6 +230,8 @@ def calculate(plan, question, parts=()):
             raise ValueError("Operand not supplied")
         return value
 
+    if plan.finance:
+        return _finance(plan.finance, operand)
     if plan.prices and plan.crossover:
         raise ValueError("Choose one pricing model")
     if plan.prices or plan.crossover:
@@ -258,6 +327,16 @@ def calculate(plan, question, parts=()):
         labels[key] = step.label
         values[key] = result
         rows.append([key, step.label, f"{op} {step.a} {step.b}".strip(), str(result)])
+    final = values.get(f"s{len(rows)}")
+    supplied = [Decimal(n.replace(",", "")) for n in NUMBER.findall(question)]
+    if final is not None and supplied and min(supplied) >= 0:
+        # Positive inputs cannot give a negative or vanishing result in an everyday sum: a step
+        # used the wrong earlier result (e.g. the rate alone where 1 + rate was needed).
+        if final < 0 or (final != 0 and abs(final) < Decimal("1e-6")):
+            raise ValueError(
+                f"Implausible result {final:.4g} from positive inputs; check every step uses the right "
+                "earlier result, e.g. add 1 to a periodic rate before raising it to a power"
+            )
     template = plan.answer
     if (
         not rows
@@ -347,7 +426,7 @@ def decide(client, body):
         "today": _today().isoformat(),
     }
     context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
-    for _ in range(2):
+    for _ in range(3):
         plan = structured(client, Decision, PROMPT, data, 1100)
         if plan.path == "fact" and (
             not plan.reference.strip() or re.search(r"\d", plan.answer)

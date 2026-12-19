@@ -329,6 +329,12 @@ def _operands(plan: Decision) -> list[tuple[str, str]]:
         p = plan.prices
         for name, price, qty in zip(p.names, p.prices, p.quantities):
             out += [(price, f"{name}: price"), (qty, f"{name}: quantity")]
+    if plan.finance:
+        f = plan.finance
+        first = {"loan_payment": "Amount borrowed", "savings": "Deposit each period", "growth": "Starting amount"}[f.kind]
+        out += [(f.amount, first), (f.rate, "Interest rate (% a year)"), (f.years, "Years")]
+        if f.kind == "savings" and f.start.strip() not in ("", "0"):
+            out.append((f.start, "Starting balance"))
     if plan.crossover:
         for o in plan.crossover.options:
             out += [(o.fixed_fee, f"{o.name}: fixed fee"), (o.per_use, f"{o.name}: per {plan.crossover.unit[:-1] or 'use'}")]
