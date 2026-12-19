@@ -1,0 +1,70 @@
+{
+  "note": "Gaps in the owner-supplied registry (104): non-Western national statistics offices, basketball and other sports references, box office, opinion polls, everyday cost of living, industry/trade research. Hints only: the dig may go anywhere it finds the evidence.",
+  "add_to_routes": {
+    "R02": [
+      {"name": "Any country's own national statistics office", "url": "", "domain": "", "evidence_scope": "Rule: for a national or local claim, find that country's own statistics office or ministry (search '<country> national statistics office <measure>') and read its releases and tables", "retrieval_modes": "web/catalog"},
+      {"name": "Statistics Bureau of Japan", "url": "https://www.stat.go.jp/english/", "domain": "stat.go.jp", "evidence_scope": "Japan population, labour, prices, household surveys", "retrieval_modes": "web/catalog"},
+      {"name": "e-Stat (Japan)", "url": "https://www.e-stat.go.jp/en", "domain": "e-stat.go.jp", "evidence_scope": "Japan government statistics portal", "retrieval_modes": "catalog/download"},
+      {"name": "National Bureau of Statistics of China", "url": "https://www.stats.gov.cn/english/", "domain": "stats.gov.cn", "evidence_scope": "China official statistics and yearbooks", "retrieval_modes": "web/catalog"},
+      {"name": "India MoSPI", "url": "https://mospi.gov.in/", "domain": "mospi.gov.in", "evidence_scope": "India official statistics, NSS surveys, CPI", "retrieval_modes": "web/download"},
+      {"name": "Statistics Korea (KOSIS)", "url": "https://kosis.kr/eng/", "domain": "kosis.kr", "evidence_scope": "South Korea statistics portal", "retrieval_modes": "catalog"},
+      {"name": "Indonesia BPS", "url": "https://www.bps.go.id/en", "domain": "bps.go.id", "evidence_scope": "Indonesia official statistics", "retrieval_modes": "web/catalog"},
+      {"name": "Philippine Statistics Authority", "url": "https://psa.gov.ph/", "domain": "psa.gov.ph", "evidence_scope": "Philippines official statistics", "retrieval_modes": "web"},
+      {"name": "Vietnam GSO", "url": "https://www.gso.gov.vn/en/", "domain": "gso.gov.vn", "evidence_scope": "Vietnam official statistics", "retrieval_modes": "web"},
+      {"name": "Thailand NSO", "url": "https://www.nso.go.th/", "domain": "nso.go.th", "evidence_scope": "Thailand official statistics", "retrieval_modes": "web"},
+      {"name": "Department of Statistics Malaysia", "url": "https://www.dosm.gov.my/", "domain": "dosm.gov.my", "evidence_scope": "Malaysia official statistics", "retrieval_modes": "web"},
+      {"name": "Singapore Department of Statistics", "url": "https://www.singstat.gov.sg/", "domain": "singstat.gov.sg", "evidence_scope": "Singapore official statistics", "retrieval_modes": "web/catalog"},
+      {"name": "Pakistan Bureau of Statistics", "url": "https://www.pbs.gov.pk/", "domain": "pbs.gov.pk", "evidence_scope": "Pakistan official statistics", "retrieval_modes": "web"},
+      {"name": "Bangladesh Bureau of Statistics", "url": "https://bbs.gov.bd/", "domain": "bbs.gov.bd", "evidence_scope": "Bangladesh official statistics", "retrieval_modes": "web"},
+      {"name": "Australian Bureau of Statistics", "url": "https://www.abs.gov.au/", "domain": "abs.gov.au", "evidence_scope": "Australia official statistics", "retrieval_modes": "web/API"},
+      {"name": "Stats NZ", "url": "https://www.stats.govt.nz/", "domain": "stats.govt.nz", "evidence_scope": "New Zealand official statistics", "retrieval_modes": "web"},
+      {"name": "Statistics Canada", "url": "https://www150.statcan.gc.ca/", "domain": "statcan.gc.ca", "evidence_scope": "Canada official statistics tables", "retrieval_modes": "catalog/download"},
+      {"name": "Brazil IBGE", "url": "https://www.ibge.gov.br/en/", "domain": "ibge.gov.br", "evidence_scope": "Brazil census, prices, labour", "retrieval_modes": "web/API"},
+      {"name": "Mexico INEGI", "url": "https://en.www.inegi.org.mx/", "domain": "inegi.org.mx", "evidence_scope": "Mexico official statistics", "retrieval_modes": "web/API"},
+      {"name": "Argentina INDEC", "url": "https://www.indec.gob.ar/", "domain": "indec.gob.ar", "evidence_scope": "Argentina official statistics, inflation", "retrieval_modes": "web"},
+      {"name": "Chile INE", "url": "https://www.ine.gob.cl/", "domain": "ine.gob.cl", "evidence_scope": "Chile official statistics", "retrieval_modes": "web"},
+      {"name": "Colombia DANE", "url": "https://www.dane.gov.co/", "domain": "dane.gov.co", "evidence_scope": "Colombia official statistics", "retrieval_modes": "web"},
+      {"name": "Peru INEI", "url": "https://www.inei.gob.pe/", "domain": "inei.gob.pe", "evidence_scope": "Peru official statistics", "retrieval_modes": "web"},
+      {"name": "ECLAC CEPALSTAT", "url": "https://statistics.cepal.org/", "domain": "statistics.cepal.org", "evidence_scope": "Latin America and Caribbean regional statistics", "retrieval_modes": "catalog"},
+      {"name": "Statistics South Africa", "url": "https://www.statssa.gov.za/", "domain": "statssa.gov.za", "evidence_scope": "South Africa official statistics", "retrieval_modes": "web"},
+      {"name": "Kenya KNBS", "url": "https://www.knbs.or.ke/", "domain": "knbs.or.ke", "evidence_scope": "Kenya official statistics", "retrieval_modes": "web"},
+      {"name": "Egypt CAPMAS", "url": "https://www.capmas.gov.eg/", "domain": "capmas.gov.eg", "evidence_scope": "Egypt official statistics", "retrieval_modes": "web"},
+      {"name": "Ghana Statistical Service", "url": "https://statsghana.gov.gh/", "domain": "statsghana.gov.gh", "evidence_scope": "Ghana official statistics", "retrieval_modes": "web"},
+      {"name": "Saudi GASTAT", "url": "https://www.stats.gov.sa/en", "domain": "stats.gov.sa", "evidence_scope": "Saudi Arabia official statistics", "retrieval_modes": "web"},
+      {"name": "UAE FCSC", "url": "https://fcsc.gov.ae/en-us", "domain": "fcsc.gov.ae", "evidence_scope": "United Arab Emirates official statistics", "retrieval_modes": "web"},
+      {"name": "Turkey TurkStat", "url": "https://www.tuik.gov.tr/", "domain": "tuik.gov.tr", "evidence_scope": "Turkey official statistics", "retrieval_modes": "web"},
+      {"name": "Israel CBS", "url": "https://www.cbs.gov.il/en", "domain": "cbs.gov.il", "evidence_scope": "Israel official statistics", "retrieval_modes": "web"},
+      {"name": "Iran SCI", "url": "https://www.amar.org.ir/english", "domain": "amar.org.ir", "evidence_scope": "Iran official statistics", "retrieval_modes": "web"},
+      {"name": "Rosstat (Russia)", "url": "https://rosstat.gov.ru/", "domain": "rosstat.gov.ru", "evidence_scope": "Russia official statistics", "retrieval_modes": "web"},
+      {"name": "Germany Destatis", "url": "https://www.destatis.de/EN/", "domain": "destatis.de", "evidence_scope": "Germany official statistics", "retrieval_modes": "web/catalog"},
+      {"name": "France INSEE", "url": "https://www.insee.fr/en/", "domain": "insee.fr", "evidence_scope": "France official statistics", "retrieval_modes": "web/catalog"}
+    ],
+    "R11": [
+      {"name": "Basketball-Reference", "url": "https://www.basketball-reference.com/", "domain": "basketball-reference.com", "evidence_scope": "NBA/WNBA league, team and player season stats, league averages by season", "retrieval_modes": "web"},
+      {"name": "NBA.com Stats", "url": "https://www.nba.com/stats", "domain": "nba.com", "evidence_scope": "Official NBA team/player/league statistics", "retrieval_modes": "web"},
+      {"name": "Sports-Reference family", "url": "https://www.sports-reference.com/", "domain": "sports-reference.com", "evidence_scope": "Baseball, American football, hockey, college sports reference tables", "retrieval_modes": "web"},
+      {"name": "ESPN stats", "url": "https://www.espn.com/", "domain": "espn.com", "evidence_scope": "Team and player stats across sports", "retrieval_modes": "web"}
+    ],
+    "R10": [
+      {"name": "FBref", "url": "https://fbref.com/", "domain": "fbref.com", "evidence_scope": "Football league tables, team and player stats by season", "retrieval_modes": "web"},
+      {"name": "Transfermarkt", "url": "https://www.transfermarkt.com/", "domain": "transfermarkt.com", "evidence_scope": "Football transfers, market values, squad data", "retrieval_modes": "web"}
+    ],
+    "R41": [
+      {"name": "Box Office Mojo", "url": "https://www.boxofficemojo.com/", "domain": "boxofficemojo.com", "evidence_scope": "Film box office by year, title, country", "retrieval_modes": "web"},
+      {"name": "The Numbers", "url": "https://www.the-numbers.com/", "domain": "the-numbers.com", "evidence_scope": "Film box office, budgets, market share by genre/year", "retrieval_modes": "web"},
+      {"name": "IMDb datasets", "url": "https://developer.imdb.com/non-commercial-datasets/", "domain": "imdb.com", "evidence_scope": "Titles, runtimes, ratings", "retrieval_modes": "download"}
+    ],
+    "R19": [
+      {"name": "Gallup", "url": "https://news.gallup.com/", "domain": "gallup.com", "evidence_scope": "Opinion polls and long-running attitude trends", "retrieval_modes": "web"},
+      {"name": "YouGov", "url": "https://today.yougov.com/", "domain": "yougov.com", "evidence_scope": "Opinion polls and trackers (US, UK, others)", "retrieval_modes": "web"},
+      {"name": "Ipsos", "url": "https://www.ipsos.com/en", "domain": "ipsos.com", "evidence_scope": "Opinion polls, global attitude surveys", "retrieval_modes": "web"},
+      {"name": "Pew Research Center", "url": "https://www.pewresearch.org/", "domain": "pewresearch.org", "evidence_scope": "Surveys of attitudes and behaviour, US and global", "retrieval_modes": "web"}
+    ],
+    "R37": [
+      {"name": "Numbeo", "url": "https://www.numbeo.com/cost-of-living/", "domain": "numbeo.com", "evidence_scope": "Crowd-sourced everyday prices and cost of living by city/country (label as crowd-sourced)", "retrieval_modes": "web"}
+    ],
+    "R38": [
+      {"name": "Industry trade bodies and market research", "url": "", "domain": "", "evidence_scope": "Rule: for consumer or industry behaviour (what people buy, order, use), find the industry's trade associations, market-research firms and trade press, and the agency that measures that industry; quote their published figures with method and sample", "retrieval_modes": "web"}
+    ]
+  }
+}
