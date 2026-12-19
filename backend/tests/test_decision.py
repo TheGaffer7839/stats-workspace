@@ -128,3 +128,19 @@ def test_spelled_quantity_is_grounded():
     assert calculate(d, "Three equal parts of 39")[0] == "13"
     with pytest.raises(ValueError):
         calculate(d, "Equal parts of 39")
+
+
+def test_finance_headlines_say_one_year_not_one_years():
+    savings = plan(finance={"kind": "savings", "amount": "1500", "rate": "0", "years": "1",
+                            "per_year": "12", "start": "0", "currency": "₹"})
+    line, _ = calculate(savings, "Save 1500 per month for 1 year at 0% interest")
+    assert line == ("After 1 year you would have ₹18,000.00: ₹18,000.00 paid in "
+                    "and ₹0.00 earned in interest.")
+    longer = plan(finance={"kind": "savings", "amount": "1500", "rate": "0", "years": "2",
+                           "per_year": "12", "start": "0", "currency": "₹"})
+    assert calculate(longer, "Save 1500 per month for 2 years at 0% interest")[0].startswith(
+        "After 2 years you would have ₹36,000.00")
+    growth = plan(finance={"kind": "growth", "amount": "1000", "rate": "5", "years": "1",
+                           "per_year": "1", "start": "0", "currency": "$"})
+    line, _ = calculate(growth, "1000 grows at 5% a year for 1 year")
+    assert "after 1 year, a gain of $50.00" in line

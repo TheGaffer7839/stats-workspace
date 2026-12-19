@@ -200,8 +200,9 @@ def _finance(f, operand):
             paid += amount
             if k % int(per) == 0 or k == n:
                 rows.append([str(k // int(per) if k % int(per) == 0 else k), f"{paid:.2f}", f"{bal:.2f}"])
-        line = (f"After {years:,f} years you would have {_money(bal, cur)}: {_money(paid, cur)} paid in "
-                f"and {_money(bal - paid, cur)} earned in interest.").replace(".000000", "")
+        span = format(years.normalize(), "f")
+        line = (f"After {span} {'year' if years == 1 else 'years'} you would have {_money(bal, cur)}: {_money(paid, cur)} paid in "
+                f"and {_money(bal - paid, cur)} earned in interest.")
         return line, {"columns": ["Year", "Paid in", "Balance"], "rows": rows}
     bal = amount
     rows.append(["0", f"{bal:.2f}"])
@@ -209,8 +210,9 @@ def _finance(f, operand):
         bal = bal * (1 + r)
         if k % int(per) == 0 or k == n:
             rows.append([str(k // int(per) if k % int(per) == 0 else k), f"{bal:.2f}"])
+    span = format(years.normalize(), "f")
     line = (f"{_money(amount, cur)} growing at {rate:f}% a year becomes {_money(bal, cur)} after "
-            f"{years:f} years, a gain of {_money(bal - amount, cur)}.")
+            f"{span} {'year' if years == 1 else 'years'}, a gain of {_money(bal - amount, cur)}.")
     return line, {"columns": ["Year", "Value"], "rows": rows}
 
 
