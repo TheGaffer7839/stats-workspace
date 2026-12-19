@@ -288,3 +288,13 @@ def test_measure_matches_ignores_parentheticals_and_prepositions_without_losing_
     assert grounding.measure_matches("life expectancy at birth", "Overall life expectancy is 84 years.")
     assert not grounding.measure_matches("launch mass", "Alpha launched in 2020.")
     assert not grounding.measure_matches("parliament seats", "Population of Alpha is 340 million.")
+
+
+def test_cumulative_and_as_of_periods_do_not_reject_undated_or_prior_totals():
+    from brain import grounding
+    assert grounding.period_matches("career to 2026-12-19", "", "Scored over 850 senior career goals.")
+    assert grounding.period_matches("all time to 2026", "2022", "Watched by 1.5 billion viewers in 2022.")
+    assert not grounding.period_matches("career to 2024", "2025", "Total in 2025 was 900.")
+    # Explicit single-year asks remain strictly matched.
+    assert not grounding.period_matches("2025", "2024", "In 2024 the count was 600.")
+    assert grounding.period_matches("2025", "2025", "In 2025 the count was 630.")

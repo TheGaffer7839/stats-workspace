@@ -109,12 +109,20 @@ def numeric_value(value: str, unit: str) -> float | None:
     return number_of(value)
 
 
+_CUMULATIVE_PERIOD = re.compile(
+    r"\b(?:career|all[- ]time|as of|through|up to|to date|present|lifetime|cumulative|latest)\b|\bto\s+(?:19|20)\d{2}\b",
+    re.I,
+)
+
+
 def period_matches(period: str, date: str, quote: str) -> bool:
     years = set(re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", period))
     if not years:
         return True
     dated = set(re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", date))
     observed = dated or set(re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", quote))
+    if _CUMULATIVE_PERIOD.search(period):
+        return not observed or max(observed) <= max(years)
     if len(years) == 1:
         return observed == years
     # Explicit spans: allow a reading within the period, not a reading outside it.
