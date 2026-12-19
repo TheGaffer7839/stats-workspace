@@ -123,7 +123,7 @@ function Plot({c}:{c:Display}) {
     <div className={styles.hist}>{c.bins.map(b=><div key={b.label} title={b.label+" · "+b.count} style={{height:b.height+"%"}} data-hot={b.highlight}><span>{b.count}</span></div>)}</div>
     <div className={styles.range}><span>{c.low}</span><b>Median interval</b><span>{c.high}</span></div>
   </>;
-  if(c.kind==="steps") return <div className={styles.steps}>{c.steps.map((s,i)=><div key={i}><span>{s.name}</span><ArrowRight size={15}/><strong>{s.value}</strong></div>)}</div>;
+  if(c.kind==="steps") return <div className={styles.steps}>{c.steps.map((s,i)=><div key={i}><span>{s.name}</span><ArrowRight size={15} aria-hidden="true"/><strong>{s.value}</strong></div>)}</div>;
   if(c.kind==="figure") return null;
   if(!("view" in c) && !("bars" in c)) return <Special c={c}/>;
   if(c.view) return <ShapeView data={c.view}/>;
@@ -155,7 +155,7 @@ function ChartBody({chart:c}:{chart:ChartData}) {
   const Icon=icons[plot.kind];
   const topStats = c.details.slice(0, 4);
   return <section aria-label="Answer chart" className={styles.wrap} data-chart={plot.kind}>
-    <header><div><Icon size={19}/>{c.title}</div><div><small>{c.label}</small><strong>{c.value}</strong></div></header>
+    <header><div><Icon size={18} aria-hidden="true"/>{c.title}</div><div><small>{c.label}</small><strong>{c.value}</strong></div></header>
     {topStats.length >= 2 && <dl className={styles.kpiRow}>{topStats.map((v,i)=><div key={i}><dt>{v.label}</dt><dd>{v.value}</dd></div>)}</dl>}
     <div className={styles.why}>
       {choices.length>1?<select aria-label="Chart type" value={index} onChange={e=>setIndex(Number(e.target.value))}>
@@ -165,12 +165,12 @@ function ChartBody({chart:c}:{chart:ChartData}) {
     </div>
     <div key={plot.kind} className={styles.draw}><Plot c={plot}/></div>
     <div className={styles.tools}><span>Go deeper</span>
-      <button type="button" aria-expanded={detail==="stats"} onClick={()=>setDetail(detail==="stats"?null:"stats")}><SlidersHorizontal size={14}/>{c.kind==="steps"?"Check steps":c.kind==="figure"?"Source fields":"Key statistics"}</button>
-      {c.table && <button type="button" aria-expanded={detail==="rows"} onClick={()=>setDetail(detail==="rows"?null:"rows")}><Rows3 size={14}/>View rows</button>}
+      <button type="button" aria-expanded={detail==="stats"} onClick={()=>setDetail(detail==="stats"?null:"stats")}><SlidersHorizontal size={14} aria-hidden="true"/>{c.kind==="steps"?"Check steps":c.kind==="figure"?"Source fields":"Key statistics"}</button>
+      {c.table && <button type="button" aria-expanded={detail==="rows"} onClick={()=>setDetail(detail==="rows"?null:"rows")}><Rows3 size={14} aria-hidden="true"/>View rows</button>}
     </div>
     {detail==="stats" && <dl className={styles.stats}>{c.details.map((v,i)=><div key={i}><dt>{v.label}</dt><dd>{v.value}</dd></div>)}</dl>}
     {detail==="rows" && c.table && <div className={styles.rows} tabIndex={0}>
-      <table><thead><tr>{c.table.columns.map((k,i)=><th key={i}>{k}</th>)}</tr></thead>
+      <table><thead><tr>{c.table.columns.map((k,i)=><th scope="col" key={i}>{k}</th>)}</tr></thead>
       <tbody>{c.table.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{String(v??"—")}</td>)}</tr>)}</tbody></table>
     </div>}
   </section>;

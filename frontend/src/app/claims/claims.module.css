@@ -2,23 +2,23 @@
 .head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:18px}
 .head h2{margin:0;font-size:23px;font-weight:680;letter-spacing:-.045em}
 .head p{margin:3px 0 0;font-size:13px;color:var(--muted)}
-.modes{display:flex;gap:2px;padding:3px;background:#eef0f4;border-radius:11px}
-.modes button{display:flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:620;padding:6px 11px;border-radius:8px;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
-.modes button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px #2426381a}
+.modes{display:flex;gap:2px;padding:3px;background:#f4f4f5;border:1px solid #e4e4e7;border-radius:10px}
+.modes button{display:flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:600;padding:5px 11px;border-radius:7px;cursor:pointer;transition:background-color .18s,color .18s,box-shadow .18s}
+.modes button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(9,9,11,.08)}
 
 /* ---------- a card ---------- */
-.card{--tint:#f1f0ff;--deep:#4338ca;position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;gap:14px;text-align:left;
-  width:100%;height:100%;padding:24px 24px 22px;border-radius:24px;border:1px solid rgba(255,255,255,.92);cursor:pointer;color:var(--ink);
-  background:linear-gradient(155deg,#ffffff 0%,var(--tint) 100%);
-  box-shadow:0 1px 2px rgba(16,18,27,.05),0 18px 40px -18px rgba(16,18,27,.26),inset 0 1px 0 rgba(255,255,255,.9);font:inherit}
-.card[data-topic=weather]{--tint:#e8f3fd;--deep:#1d6fa5}
-.card[data-topic=sport]{--tint:#e6f7f1;--deep:#0d8267}
-.card[data-topic=life]{--tint:#fceef5;--deep:#a83c72}
-.card[data-topic=travel]{--tint:#e6f5f4;--deep:#0f766e}
+.card{--tint:#f5f5ff;--deep:#4f46e5;position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;gap:14px;text-align:left;
+  width:100%;height:100%;padding:24px 24px 22px;border-radius:20px;border:1px solid #e4e4e7;cursor:pointer;color:var(--ink);
+  background:linear-gradient(160deg,#ffffff 0%,var(--tint) 100%);
+  box-shadow:0 1px 2px rgba(9,9,11,.04),0 14px 32px -18px rgba(9,9,11,.18);font:inherit}
+.card[data-topic=weather]{--tint:#f0f7ff;--deep:#0369a1}
+.card[data-topic=sport]{--tint:#f0fdfa;--deep:#0f766e}
+.card[data-topic=life]{--tint:#fdf2f8;--deep:#be185d}
+.card[data-topic=travel]{--tint:#f0fdfa;--deep:#0f766e}
 .card:disabled{cursor:progress}
-.glow{position:absolute;z-index:-1;width:70%;aspect-ratio:1;right:-18%;top:-30%;border-radius:50%;
-  background:radial-gradient(circle,color-mix(in srgb,var(--deep) 22%,transparent) 0%,transparent 70%);
-  animation:glow 9s ease-in-out infinite alternate;pointer-events:none}
+.glow{position:absolute;z-index:-1;width:65%;aspect-ratio:1;right:-16%;top:-28%;border-radius:50%;
+  background:radial-gradient(circle,color-mix(in srgb,var(--deep) 14%,transparent) 0%,transparent 70%);
+  animation:glow 10s ease-in-out infinite alternate;pointer-events:none}
 @keyframes glow{from{transform:translate(0,0) scale(1)}to{transform:translate(-38%,42%) scale(1.25)}}
 .cardTop{display:flex;align-items:center;gap:9px;font-size:11.5px;font-weight:650;letter-spacing:.02em;color:var(--deep)}
 .icon{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:#ffffffc8;color:var(--deep);box-shadow:0 1px 2px #2426380d}
@@ -36,8 +36,8 @@
 .topCard:not(:disabled):hover{box-shadow:0 1px 2px #2426380a,0 22px 44px -14px #27233e40}
 .backCard{pointer-events:none}
 .backCard .claim,.backCard .cta,.backCard .cardTop{opacity:.35}
-.nav{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;box-shadow:0 2px 8px #27233e0d;transition:border-color .2s,color .2s,transform .2s}
-.nav:hover{border-color:#bcb5ed;color:var(--accent);transform:scale(1.06)}
+.nav{width:38px;height:38px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;box-shadow:0 1px 3px rgba(9,9,11,.06);transition:border-color .18s,color .18s,transform .18s}
+.nav:hover{border-color:#a1a1aa;color:var(--ink);transform:scale(1.04)}
 .deckFoot{grid-column:1/-1;display:flex;align-items:baseline;justify-content:center;gap:14px;margin-top:22px}
 .count{font-size:13px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .count i{font-style:normal;font-weight:550;color:#9aa1ad}

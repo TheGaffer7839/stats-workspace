@@ -134,10 +134,10 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
   return <section className={styles.reading} aria-label="How the question was read" data-testid="reading"
     data-blocking={reading.blocking ? "yes" : "no"}>
     {reading.issues.some(i => i.stop && (i.kind === "typo" || i.kind === "ambiguous" || i.kind === "premise")) ? <>
-      <div className={styles.eyebrow}><Sparkles size={13}/> Before I look anything up</div>
+      <div className={styles.eyebrow}><Sparkles size={13} aria-hidden="true"/> Before I look anything up</div>
       <p className={styles.restatement}>“{reading.question}”: which did you mean?</p>
     </> : <>
-      <div className={styles.eyebrow}><Sparkles size={13}/> I read this as</div>
+      <div className={styles.eyebrow}><Sparkles size={13} aria-hidden="true"/> I read this as</div>
       <p className={styles.restatement}>{reading.restatement}</p>
     </>}
     <div className={styles.chips}>
@@ -150,16 +150,16 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
           aria-pressed={reading.depth === d} onClick={() => reading.depth !== d && onDepth(d)}>{depthLabel(d)}</button>)}
       </span>
     </div>
-    {reading.assumption && <p className={styles.assume}><Info size={14}/><span><b>Assumed:</b> {reading.assumption.text}</span>
+    {reading.assumption && <p className={styles.assume}><Info size={14} aria-hidden="true"/><span><b>Assumed:</b> {reading.assumption.text}</span>
       {reading.assumption.alternative && <button type="button" disabled={busy} onClick={() => onPick(reading.assumption!.alternative!)}>
         Use “{reading.assumption.alternative}” instead</button>}</p>}
     {reading.issues.length > 0 && <ul className={styles.issues}>
       {reading.issues.map((i, n) => {
         const sev = severity(i);
         return <li key={n} className={TONE[sev]} data-severity={sev}>
-          {sev === "info" ? <Info size={14}/> : <CircleAlert size={14}/>}<div><span>{i.message}</span>
+          {sev === "info" ? <Info size={14} aria-hidden="true"/> : <CircleAlert size={14} aria-hidden="true"/>}<div><span>{i.message}</span>
             {sev === "block" && i.options.length > 0 && <div className={styles.options}>{i.options.slice(0, 3).map(o =>
-              <button key={o} type="button" disabled={busy} onClick={() => onPick(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
+              <button key={o} type="button" disabled={busy} onClick={() => onPick(o)}>{o} <ArrowRight size={12} aria-hidden="true"/></button>)}</div>}
           </div>
         </li>;
       })}
@@ -167,12 +167,12 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
     {need && !reading.blocking && <p className={styles.need}>Data needed: {need.summary}</p>}
     {editing ? <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (text.trim().length >= 3) {onCorrect(text.trim()); setEditing(false); setText("");}}}>
       <label htmlFor="reading-fix" className="sr-only">What did you mean?</label>
-      <input id="reading-fix" autoFocus value={text} onChange={e => setText(e.target.value)} maxLength={300}
-        placeholder="What did you mean? e.g. a different year, place or measure"/>
-      <button type="submit" disabled={text.trim().length < 3 || busy}>Re-read <ArrowRight size={13}/></button>
+      <input id="reading-fix" value={text} onChange={e => setText(e.target.value)} maxLength={300}
+        placeholder="What did you mean? e.g. a different year, place or measure…"/>
+      <button type="submit" disabled={text.trim().length < 3 || busy}>Re-read <ArrowRight size={13} aria-hidden="true"/></button>
       <button type="button" className={styles.ghost} onClick={() => setEditing(false)}>Cancel</button>
     </form> : <button type="button" className={styles.fix} disabled={busy} onClick={() => setEditing(true)}>
-      <Pencil size={12}/> Not quite? Correct it</button>}
+      <Pencil size={12} aria-hidden="true"/> Not quite? Correct it</button>}
   </section>;
 }
 
@@ -186,18 +186,18 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
   const [view, setView] = useState<AdjustedView | null>(null);   // the answer after "Tweak it" changes
   if (answer.status === "analysis") {
     return <section className={styles.answer} aria-label="Answer"><p className={styles.line}>
-      <LoaderCircle className={styles.spin} size={16}/> Opening the data for the full analysis…</p></section>;
+      <LoaderCircle className={styles.spin} size={16} aria-hidden="true"/> Opening the data for the full analysis…</p></section>;
   }
   if (answer.status === "missing") {
     const layers = layersOf(answer);
     const hasMissingList = Boolean(layers.not_found?.length);
     const compactTitle = hasMissingList && layers.headline.length > 95 ? "Couldn’t verify these numbers yet." : layers.headline;
     return <section className={styles.missing} aria-label="What is missing" data-testid="missing">
-      <div className={styles.eyebrow}><SearchX size={13}/> Not found yet</div>
+      <div className={styles.eyebrow}><SearchX size={13} aria-hidden="true"/> Not found yet</div>
       <p className={styles.line}>{compactTitle}</p>
       {hasMissingList ? <div className={styles.missingTableWrap}>
         <table className={styles.missingTable}>
-          <thead><tr><th>Requested data</th><th>Status</th></tr></thead>
+          <thead><tr><th scope="col">Requested data</th><th scope="col">Status</th></tr></thead>
           <tbody>
             {(layers.found ?? []).map(f => <tr key={"f-" + f}><td>{f}</td><td><span className={styles.statusFound}>Verified</span></td></tr>)}
             {(layers.not_found ?? []).map(f => <tr key={"m-" + f}><td>{f}</td><td><span className={styles.statusMissing}>Not found</span></td></tr>)}
@@ -207,8 +207,8 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       <Suggestion text={layers.suggestion} busy={busy} onAsk={onOffer}/>
       <Searched items={layers.searched}/>
       <div className={styles.links}>
-        <Link href="/text"><Table2 size={14}/> Paste your own table</Link>
-        <Link href={"/discover?q=" + encodeURIComponent((reading?.restatement || question).slice(0,400))}>Find sources for this question <ArrowUpRight size={13}/></Link>
+        <Link href="/text"><Table2 size={14} aria-hidden="true"/> Paste your own table</Link>
+        <Link href={"/discover?q=" + encodeURIComponent((reading?.restatement || question).slice(0,400))}>Find sources for this question <ArrowUpRight size={13} aria-hidden="true"/></Link>
       </div>
     </section>;
   }
@@ -230,7 +230,7 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
   return <section className={styles.answer} aria-label="Answer" data-testid="answer">
     <AnswerLayout question={question} shape={shape} compose={!view && answer.kind !== "clarify"} slots={{
       Headline: <>
-        <div className={styles.eyebrow}>{answer.kind === "clarify" ? <CircleAlert size={13}/> : <Check size={13}/>}
+        <div className={styles.eyebrow}>{answer.kind === "clarify" ? <CircleAlert size={13} aria-hidden="true"/> : <Check size={13} aria-hidden="true"/>}
           {answer.kind === "clarify" ? "Clarification needed" : "Quick answer"}
           {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>
         <p className={`${styles.line} ${adjustStyles.fresh}`} key={view?.line ?? "base"}>{view ? view.line : layers.headline}</p>
@@ -253,14 +253,14 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       </details>,
       Evidence: <div className={styles.evidenceBox}>
         {answer.source && <p className={styles.small}>{view ? "Original source: " : "Source: "}{link(answer.source.url)
-          ? <a href={link(answer.source.url)!} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
+          ? <a href={link(answer.source.url)!} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11} aria-hidden="true"/></a>
           : answer.source.name}{answer.evidence && !answer.quotes?.length ? <> · <q>{answer.evidence}</q></> : null}</p>}
         {answer.references?.map((r,i) => <p key={i} className={styles.small}>{link(r.url)
-          ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
+          ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11} aria-hidden="true"/></a> : r.name}</p>)}
         <div className={styles.evidencePills}>
-          {!!receipts.length && <details className={`${styles.pillDetails} ${styles.monidPill}`}><summary><Radio size={12}/> Monid Verified · {receipts.length} {receipts.length === 1 ? "receipt" : "receipts"}</summary><div className={styles.pillBody}><ReceiptTrail receipts={receipts}/></div></details>}
+          {!!receipts.length && <details className={`${styles.pillDetails} ${styles.monidPill}`}><summary><Radio size={12} aria-hidden="true"/> Monid · {receipts.length} {receipts.length === 1 ? "receipt" : "receipts"}</summary><div className={styles.pillBody}><ReceiptTrail receipts={receipts}/></div></details>}
           {!!answer.quotes?.length && <details className={styles.pillDetails}><summary>Read source quotes ({answer.quotes.length})</summary>
-            <div className={styles.pillBody}>{answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11}/></a> : r.title}</p>)}</div>
+            <div className={styles.pillBody}>{answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11} aria-hidden="true"/></a> : r.title}</p>)}</div>
           </details>}
         </div>
         {!view && <Searched items={layers.searched}/>}
@@ -270,20 +270,20 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
     {!view && (answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
       <span>{answer.chart ? "Explore another question" : "Go deeper"}</span>
       <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}
-        title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}
+        title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14} aria-hidden="true"/></button>)}
         {alternatives.map(o => <button key={"alt-" + o} type="button" disabled={busy} onClick={() => onPick(o)}
-          title={o}><b>Other reading</b><small>{o}</small><ArrowRight size={14}/></button>)}</div>
+          title={o}><b>Other reading</b><small>{o}</small><ArrowRight size={14} aria-hidden="true"/></button>)}</div>
     </div>}
     {hasAdjust(answer) && <AdjustAnswer question={question} reading={reading} answer={answer} onView={setView}/>}
     <div className={styles.links}>
       {answer.next && <button type="button" className={styles.ghost} disabled={busy} onClick={() => onOpen(answer.next as Next)}>
-        <Table2 size={14}/> Open the full table</button>}
+        <Table2 size={14} aria-hidden="true"/> Open the full table</button>}
     </div>
     {!view && <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (follow.trim().length >= 3) {onFollowUp(follow.trim()); setFollow("");}}}>
       <label htmlFor="follow-up" className="sr-only">Ask a follow-up</label>
       <input id="follow-up" value={follow} onChange={e => setFollow(e.target.value)} maxLength={300}
-        placeholder="Ask a follow-up, e.g. what about last year?"/>
-      <button type="submit" disabled={follow.trim().length < 3 || busy}>Ask <ArrowRight size={13}/></button>
+        placeholder="Ask a follow-up, e.g. what about last year?…"/>
+      <button type="submit" disabled={follow.trim().length < 3 || busy}>Ask <ArrowRight size={13} aria-hidden="true"/></button>
     </form>}
   </section>;
 }
@@ -302,7 +302,7 @@ export function Working({steps}:{steps:AskState["steps"]}){
   const completed = Object.values(steps).filter(s => s.state === "done");
   return <div className={styles.working} role="status">
     <div className={styles.workingTop}>
-      <span className={styles.workingIcon}><LoaderCircle className={styles.spin} size={17}/></span>
+      <span className={styles.workingIcon}><LoaderCircle className={styles.spin} size={16} aria-hidden="true"/></span>
       <div className={styles.workingMeta}>
         <strong>{step?.label ?? "Starting investigation"}</strong>
         <small>{elapsed >= 15 ? "Fetching live sources and verifying exact numbers — you can stop at any time." : "Retrieving live evidence via Monid & public sources, then verifying in Python."}</small>
@@ -314,7 +314,7 @@ export function Working({steps}:{steps:AskState["steps"]}){
         const ev = steps[stage.key];
         const st = ev?.state ?? (i === 0 && !step ? "active" : "pending");
         return <li key={stage.key} className={styles.pipeStage} data-state={st}>
-          <span className={styles.pipeDot}>{st === "done" ? <Check size={11}/> : `0${i + 1}`}</span>
+          <span className={styles.pipeDot}>{st === "done" ? <Check size={11} aria-hidden="true"/> : `0${i + 1}`}</span>
           <span>{stage.label}</span>
         </li>;
       })}
@@ -351,6 +351,6 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
           onDepth={depth=>again({depth})}/>
       </details>)}
     {(state.error || openErr) && <p className={styles.error} role="alert">{state.error || openErr}{" "}
-      <Link href={"/discover?q=" + encodeURIComponent((state.reading?.restatement || state.question).slice(0,400))}>Find sources manually <ArrowUpRight size={12}/></Link></p>}
+      <Link href={"/discover?q=" + encodeURIComponent((state.reading?.restatement || state.question).slice(0,400))}>Find sources manually <ArrowUpRight size={12} aria-hidden="true"/></Link></p>}
   </div>;
 }
