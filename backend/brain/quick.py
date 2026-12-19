@@ -61,6 +61,41 @@ def exact(name: str, cell) -> bool:
 # A position column ("Rank", "No.", "#") orders rows; it is not a measure to relate.
 RANK_NAME = re.compile(r"^\s*(rank(ing)?|no\.?|#|pos(ition)?)\s*(\d+)?\s*$", re.I)
 
+# Intensive / ratio / rate quantities cannot be summed across rows.
+_NON_ADDITIVE_TOKENS = {
+    "pct", "percent", "percentage", "rate", "ratio", "avg", "average", "mean",
+    "median", "index", "share", "proportion", "margin", "density", "speed",
+    "velocity", "temp", "temperature", "celsius", "fahrenheit", "kelvin",
+    "mph", "gpa", "bmi", "rating", "rank", "ranking",
+}
+_PER_UNIT = re.compile(r"\bper\s+[a-z0-9]+|(?<![\w/])[a-z°]+/[a-z0-9]+", re.I)
+_PCT_WORD = re.compile(r"%|\b(?:percent|percentage|pct)\b", re.I)
+_RAW_COUNT_UNITS = {"count", "games", "matches", "events"}
+
+
+def _is_non_additive(column: str, unit: str = "") -> bool:
+    u = (unit or "").strip().lower()
+    col_words = set(re.findall(r"[a-z0-9]+", (column or "").lower()))
+    unit_words = set(re.findall(r"[a-z0-9]+", u))
+    return (
+        "%" in u
+        or "°" in u
+        or bool(_PER_UNIT.search(u))
+        or "per" in col_words
+        or bool(col_words & _NON_ADDITIVE_TOKENS)
+        or bool(unit_words & _NON_ADDITIVE_TOKENS)
+    )
+
+
+def _basis_mismatch(item: Interpretation, column: str, unit: str = "") -> bool:
+    """Reject a raw-count column when the reading asks for a per-unit rate or percentage."""
+    asked = f"{item.measure or ''} {item.unit or ''}".lower()
+    u = (unit or "").strip().lower()
+    if u not in _RAW_COUNT_UNITS:
+        return False
+    asks_rate_or_pct = bool(_PER_UNIT.search(asked) or _PCT_WORD.search(asked))
+    return asks_rate_or_pct and not _is_non_additive(column, u)
+
 
 def label_columns(df: pd.DataFrame, numeric: list[str]) -> list[str]:
     """Columns that name the rows: text with letters in most cells (not dashes or codes)."""
@@ -136,8 +171,15 @@ def total_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str 
     """A total or an average over the rows in the window (daily rain over a month, say)."""
     if column not in df.columns or not pd.api.types.is_numeric_dtype(df[column]):
         return None
+    unit = units.get(column) or ""   # only the unit the data states, never the one the question assumed
+    if how == "sum" and _is_non_additive(column, unit):
+        return None
+    if _basis_mismatch(item, column, unit):
+        return None
     tcol = time_column(df)
     rows = df[df[column].notna()]
+    if item.comparison == "over time" and (not tcol or rows[tcol].nunique() < len(rows)):
+        return None
     if tcol and (item.time.start or item.time.end):
         stamps = rows[tcol].astype(str).str[:10]
         if item.time.start:
@@ -148,10 +190,9 @@ def total_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str 
     if rows.empty:
         return None
     value = float(rows[column].sum() if how == "sum" else rows[column].mean())
-    unit = units.get(column) or ""   # only the unit the data states, never the one the question assumed
     span = f" from {rows[tcol].min()} to {rows[tcol].max()}" if tcol else ""
     measure = item.measure or column.replace("_", " ")
-    what = "total" if how == "sum" else "average"
+    what = "total" if how == "sum" else ("unweighted average" if not tcol and _is_non_additive(column, unit) else "average")
     line = (f"{measure.capitalize()}{span}: {fmt(value)}{' ' + unit if unit else ''} "
             f"({what} of {len(rows)} {'rows' if not tcol else tcol + ' values'}).")
     return {"line": line, "value": value, "kind": how, "rows": [r for _, r in rows.tail(5).iterrows()],
@@ -165,6 +206,11 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         return count_fact(df, item)
     if answer_by in ("sum", "mean") and group and group in df.columns and column in df.columns \
             and pd.api.types.is_numeric_dtype(df[column]) and df[group].nunique() > 1:
+        unit = units.get(column) or ""
+        if answer_by == "sum" and _is_non_additive(column, unit):
+            return None
+        if _basis_mismatch(item, column, unit):
+            return None
         # Rows finer than the asked row: total (or average) per group, then read that table.
         keep = [c for c in df.columns if c != group and c != column and not pd.api.types.is_numeric_dtype(df[c])
                 and df.groupby(group)[c].nunique().max() == 1]
@@ -178,6 +224,8 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         return total_fact(df, units, item, column, answer_by)
     numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in TIME]
     if column not in numeric:
+        return None
+    if _basis_mismatch(item, column, units.get(column) or ""):
         return None
     labels = label_columns(df, numeric)
     tcol = time_column(df)
@@ -274,7 +322,8 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
             change = float(row[column]) - float(first[column])
             line += f" Change since {first[tcol]}: {'+' if change >= 0 else ''}{fmt(change)}{unit_text}."
         return {"line": line, "value": float(row[column]), "kind": "lookup", "rows": [row], "column": column}
-    if key and (item.comparison in ("rank", "list") or item.direction or not named):
+    if key and (item.comparison in ("rank", "list") or item.direction
+                or (not named and item.comparison not in ("over time", "relationship", "share"))):
         if tcol and tcol not in ("year", "season") and clean[tcol].nunique() > 1 and not labels:
             return None
         if tcol and labels and clean[tcol].nunique() > 1:

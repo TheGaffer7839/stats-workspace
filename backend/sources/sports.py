@@ -414,7 +414,7 @@ SHOTS = {
     "nba-players",
     "NBA players by season",
     "Sports",
-    "Regular season per-game averages. Comma-separated names, ending season's start year, up to three seasons.",
+    "One row per NBA player-season. Per-game averages for points/rebounds/assists/blocks/steals/turnovers; season totals (count) for shot made/attempts; shooting percentages. Comma-separated names, ending season's start year, up to three seasons.",
     "entities",
     "player season through",
     {
