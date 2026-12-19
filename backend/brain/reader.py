@@ -68,7 +68,7 @@ SAY = ("Write the plain one- or two-sentence answer to the question using ONLY t
        "If the question compares several things, give each one's figure. "
        "Lead with the figure(s). Copy each number exactly as it appears in the rows; write no other number "
        "except years and numbers from the question. If the rows show a change over time, say from what to "
-       "what and when. No hedging, no markdown.")
+       "what and when. If a requested year is missing, say plainly which years the figures cover. Never mention rows, passages, sources lists or how the data was gathered. No hedging, no markdown.")
 
 
 # ---------------------------------------------------------------- retrieve

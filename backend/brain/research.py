@@ -40,6 +40,16 @@ def scoped(frame, question, item):
 def combine(plan, question, parts):
     """Combine matched observations only. Never fill a missing component with zero."""
     values = [part["value"] for part in parts]
+    try:
+        # A zero component is a failed lookup, not an observation: no estimate on it.
+        if any(float(v) == 0 for v in values):
+            return None
+        # The same observation returned for two different components (e.g. two years) is one
+        # lookup answering twice, not a change of zero.
+        if len(values) > 1 and len({float(v) for v in values}) == 1:
+            return None
+    except (TypeError, ValueError):
+        return None
     periods = {part["period"] for part in parts if part.get("period")}
     if len(periods) > 1 or len(parts) != len(plan.parts) or not plan.steps:
         return None
