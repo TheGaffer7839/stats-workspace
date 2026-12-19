@@ -82,7 +82,7 @@ def fetch_topic_posts(budget, log, keywords: list[str], deadline: float) -> list
                 log("fetch.search", keyword[:60], f"paid unavailable ({exc})")
                 return
 
-    for keyword in keywords[:3]:
+    for keyword in keywords[:2]:
         if len(posts) >= POOL_TARGET:
             break
         search(keyword)

@@ -20,7 +20,7 @@ class TopicPick(Model):
 
 
 class TopicPicks(Model):
-    picks: list[TopicPick] = Field(default_factory=list, max_length=6)
+    picks: list[TopicPick] = Field(default_factory=list, max_length=8)
 
 
 class KeywordSet(Model):
@@ -48,14 +48,16 @@ PICK_INSTRUCTION = (
     "would agree or disagree - whether a habit or practice is right or wrong, "
     "what is good value, how things should be done, and the like. Reject bare "
     "names with no position, product launches, breaking-news headlines with "
-    "nothing to argue about, and results or scores nobody disputes. For each "
-    "choice, describe the discussion in plain everyday words - that description "
-    "is the topic - and name the trend item verbatim and its source. Prefer "
-    "discussions whose disagreement has a factual core that published "
-    "statistics could weigh - what things cost, how often, how much, what "
-    "works better - over purely moral questions. Up to 6, best first. If "
-    "nothing in the list is worth arguing about, return an empty list. Never "
-    "invent an item that is not in the list."
+    "nothing to argue about, and results or scores nobody disputes. Reject "
+    "discussions centred on one specific new product, celebrity or news event "
+    "even when people argue about it - the argument must be about a general "
+    "pattern, not the event itself. Prefer discussions whose factual core "
+    "published statistics actually measure: what things cost, how often, how "
+    "much, how safe, how healthy, what works better. For each choice, "
+    "describe the discussion in plain everyday words - that description is the "
+    "topic - and name the trend item verbatim and its source. Up to 8, best "
+    "first. If nothing in the list is worth arguing about, return an empty "
+    "list. Never invent an item that is not in the list."
 )
 
 KEYWORD_INSTRUCTION = (
@@ -81,7 +83,8 @@ LABEL_INSTRUCTION = (
     "For each post, decide its position on the claim: 'agree' if the post "
     "takes the claim's side, 'disagree' if it takes the opposite side, "
     "'unrelated' if it does not take a position on the claim at all. Judge "
-    "the post's own stance; never guess from the author or from platform."
+    "the post's own stance; never guess from the author or from platform. "
+    "Return exactly one label per post, in the same order as the posts."
 )
 
 
@@ -121,7 +124,7 @@ def make_claim(client: Chat, pick: TopicPick, posts: list) -> ClaimForm:
                                  for p in posts[:16]]})
 
 
-def label_posts(client: Chat, claim: str, posts: list, batch_size: int = 30,
+def label_posts(client: Chat, claim: str, posts: list, batch_size: int = 40,
                 log=None, topic: str = "") -> list[str]:
     """Label each post against the claim. Python aligns; the model only labels.
     A batch the model gets wrong is marked unrelated and logged - never

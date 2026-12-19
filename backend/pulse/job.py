@@ -150,14 +150,18 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
                 f"only {len(posts)} posts; n>={MIN_N} unreachable; next topic")
             continue
 
+        # The arguing population: replies first (where people take sides),
+        # then the search posts, up to the cap.
+        replies = [p for p in posts if p.is_reply]
+        originals = [p for p in posts if not p.is_reply]
+        pool = (replies + originals)[:POOL_CAP]
+
         try:
-            claim = topics_mod.make_claim(client, pick, posts)
+            claim = topics_mod.make_claim(client, pick, pool)
         except Exception as exc:
             log("claim", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
             continue
         log("claim", pick.topic[:40], claim.claim[:90])
-
-        pool = posts[:POOL_CAP]
         labels = topics_mod.label_posts(client, claim.claim, pool, log=log,
                                         topic=pick.topic)
         agree, disagree, n, share = compute_shares(labels)
