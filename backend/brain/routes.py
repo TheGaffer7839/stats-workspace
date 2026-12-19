@@ -436,7 +436,8 @@ def register(app, *, store, discovery, parse):
         plan = saved.get("plan")
         if saved.get("estimate"):
             return saved["estimate"]
-        answer = resolve(question,item,result,plan,evidence)
+        reader_state = {}
+        answer = resolve(question,item,result,plan,evidence,reader_state)
         # Only a verified catalogue answer stands on its own; loose web tables/passages, proxies
         # and misses all go through the reader (retrieve -> read anything -> verify).
         # A catalogue answer that names none of the things asked about answered a different question.
@@ -446,8 +447,8 @@ def register(app, *, store, discovery, parse):
                                                  or answer.get("kind") in ("passage","table") or not (answer.get("next") or {}).get("kind")=="catalogue")
         if (answer["status"]=="missing" or weak) and not blocking(item):
             # FLOW 4-6: retrieve pages, read any content, verify every value against its quote.
-            if id(item) in READ_TRIED:
-                found = READ_TRIED.pop(id(item))
+            if "result" in reader_state:
+                found = reader_state["result"]
             else:
                 try:
                     found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
@@ -476,7 +477,7 @@ def register(app, *, store, discovery, parse):
                     alt = read(client(), plan.proxy)
                     if not blocking(alt):
                         other = source(client(),alt,question=plan.proxy,discovery=research.Search(discovery,alt),http=app.state.http)
-                        candidate = resolve(plan.proxy,alt,other,plan,evidence)
+                        candidate = resolve(plan.proxy,alt,other,plan,evidence,{})
                         if candidate["status"]=="answered":
                             candidate["line"]="Closest available measure — "+candidate["line"]
                             candidate["caveats"].insert(0,f"This answers “{plan.proxy}” instead of measuring {item.measure} directly.")
@@ -487,22 +488,18 @@ def register(app, *, store, discovery, parse):
             answer["line"]=f"I couldn’t verify {item.measure or item.restatement}. A reliable answer needs {result['need']['summary']}."
         return answer
 
-    READ_TRIED = {}
-
-    def read_first(question, item):
+    def read_first(question, item, reader_state, web=None):
         """FLOW 4-6 before the older web-table and passage paths: retrieve, read, verify."""
-        if blocking(item) or id(item) in READ_TRIED:
+        if blocking(item) or "result" in reader_state:
             return None
         try:
-            found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
+            found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None), prefetched=web)
         except (ProviderError, SourceFetchError, ValueError, LookupError):
             found = None
-        READ_TRIED[id(item)] = found
-        if len(READ_TRIED) > 200:
-            READ_TRIED.pop(next(iter(READ_TRIED)))
+        reader_state["result"] = found
         return found if found and found["status"] == "answered" else None
 
-    def resolve(question,item,result,plan,evidence):
+    def resolve(question,item,result,plan,evidence,reader_state):
         route = result["route"]
         if not plan and item.depth == "analysis" and route == "catalogue":
             pick = result["catalogue"]
@@ -554,13 +551,13 @@ def register(app, *, store, discovery, parse):
                                  "numeric": fact["column"], "why": pick["why"]}}
             # The catalogue did not answer: its coverage remarks no longer apply.
             notes = [n for n in notes if not n.startswith("Covers only part")]
-            early = read_first(question, item)
+            early = read_first(question, item, reader_state)
             if early:
                 return early
             web = web_candidates(item, result["need"], discovery=research.Search(discovery,item) if plan else discovery, http=app.state.http)
             result = {**result, "web": web}
         if route != "catalogue":
-            early = read_first(question, item)
+            early = read_first(question, item, reader_state, result.get("web"))
             if early:
                 return early
         web = result.get("web") or {}

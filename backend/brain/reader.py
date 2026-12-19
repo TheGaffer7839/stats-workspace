@@ -372,8 +372,24 @@ def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> l
     return found
 
 
-def answer(client, question: str, item: Interpretation, http, monid=None) -> dict | None:
+def answer(client, question: str, item: Interpretation, http, monid=None, *, prefetched=None) -> dict | None:
+    # A complete comparison grounded in documents already fetched for this
+    # exact question does not need another search/fetch cycle. Incomplete
+    # comparisons still take the normal research path.
+    if prefetched and item and item.comparison == "versus":
+        docs = prefetched.get("documents", [])
+        if docs:
+            result = answer_from_documents(client, question, item, docs, ["Previously fetched source documents"])
+            if result and result["status"] == "answered":
+                for receipt in prefetched.get("receipts", []):
+                    if receipt not in result["receipts"]:
+                        result["receipts"].append(receipt)
+                return result
     docs, tried = retrieve(client, question, item, http, monid)
+    return answer_from_documents(client, question, item, docs, tried)
+
+
+def answer_from_documents(client, question, item, docs, tried) -> dict | None:
     if not docs:
         return None
     rows = read(client, question, item, docs)

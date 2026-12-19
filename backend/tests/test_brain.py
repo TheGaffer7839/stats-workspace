@@ -854,7 +854,11 @@ def test_partial_reader_defers_to_grounded_comparison_table(tmp_path, monkeypatc
             "rows": [["Item", "Price"], ["Alpha", "$10/year"], ["Beta", "$20/year"]]}
     monkeypatch.setattr(src, "web_candidates", lambda *a, **k: {
         "query": question, "tried": ["web"], "receipts": [], "candidates": [cand], "documents": []})
-    monkeypatch.setattr(reader, "answer", lambda *a, **k: {"status": "missing", "tried": ["reader"]})
+    attempts = []
+    def attempt(*args, **kwargs):
+        attempts.append(kwargs.get("prefetched"))
+        return {"status": "missing", "tried": ["reader"]}
+    monkeypatch.setattr(reader, "answer", attempt)
     client = app(tmp_path, llm)
     read = client.post("/brain/interpret", json={"question": question}).json()
     found = client.post("/brain/source", json={"question": question, "reading": read["reading"],
@@ -863,6 +867,12 @@ def test_partial_reader_defers_to_grounded_comparison_table(tmp_path, monkeypatc
     answer = client.post("/brain/answer", json={"source_id": found["source_id"]}).json()
     assert answer["status"] == "answered"
     assert answer["line"] == "Price: Alpha — $10/year; Beta — $20/year."
+    assert len(attempts) == 1 and attempts[0]["candidates"] == [cand]
+    # Re-answering the stored source is an independent request, not a stale
+    # outcome from another invocation of the reader.
+    again = client.post("/brain/answer", json={"source_id": found["source_id"]}).json()
+    assert again["line"] == answer["line"]
+    assert len(attempts) == 2
 
 def test_comparison_ignores_only_redundant_inferred_parent():
     from brain import quick
@@ -881,3 +891,30 @@ def test_comparison_ignores_only_redundant_inferred_parent():
     explicit = "Compare Alpha, Alpha Family, and Beta in India"
     assert [e.name for e in quick._comparison_entities(item, explicit)] == ["Alpha Family", "Alpha", "Beta"]
     assert quick._table_comparison(item, explicit, cand, "Price") is None
+
+
+def test_reader_reuses_verified_comparison_documents_and_receipts(monkeypatch):
+    from brain import reader
+    item = Interpretation.model_validate(reading(
+        comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
+                                       {"name": "Beta", "kind": "product", "status": "real"}]))
+    docs = [{"text": "Alpha costs 10 dollars.", "title": "Alpha", "url": "https://example.org/a"},
+            {"text": "Beta costs 20 dollars.", "title": "Beta", "url": "https://example.org/b"}]
+    verified = reader.verify([reader.Row(item="Alpha", value="10", quote=docs[0]["text"], page=0),
+                              reader.Row(item="Beta", value="20", quote=docs[1]["text"], page=1)], docs)
+    monkeypatch.setattr(reader, "read", lambda *a: verified)
+    monkeypatch.setattr(reader, "retrieve", lambda *a: pytest.fail("already have sufficient evidence"))
+    receipt = {"run_id": "original-search"}
+    result = reader.answer(None, "Compare Alpha and Beta", item, None,
+                           prefetched={"documents": docs, "receipts": [receipt]})
+    assert result["line"] == "“Alpha costs 10 dollars.” “Beta costs 20 dollars.”"
+    assert result["receipts"] == [receipt]
+
+    # Partial evidence must still attempt fresh research, never manufacture the other subject.
+    calls = []
+    monkeypatch.setattr(reader, "read", lambda *a: verified[:1])
+    monkeypatch.setattr(reader, "retrieve", lambda *a: (calls.append(True) or docs, ["search"]))
+    result = reader.answer(None, "Compare Alpha and Beta", item, None,
+                           prefetched={"documents": docs})
+    assert calls == [True]
+    assert result["status"] == "missing"

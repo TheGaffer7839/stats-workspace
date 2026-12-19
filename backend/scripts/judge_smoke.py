@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 BASE = "http://127.0.0.1:8010"
 FRONTEND = "http://127.0.0.1:3100"
-# Keep aligned with frontend/src/lib/askRun.ts.
+# Release experience target, not the browser per-stage safety timeout.
 ANSWER_DEADLINE_SECONDS = 75
 QUESTIONS = (
     ("rainfall", "What was the total rainfall in London in November 2026?", {"answered"}),
@@ -75,6 +75,7 @@ def run_question(question, ask=request):
         print(f"  Source {s:.2f}s | {source.get('route')}", flush=True)
         result, a = ask("/brain/answer", {"source_id": source["source_id"]})
         elapsed += s + a
+        print(f"  Answer computation {a:.2f}s", flush=True)
     print(f"  Answer | {result.get('status')} | {result.get('line') or result.get('next')}", flush=True)
     print("  Provenance:", result.get("source") or (source.get("catalogue") or {}).get("provenance"))
     print(f"  Total {elapsed:.2f}s")
@@ -190,7 +191,7 @@ def main(argv=None):
 
             def live_check():
                 status, seconds = run_question(question, ask)
-                require(seconds <= ANSWER_DEADLINE_SECONDS, f"Exceeded browser investigation deadline ({seconds:.2f}s).")
+                require(seconds <= ANSWER_DEADLINE_SECONDS, f"Exceeded release latency target ({seconds:.2f}s).")
                 require(status in expected, f"Expected {sorted(expected)}, got {status!r}.")
 
             check(name, live_check)
