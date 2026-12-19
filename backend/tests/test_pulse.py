@@ -14,6 +14,12 @@ from pulse.topics import ClaimForm, Label, TopicFound
 
 # ---------------------------------------------------------------- firehose
 
+def test_social_links_from_urls_too():
+    # A Reddit popular-feed post carries its comment permalink in the url.
+    links = social_links(["", "https://www.reddit.com/r/baking/comments/xyz789/"])
+    assert ("reddit", "https://www.reddit.com/r/baking/comments/xyz789") in links
+
+
 def test_social_links_found_deduped_in_order():
     texts = [
         "look at https://www.reddit.com/r/baking/comments/abc123/ great thread",
@@ -109,7 +115,7 @@ class FakeSocial:
         self.spent = 0.0
         self.queries: list[str] = []
 
-    def run(self, endpoint, body):
+    def run(self, endpoint, body, deadline=None):
         assert endpoint == "/free/x/search"
         self.queries.append(body["query"])
         return {"posts": [p.__dict__ for p in self.expansion_posts]}

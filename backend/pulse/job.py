@@ -113,10 +113,11 @@ def _discovery_view(units: list[tuple[Post, int]], cap: int) -> list[tuple[Post,
 
 def _pool(expansion: list[Post], evidence: list[Post], units: list[tuple[Post, int]],
           evidence_threads: set[int]) -> list[Post]:
-    """Volume for one topic: expansion posts, then the evidence, then every
-    reply from the threads the evidence came from (the arguing population),
+    """Volume for one topic: the evidence, then every reply from the threads
+    the evidence came from (the arguing population), then expansion posts,
     then the rest - up to the cap. Thread-mates of evidence are topic-derived
-    structure, never a seeded list."""
+    structure, never a seeded list; expansion posts come last because cached
+    search results are the least likely to take a position."""
     pool: list[Post] = []
     seen: set[tuple[str, str]] = set()
 
@@ -133,9 +134,9 @@ def _pool(expansion: list[Post], evidence: list[Post], units: list[tuple[Post, i
 
     same_thread = [u for u in units if u[1] in evidence_threads]
     rest = [u for u in units if u[1] not in evidence_threads]
-    take([(p, -1) for p in expansion])
     take([(p, -1) for p in evidence])
     take(same_thread)
+    take([(p, -1) for p in expansion])
     take(rest)
     return pool
 
@@ -207,7 +208,7 @@ def main(*, firehose_fn=None, llm=None, brain_fn=None, social=None,
             for query in topics_mod.expansion_queries(client, claim.claim)[:3]:
                 if time.monotonic() >= deadline:
                     break
-                out = social.run("/free/x/search", {"query": query, "limit": 10})
+                out = social.run("/free/x/search", {"query": query, "limit": 10}, deadline)
                 items = out.get("posts") or []
                 expansion.extend(_x_post(item) for item in items if isinstance(item, dict))
                 log("volume.expand", query[:60], f"{len(items)} posts")
@@ -218,7 +219,8 @@ def main(*, firehose_fn=None, llm=None, brain_fn=None, social=None,
         evidence = [post for post, _ in evidence_view]
         evidence_threads = {index for _, index in evidence_view if index >= 0}
         pool = _pool(expansion, evidence, all_units, evidence_threads)
-        labels = topics_mod.label_posts(client, claim.claim, pool, log=log)
+        labels = topics_mod.label_posts(client, claim.claim, pool, log=log,
+                                        topic=topic.topic)
         agree, disagree, n, share = compute_shares(labels)
         log("labels", topic.topic[:40],
             f"agree {agree}, disagree {disagree}, "

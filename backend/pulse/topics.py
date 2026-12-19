@@ -110,13 +110,15 @@ def expansion_queries(client: Chat, claim: str) -> list[str]:
 
 
 def label_posts(client: Chat, claim: str, posts: list, batch_size: int = 30,
-                log=None) -> list[str]:
+                log=None, topic: str = "") -> list[str]:
     """Label each post against the claim. Python aligns; the model only labels."""
     labels: list[str] = []
     for start in range(0, len(posts), batch_size):
         batch = posts[start:start + batch_size]
         payload = {"claim": claim,
                    "posts": [{"i": i, "text": str(p.text)[:500]} for i, p in enumerate(batch)]}
+        if topic:
+            payload["topic"] = topic
         try:
             result = structured(client, LabelBatch, LABEL_INSTRUCTION, payload)
         except (ProviderError, ValueError) as exc:

@@ -64,20 +64,22 @@ class SocialMonid:
             time.sleep(self.MIN_GAP - gap)
         self._last_call = time.monotonic()
 
-    def _call(self, identity: dict, body: dict) -> tuple[dict, dict]:
+    def _call(self, identity: dict, body: dict, deadline: float | None = None) -> tuple[dict, dict]:
         self._pace()
         try:
             return self.client._run(identity, {"body": body}, None)
         except MonidError as exc:
             if "429" not in str(exc):
                 raise
+            if deadline is not None and time.monotonic() + self.RETRY_WAIT > deadline - 5:
+                raise  # no room for a patient retry inside the run budget
             self._log("monid.ratelimit", identity["endpoint"],
                       "HTTP 429; waiting once before a single retry")
             time.sleep(self.RETRY_WAIT)
             self._pace()
             return self.client._run(identity, {"body": body}, None)
 
-    def run(self, endpoint: str, body: dict) -> dict:
+    def run(self, endpoint: str, body: dict, deadline: float | None = None) -> dict:
         if endpoint not in SOCIAL_ENDPOINTS:
             raise PaidBlocked(f"{endpoint} is not on the free social allowlist")
         identity = {"provider": PROVIDER, "endpoint": endpoint}
@@ -88,7 +90,7 @@ class SocialMonid:
             raise PaidBlocked(f"{endpoint} is not free; Pulse refuses to pay")
         # _run re-checks the executed price and the cost telemetry, and
         # raises unless the run was free - a paid call can never pass here.
-        output, receipt = self._call(identity, body)
+        output, receipt = self._call(identity, body, deadline)
         cost = receipt.get("reported_cost") or {}
         value = float(cost.get("value") or 0)
         self.spent += value

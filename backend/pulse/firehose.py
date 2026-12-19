@@ -137,9 +137,9 @@ def structural_queries(today) -> list[str]:
     ]
 
 
-def _reddit_popular(social: SocialMonid, log) -> list:
+def _reddit_popular(social: SocialMonid, log, deadline: float) -> list:
     out = social.run("/free/reddit/subreddit-posts",
-                     {"subreddit": "popular", "sort": "hot", "limit": 25})
+                     {"subreddit": "popular", "sort": "hot", "limit": 25}, deadline)
     items = out.get("posts") or out.get("items") or out.get("data") or []
     posts = []
     for item in items:
@@ -165,21 +165,15 @@ def firehose(social: SocialMonid, log, deadline: float) -> Firehose:
     notes: list[str] = []
     posts: list[Post] = []
 
-    # 1) Reddit's own popular feed - the platform's firehose, when it is up.
-    try:
-        posts.extend(_reddit_popular(social, log))
-        notes.append("reddit popular feed consulted")
-    except (MonidError, PaidBlocked) as exc:
-        notes.append(f"reddit popular feed unavailable ({exc}); continuing without it")
-
-    # 2) Platform-scoped X searches: viral, recent, and baseline - no topics.
+    # 1) Platform-scoped X searches: viral, recent, and baseline - no topics.
     from datetime import date
     seen_urls: set[str] = set()
+    search_fails = 0
     for query in structural_queries(date.today()):
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= deadline or search_fails >= 2:
             break
         try:
-            out = social.run("/free/x/search", {"query": query, "limit": 10})
+            out = social.run("/free/x/search", {"query": query, "limit": 10}, deadline)
             items = out.get("posts") or []
             added = 0
             for item in items:
@@ -193,8 +187,10 @@ def firehose(social: SocialMonid, log, deadline: float) -> Firehose:
                 posts.append(post)
                 added += 1
             log("firehose.x", query[:70], f"{len(items)} posts, {added} new")
+            search_fails = 0
             notes.append("structural X searches consulted")
         except (MonidError, PaidBlocked) as exc:
+            search_fails += 1
             log("firehose.x", query[:70], f"unavailable ({exc})")
 
     # 3) Threads: replies to the most-engaged X posts, and comment threads
@@ -202,19 +198,24 @@ def firehose(social: SocialMonid, log, deadline: float) -> Firehose:
     threads: list[Thread] = []
     x_posts = sorted((p for p in posts if p.platform == "x"),
                      key=lambda p: p.engagement, reverse=True)
+    reply_fails = 0
     for post in x_posts[:8]:
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= deadline or reply_fails >= 2:
             break
         try:
-            out = social.run("/free/x/replies", {"post": post.url, "limit": 50})
+            out = social.run("/free/x/replies", {"post": post.url, "limit": 50}, deadline)
             replies = [x_post(item, is_reply=True)
                        for item in (out.get("replies") or []) if isinstance(item, dict)]
             threads.append(Thread(post=post, replies=replies))
             log("threads.x", post.url[:60], f"{len(replies)} replies")
+            reply_fails = 0
         except (MonidError, PaidBlocked) as exc:
+            reply_fails += 1
             log("threads.x", post.url[:60], f"unavailable ({exc})")
 
-    links = social_links([p.text for p in posts])
+    # Links may live in the post text or in the post's own url (a Reddit
+    # permalink IS a comment thread address). Both come from fetched posts.
+    links = social_links([p.text for p in posts] + [p.url for p in posts])
     for platform, url in links[:8]:
         if time.monotonic() >= deadline:
             break
@@ -223,7 +224,7 @@ def firehose(social: SocialMonid, log, deadline: float) -> Firehose:
             continue
         try:
             key = "video" if platform in ("tiktok", "youtube") else "post"
-            out = social.run(endpoint, {key: url, "limit": 20})
+            out = social.run(endpoint, {key: url, "limit": 20}, deadline)
             replies = _comment_posts(out.get("comments") or [], platform, url)
             threads.append(Thread(post=Post(platform=platform, url=url, text=""),
                                   replies=replies))
@@ -231,7 +232,13 @@ def firehose(social: SocialMonid, log, deadline: float) -> Firehose:
         except (MonidError, PaidBlocked) as exc:
             log("threads.links", f"{platform} {url[:56]}", f"unavailable ({exc})")
 
-    all_posts = list(posts)
-    for thread in threads:
-        all_posts.extend(thread.replies)
+    # 4) Reddit's own popular feed last: the platform's firehose when it is
+    # up, but never at the cost of the X budget under rate limiting.
+    if time.monotonic() < deadline:
+        try:
+            posts.extend(_reddit_popular(social, log, deadline))
+            notes.append("reddit popular feed consulted")
+        except (MonidError, PaidBlocked) as exc:
+            notes.append(f"reddit popular feed unavailable ({exc}); continuing without it")
+
     return Firehose(posts=posts, threads=threads, notes=notes)
