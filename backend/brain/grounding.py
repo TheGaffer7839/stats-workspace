@@ -13,8 +13,19 @@ _ALIASES = {
     "cost": "price", "costs": "price", "pricing": "price", "prices": "price",
     "tall": "height", "elevation": "height", "long": "length", "longer": "length",
     "weight": "mass", "weighs": "mass", "seats": "seat", "attendance": "attendance",
+    "viewer": "audience", "viewers": "audience", "viewership": "audience", "viewing": "audience",
+    "audience": "audience", "audiences": "audience", "watched": "audience", "watching": "audience",
+    "subscriber": "subscriber", "subscribers": "subscriber", "subscription": "subscriber", "subscriptions": "subscriber",
+    "revenue": "revenue", "revenues": "revenue", "sales": "revenue", "turnover": "revenue",
+    "salary": "wage", "salaries": "wage", "wage": "wage", "wages": "wage", "earnings": "wage", "pay": "wage",
 }
-_STOP = set("a an the of in for each all total number no count value figure by per and or is are was were has have had how much many tv television series show shows company companies organization organizations country countries city cities team teams".split())
+_STOP = set(
+    "a an the of in at from to on as with over since during between about for each all total number no count "
+    "value figure by per and or is are was were has have had how much many "
+    "largest biggest highest lowest most least overall global worldwide documented reported estimated recorded "
+    "published cumulative peak flagship single general average mean annual yearly monthly daily current latest recent "
+    "tv television series show shows company companies organization organizations country countries city cities team teams".split()
+)
 
 
 def terms(text: str) -> set[str]:
@@ -24,8 +35,15 @@ def terms(text: str) -> set[str]:
 
 
 def measure_matches(measure: str, context: str, thing: str = "") -> bool:
-    wanted = terms(measure) - terms(thing)
-    return bool(wanted) and wanted <= terms(context)
+    core = re.sub(r"\([^)]*\)", " ", measure or "")
+    wanted = terms(core) - terms(thing) or (terms(measure) - terms(thing))
+    if not wanted:
+        return False
+    have = terms(context)
+    if len(wanted) <= 2:
+        return wanted <= have
+    overlap = len(wanted & have)
+    return overlap >= 2 and overlap * 2 >= len(wanted)
 
 
 _GROUPS = {

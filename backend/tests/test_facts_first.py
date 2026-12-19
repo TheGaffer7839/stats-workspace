@@ -260,3 +260,31 @@ def test_conflicting_entity_readings_do_not_rank_an_arbitrary_latest_row():
             _observation("Beta", "Height 25 m", "25 m", "m")]
     answer = analysis.enrich({"status": "answered", "line": "x", "rows": rows}, "q", None)
     assert "chart" not in answer and answer["analysis"]["findings"] == []
+
+
+def test_interpretation_tolerates_null_optional_strings_and_oversized_lists():
+    import json
+    from datetime import date
+    raw = reading(
+        measure="a" * 160,
+        topic=None,
+        time={"asked": None, "chosen": "all years", "default_used": True, "start": "2013", "end": ""},
+        need={"row": "exam year", "columns": [f"col_{i}" for i in range(14)]},
+        facts=[{"thing": None, "measure": f"metric {i}", "period": None, "unit": None} for i in range(9)],
+    )
+    parsed = Interpretation.model_validate_json(json.dumps(raw))
+    assert len(parsed.measure) == 120 and parsed.topic == ""
+    assert parsed.time.start == date(2013, 1, 1) and parsed.time.end is None
+    assert len(parsed.need.columns) == 10 and len(parsed.facts) == 6
+    assert parsed.facts[0].thing == "" and parsed.facts[0].period == ""
+
+
+def test_measure_matches_ignores_parentheticals_and_prepositions_without_losing_strictness():
+    from brain import grounding
+    assert grounding.measure_matches(
+        "largest documented viewing audience (single event peak and cumulative)",
+        "The final was watched by 1.5 billion viewers globally.",
+    )
+    assert grounding.measure_matches("life expectancy at birth", "Overall life expectancy is 84 years.")
+    assert not grounding.measure_matches("launch mass", "Alpha launched in 2020.")
+    assert not grounding.measure_matches("parliament seats", "Population of Alpha is 340 million.")

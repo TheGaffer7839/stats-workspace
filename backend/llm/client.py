@@ -101,8 +101,11 @@ def structured(
     ]
     for attempt in range(2):
         text = client.complete(messages, max_tokens)
+        cleaned = text.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
         try:
-            return model.model_validate_json(text)
+            return model.model_validate_json(cleaned)
         except ValidationError as exc:
             if attempt:
                 raise ProviderError(
