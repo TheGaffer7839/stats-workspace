@@ -68,7 +68,8 @@ export type BrainAnswer =
       offers: Offer[]; caveats: string[]; evidence?: string;
       receipts?: import("@/app/EvidenceInstruments").Receipt[]; quotes?: {quote: string; title: string; url: string}[];
       references?: {name:string; url?:string}[]; table?: {columns: string[]; rows: unknown[][]} | null; next?: Next | null;
-      layers?: Layers | null}
+      layers?: Layers | null; data?: import("@/app/brain/explore").DataTable | null;
+      analysis?: import("@/app/brain/explore").Analysis | null}
   | {status: "analysis"; next: Next}
   | {status: "missing"; line: string; options: string[]; tried: string[]; need: string; caveats: string[]; layers?: Layers | null};
 

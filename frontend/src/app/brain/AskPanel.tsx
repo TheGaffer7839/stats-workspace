@@ -11,6 +11,7 @@ import {
   type StepEvent, type StepName,
 } from "@/lib/brain";
 import QuickChart from "./QuickChart";
+import Explorer, {canExplore} from "./Explorer";
 import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
@@ -207,7 +208,8 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
   const receipts = [...(answer.receipts ?? []), ...(source?.web?.receipts ?? [])]
     .filter((r, i, all) => !r.run_id || all.findIndex(k => k.run_id === r.run_id) === i);
   const evidence = Boolean(answer.source || answer.references?.length || answer.quotes?.length || receipts.length);
-  const shape = {chart: Boolean(chart), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
+  const explore = !view && answer.data && canExplore(answer.data, answer.chart?.kind) ? answer.data : null;
+  const shape = {chart: Boolean(chart || explore), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
   const link = (url?: string | null) => {
     if (!url) return null;
     try {const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password ? u.href : null;}
@@ -225,7 +227,9 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
           <span key={i} className={styles.chip}>{l}</span>)}</div>}
         {view?.note && <p className={styles.small}>{view.note}</p>}
       </>,
-      Visualization: chart && <QuickChart chart={chart}/>,
+      Visualization: explore
+        ? <Explorer data={explore} chartKind={answer.chart?.kind} analysis={answer.analysis} busy={busy} onAsk={onOffer}/>
+        : chart && <QuickChart chart={chart}/>,
       Observations: table && <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
         <div style={{overflowX:"auto"}}><table cellPadding={6}>
