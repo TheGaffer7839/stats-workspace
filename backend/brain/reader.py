@@ -9,6 +9,8 @@ from __future__ import annotations
 import html as htmllib
 import json
 import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from urllib.request import Request, urlopen
 from urllib.parse import quote as urlquote
@@ -90,30 +92,51 @@ def _wiki_page(http, title: str) -> dict | None:
         return None
 
 
+_WSEM = threading.BoundedSemaphore(3)   # at most three Wikipedia calls at once
+_WCACHE: dict[str, tuple[float, object]] = {}
+
+
+def _wiki_get(http, url: str):
+    hit = _WCACHE.get(url)
+    if hit and time.monotonic() - hit[0] < 6 * 3600:
+        return 200, hit[1]
+    status, body = 0, None
+    for wait in (0.0, 1.5):
+        if wait:
+            time.sleep(wait)
+        with _WSEM:
+            status, body = http(url)
+        if status != 429 and status < 500:
+            break
+    if status == 200 and body:
+        if len(_WCACHE) >= 300:
+            _WCACHE.pop(next(iter(_WCACHE)))
+        _WCACHE[url] = (time.monotonic(), body)
+    return status, body
+
+
 def _wiki_page_raw(http, title: str) -> dict | None:
-    status, body = _patient(http, WIKI + "action=query&prop=extracts&explaintext=1&redirects=1&titles="
-                            + urlquote(title))
-    pages = (body or {}).get("query", {}).get("pages", []) if status == 200 else []
-    page = pages[0] if pages else {}
-    text = page.get("extract") or ""
+    """One call: the rendered article, prose and tables together."""
+    status, parsed = _wiki_get(http, WIKI + "action=parse&prop=text&disableeditsection=1&disabletoc=1&redirects=1&page="
+                               + urlquote(title))
+    if status != 200 or not parsed or "parse" not in parsed:
+        return None
+    html = parsed["parse"].get("text") or ""
+    if isinstance(html, dict):
+        html = html.get("*", "")
+    html = re.sub(r'<(?:div|ol|ul)[^>]*class="[^"]*(?:reflist|references|navbox|mw-references)[^"]*".*?</(?:div|ol|ul)>', " ",
+                  html[:1_500_000], flags=re.S | re.I)
+    text = _strip(html)
     if len(text) < 200:
         return None
-    name = page.get("title") or title
-    doc = {"url": "https://en.wikipedia.org/wiki/" + urlquote(name.replace(" ", "_")), "title": name,
-           "text": text[:150000]}
-    # Tables are not in the plain extract: add the rendered page's table text too.
-    status, parsed = _patient(http, WIKI + "action=parse&prop=text&disableeditsection=1&redirects=1&page="
-                              + urlquote(name))
-    if status == 200 and parsed and "parse" in parsed:
-        tables = re.findall(r"<table\b.*?</table>", parsed["parse"]["text"][:800000], flags=re.S | re.I)
-        if tables:
-            doc["text"] += "\n\n" + "\n".join(_strip(t) for t in tables[:12])[:80000]
-    return doc
+    name = parsed["parse"].get("title") or title
+    return {"url": "https://en.wikipedia.org/wiki/" + urlquote(name.replace(" ", "_")), "title": name,
+            "text": text[:200000]}
 
 
 def _wiki_search(http, query: str) -> list[str]:
     try:
-        status, body = _patient(http, WIKI + "action=query&list=search&srlimit=2&srsearch=" + urlquote(query))
+        status, body = _wiki_get(http, WIKI + "action=query&list=search&srlimit=2&srsearch=" + urlquote(query))
     except Exception:
         return []
     return [h["title"] for h in (body or {}).get("query", {}).get("search", [])] if status == 200 else []
@@ -141,7 +164,7 @@ def _direct(url: str) -> dict | None:
     if not url.startswith(("http://", "https://")):
         return None
     try:
-        with urlopen(Request(url, headers={"User-Agent": UA, "Accept-Language": "en"}), timeout=10) as r:
+        with urlopen(Request(url, headers={"User-Agent": UA, "Accept-Language": "en"}), timeout=6) as r:
             if r.status != 200 or "html" not in (r.headers.get("Content-Type") or "html"):
                 return None
             raw = r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "ignore")
@@ -166,7 +189,7 @@ def _pages(monid, urls: list[str]) -> list[dict]:
     return docs
 
 
-def retrieve(client, question: str, item: Interpretation, http, monid=None, deadline: float = 30.0) -> tuple[list[dict], list[str]]:
+def retrieve(client, question: str, item: Interpretation, http, monid=None, deadline: float = 12.0) -> tuple[list[dict], list[str]]:
     payload = {"question": question, "reading": item.restatement, "measure": item.measure,
                "things": [e.name for e in item.entities], "time": item.time.chosen or item.time.asked}
     try:
@@ -175,8 +198,15 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
         where = Where(searches=[item.restatement])
     tried = []
     docs: list[dict] = []
-    titles = list(dict.fromkeys(t.strip() for t in where.wikipedia if t.strip()))[:4]
-    with ThreadPoolExecutor(3) as pool:
+    titles = list(dict.fromkeys(t.strip() for t in where.wikipedia if t.strip()))
+    # Every named thing gets its own page, so a comparison never reads only one side.
+    names = [e.name.strip() for e in item.entities if e.name.strip()][:3]
+    for n in names:
+        if not any(n.lower() in t.lower() for t in titles):
+            titles.insert(0, n)
+    titles = titles[:5]
+    pool = ThreadPoolExecutor(6)
+    try:
         jobs = []
         for t in titles:
             jobs.append(pool.submit(_wiki_page, http, t))
@@ -201,7 +231,11 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
                 return _pages(monid, found) if found else []
             if where.searches:
                 jobs.append(pool.submit(searched))
+        # Go with whatever has arrived by the deadline; slow sites are left behind, not waited for.
         done, _ = wait(jobs, timeout=deadline)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if True:
         for j in done:
             try:
                 got = j.result()

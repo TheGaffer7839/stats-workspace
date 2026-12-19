@@ -446,10 +446,13 @@ def register(app, *, store, discovery, parse):
                                                  or answer.get("kind") in ("passage","table") or not (answer.get("next") or {}).get("kind")=="catalogue")
         if (answer["status"]=="missing" or weak) and not blocking(item):
             # FLOW 4-6: retrieve pages, read any content, verify every value against its quote.
-            try:
-                found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
-            except (ProviderError, SourceFetchError, ValueError, LookupError):
-                found = None
+            if id(item) in READ_TRIED:
+                found = READ_TRIED.pop(id(item))
+            else:
+                try:
+                    found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
+                except (ProviderError, SourceFetchError, ValueError, LookupError):
+                    found = None
             if found and found["status"]=="answered":
                 return found
             if answer["status"]=="answered" and not off_subject and not str(answer.get("line","")).startswith("Closest available measure"):
@@ -483,6 +486,21 @@ def register(app, *, store, discovery, parse):
             answer["options"] = [o["question"] for o in decision.offers(plan)]
             answer["line"]=f"I couldn’t verify {item.measure or item.restatement}. A reliable answer needs {result['need']['summary']}."
         return answer
+
+    READ_TRIED = {}
+
+    def read_first(question, item):
+        """FLOW 4-6 before the older web-table and passage paths: retrieve, read, verify."""
+        if blocking(item) or id(item) in READ_TRIED:
+            return None
+        try:
+            found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
+        except (ProviderError, SourceFetchError, ValueError, LookupError):
+            found = None
+        READ_TRIED[id(item)] = found
+        if len(READ_TRIED) > 200:
+            READ_TRIED.pop(next(iter(READ_TRIED)))
+        return found if found and found["status"] == "answered" else None
 
     def resolve(question,item,result,plan,evidence):
         route = result["route"]
@@ -536,8 +554,15 @@ def register(app, *, store, discovery, parse):
                                  "numeric": fact["column"], "why": pick["why"]}}
             # The catalogue did not answer: its coverage remarks no longer apply.
             notes = [n for n in notes if not n.startswith("Covers only part")]
+            early = read_first(question, item)
+            if early:
+                return early
             web = web_candidates(item, result["need"], discovery=research.Search(discovery,item) if plan else discovery, http=app.state.http)
             result = {**result, "web": web}
+        if route != "catalogue":
+            early = read_first(question, item)
+            if early:
+                return early
         web = result.get("web") or {}
         candidates, documents = web.get("candidates", []), web.get("documents", [])
         found = table_fact(item, candidates, parse) if not blocking(item) else None
