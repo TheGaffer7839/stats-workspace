@@ -83,21 +83,19 @@ export function PartialCompareView({data, missingFacts = []}: {data: DataTable; 
     </div>
     <div className={styles.tableWrap}>
       <table className={styles.compTable}>
-        <thead><tr><th>Subject</th><th>Value</th><th>Period</th><th>Source</th><th>Evidence</th></tr></thead>
+        <thead><tr><th>Subject</th><th>Value</th><th>Period</th><th>Source</th></tr></thead>
         <tbody>
           {rows.map(r => <tr key={r.key}>
-            <td className={styles.cellName}><i style={{background: r.color}}/>{r.thing}</td>
+            <td className={styles.cellName}><i style={{background: r.color}}/><span>{r.thing}</span></td>
             <td className={styles.cellVal}><strong>{r.display}</strong></td>
             <td className={styles.cellMuted}>{r.date || "—"}</td>
-            <td>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.source || "Link"} <ArrowUpRight size={11}/></a> : (r.source || "—")}</td>
-            <td className={styles.cellQuote}>{r.quote || "Verified reading"}</td>
+            <td className={styles.cellSource}>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.source || "Link"} <ArrowUpRight size={11}/></a> : (r.source || "—")}</td>
           </tr>)}
           {missingFacts.map(m => <tr key={"m-" + m} className={styles.rowMissing}>
-            <td className={styles.cellName}><CircleDashed size={12}/>{m}</td>
+            <td className={styles.cellName}><CircleDashed size={12}/><span>{m}</span></td>
             <td><span className={styles.missingTag}>Not found</span></td>
             <td className={styles.cellMuted}>—</td>
             <td className={styles.cellMuted}>—</td>
-            <td className={styles.cellQuote}>No matching verified figure in sources read</td>
           </tr>)}
         </tbody>
       </table>
@@ -306,19 +304,20 @@ function CompareExplorer({ex, analysis, missingFacts = []}: {ex: Explorable; ana
           const url = safeUrl(it.p.url);
           const q = cleanQuote(it.p.quote);
           const selected = pair.includes(it.thing);
+          const showPeriodTop = Boolean(it.p.label) && !it.thing.includes(it.p.label) && !(idx === 0 && clearLeader);
           return <article key={it.thing} className={styles.scoreCard} data-on={selected}
             onClick={() => items.length > 2 && toggle(it.thing)}
             style={{"--c": it.color, cursor: items.length > 2 ? "pointer" : "default"} as React.CSSProperties}>
             <div className={styles.scoreTop}>
-              <span className={styles.scoreName}><i/>{it.thing}</span>
+              <span className={styles.scoreName} title={it.thing}><i/><span>{it.thing}</span></span>
               {idx === 0 && clearLeader && <span className={styles.leaderPill}>Highest</span>}
-              {it.p.label && !(idx === 0 && clearLeader) && <span className={styles.periodPill}>{it.p.label}</span>}
+              {showPeriodTop && <span className={styles.periodPill}>{it.p.label}</span>}
             </div>
             <div className={styles.scoreValue}>{displayPoint(it.p, ex.unit)}</div>
             {it.p.low !== undefined && <span className={styles.rangeNote}>Reported range</span>}
             {q && <p className={styles.scoreQuote}>“{q}”</p>}
             <div className={styles.scoreFoot}>
-              {it.p.label && idx === 0 && clearLeader && <span className={styles.periodPill}>{it.p.label}</span>}
+              {it.p.label && idx === 0 && clearLeader && !it.thing.includes(it.p.label) && <span className={styles.periodPill}>{it.p.label}</span>}
               {url ? <a href={url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{it.p.source || "Source"} <ArrowUpRight size={11}/></a>
                 : it.p.source ? <span>{it.p.source}</span> : null}
             </div>
@@ -342,30 +341,27 @@ function CompareExplorer({ex, analysis, missingFacts = []}: {ex: Explorable; ana
 
       <div className={styles.tableWrap}>
         <table className={styles.compTable}>
-          <thead><tr><th>Subject</th><th>Value</th><th>Period</th><th>Source</th><th>Context</th></tr></thead>
+          <thead><tr><th>Subject</th><th>Value</th><th>Period</th><th>Source</th></tr></thead>
           <tbody>
             {items.map(it => {
               const url = safeUrl(it.p.url);
-              const q = cleanQuote(it.p.quote);
               const pct = Math.max(4, Math.min(100, (it.p.y / max) * 100));
               return <tr key={it.thing} data-on={pair.includes(it.thing)} onClick={() => items.length > 2 && toggle(it.thing)}
                 style={{cursor: items.length > 2 ? "pointer" : "default"}}>
-                <td className={styles.cellName}><i style={{background: it.color}}/>{it.thing}</td>
+                <td className={styles.cellName}><i style={{background: it.color}}/><span>{it.thing}</span></td>
                 <td className={styles.cellVal}>
                   <strong>{displayPoint(it.p, ex.unit)}</strong>
                   <span className={styles.miniTrack}><span className={styles.miniFill} style={{width: `${pct}%`, background: it.color}}/></span>
                 </td>
                 <td className={styles.cellMuted}>{it.p.label || "—"}</td>
-                <td>{url ? <a href={url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{it.p.source || "Link"} <ArrowUpRight size={11}/></a> : (it.p.source || "—")}</td>
-                <td className={styles.cellQuote}>{q || (it.p.low !== undefined ? "Reported range" : "Verified reading")}</td>
+                <td className={styles.cellSource}>{url ? <a href={url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{it.p.source || "Link"} <ArrowUpRight size={11}/></a> : (it.p.source || "—")}</td>
               </tr>;
             })}
             {missingFacts.map(m => <tr key={"m-" + m} className={styles.rowMissing}>
-              <td className={styles.cellName}><CircleDashed size={12}/>{m}</td>
+              <td className={styles.cellName}><CircleDashed size={12}/><span>{m}</span></td>
               <td><span className={styles.missingTag}>Not found</span></td>
               <td className={styles.cellMuted}>—</td>
               <td className={styles.cellMuted}>—</td>
-              <td className={styles.cellQuote}>Not found in sources read</td>
             </tr>)}
           </tbody>
         </table>
