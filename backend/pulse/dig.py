@@ -87,7 +87,7 @@ class Dig:
 
     def dig_replies(self) -> None:
         tops = sorted((p for p in self.posts if p.platform == "x" and not p.is_reply),
-                      key=lambda p: p.engagement, reverse=True)[:4]
+                      key=lambda p: p.engagement, reverse=True)[:6]
         for post in tops:
             if self.full or self.plat_full("x"):
                 return

@@ -52,7 +52,7 @@ RUN_BUDGET = 300.0    # five minutes, hard
 FIXED_RUN_BUDGET = 900.0  # the owner's fixed-topic run digs deeper
 MIN_N = 50            # general pipeline: below this agreement sample, drop
 TARGET_TOPICS = 2
-POOL_CAP = 120        # posts labelled per topic: volume, not quality
+POOL_CAP = 150        # posts labelled per topic: volume, not quality
 
 
 class RunLog:
