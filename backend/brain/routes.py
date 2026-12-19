@@ -535,8 +535,17 @@ def register(app, *, store, discovery, parse):
                 reader_state["result"] = found
             if found and found["status"]=="answered":
                 return found
-            if answer["status"]=="answered" and not off_subject and not str(answer.get("line","")).startswith("Closest available measure"):
+            # A loose web-table value the reader could not verify is not shown (068/074: a launch year read as a mass).
+            value = answer.get("value")
+            yearish = (isinstance(value, (int, float)) and float(value).is_integer() and 1600 <= value <= 2100
+                       and not re.search(r"year|date|founded|built|born|opened|since", (item.measure or "").lower()))
+            unverified_table = (answer.get("kind") in ("lookup", "rank", "table") and yearish
+                                and (answer.get("next") or {}).get("kind") != "catalogue")
+            if (answer["status"]=="answered" and not off_subject and not unverified_table
+                    and not str(answer.get("line","")).startswith("Closest available measure")):
                 return answer
+            if unverified_table:
+                answer = {"status": "missing", "tried": answer.get("tried", []), "line": "", "options": []}
             if found:
                 answer.setdefault("tried", []).extend(found.get("tried", []))
             if off_subject:
