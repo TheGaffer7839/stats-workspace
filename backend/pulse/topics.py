@@ -77,10 +77,13 @@ KEYWORD_INSTRUCTION = (
 
 CLAIM_INSTRUCTION = (
     "Write the claim as one side's factual assertion in this discussion - "
-    "the statement the other side disputes. Write it in the PRESENT TENSE "
-    "about what published data available now can confirm or break: what "
-    "is causing what, what has risen or fallen, what the most common cause "
-    "is, how many, how often, how much. NEVER predict: no 'will', 'would', "
+    "the statement the other side disputes - choose the assertion the "
+    "posts in the pool actually take positions on, the point both sides "
+    "of the discussion are fighting over: a claim nobody in the pool "
+    "would dispute is wrong even if it is checkable. Write it in the "
+    "PRESENT TENSE about what published data available now can confirm or "
+    "break: what is causing what, what has risen or fallen, what the most "
+    "common cause is, how many, how often, how much. NEVER predict: no 'will', 'would', "
     "'shall', 'ultimately', 'eventually', 'in the future', 'going to'. If "
     "the discussion argues about what a technology or practice will become, "
     "find the part of that argument that real data available today can "
@@ -167,7 +170,7 @@ def make_claim(client: Chat, pick: TopicPick, posts: list,
     for attempt in range(max_attempts):
         payload = {"topic": pick.topic, "trend_item": pick.item,
                    "posts": [{"text": str(getattr(p, "text", ""))[:350]}
-                             for p in posts[:20]]}
+                             for p in posts[:30]]}
         if correction:
             payload["correction"] = correction
         result = structured(client, ClaimForm, CLAIM_INSTRUCTION, payload)
