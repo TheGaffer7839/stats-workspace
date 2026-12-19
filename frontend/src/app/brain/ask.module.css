@@ -128,3 +128,28 @@
 /* Not found: only the label is red, the card stays calm. Answered: green. */
 .missing .eyebrow{color:#c23b3b}
 .answer .eyebrow{color:#2f7d55}
+.answer .line{font-size:clamp(18px,2vw,24px);line-height:1.3;letter-spacing:-.03em;margin-bottom:10px}
+
+/* Structured missing checklist, clean observation table, and provenance strip */
+.missingTableWrap,.obsTableWrap{overflow-x:auto;border:1px solid #e6e7f2;border-radius:14px;background:#fff;margin-top:10px}
+.missingTable,.obsTable{width:100%;border-collapse:collapse;font-size:12.5px;text-align:left}
+.missingTable th,.obsTable th{padding:9px 12px;background:#f6f6fc;color:#5a5f78;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid #e6e7f2;white-space:nowrap}
+.missingTable td,.obsTable td{padding:9px 12px;border-bottom:1px solid #f0f1f8;color:#2c3048;vertical-align:top;font-variant-numeric:tabular-nums}
+.missingTable tbody tr:last-child td,.obsTable tbody tr:last-child td{border-bottom:0}
+.statusFound{display:inline-block;font-size:11px;font-weight:650;color:#24734f;background:#ebf7f0;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.statusMissing{display:inline-block;font-size:11px;font-weight:650;color:#767a90;background:#f0f0f6;border-radius:999px;padding:2px 9px;white-space:nowrap}
+
+.obsDetails{margin-top:10px;font-size:12.5px;color:var(--muted)}
+.obsDetails summary{cursor:pointer;font-weight:600;color:#5c617a;padding:4px 0}
+.obsDetails summary:hover{color:var(--accent)}
+
+.evidenceBox{margin-top:12px;padding-top:12px;border-top:1px solid #eef0f7;display:grid;gap:6px}
+.evidencePills{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.pillDetails{font-size:12px;color:var(--muted);flex:0 1 auto}
+.pillDetails[open]{flex:1 1 100%}
+.pillDetails summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;color:#4f546c;background:#f4f4fa;border:1px solid #e5e6f2;border-radius:999px;padding:5px 12px;list-style:none;transition:border-color .2s,color .2s}
+.pillDetails summary::-webkit-details-marker{display:none}
+.pillDetails summary:hover{color:var(--accent);border-color:#c9c3f0}
+.pillBody{margin-top:8px;padding:10px 12px;background:#fafafe;border:1px solid #ececf6;border-radius:12px;display:grid;gap:6px;line-height:1.45}
+.pillBody p{margin:0}
+.pillBody a{color:var(--accent);font-weight:600}

@@ -42,9 +42,10 @@
 .tools button{background:#fff;color:#51469b;border:1px solid #dfdcf6;font-size:12px!important;border-radius:30px;padding:7px 11px;transition:background .2s}
 .tools button:hover,.tools button[aria-expanded=true]{background:#e7e3ff;border-color:#bbb3ef}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:14px 0 0}
-.stats>div{background:#fff;border-radius:13px;padding:12px;overflow-wrap:anywhere}
-.stats dt{font-size:11px;color:#66698a}
-.stats dd{font-size:15px;font-weight:650;margin:5px 0 0}
+.stats>div,.kpiRow>div{background:#fff;border:1px solid #ecebfa;border-radius:13px;padding:10px 12px;overflow-wrap:anywhere}
+.kpiRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:0 0 14px}
+.stats dt,.kpiRow dt{font-size:10.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:#6c7091}
+.stats dd,.kpiRow dd{font-size:15.5px;font-weight:700;color:#22253d;margin:4px 0 0;font-variant-numeric:tabular-nums}
 .rows,.stats{animation:appear .28s ease-out}
 .rows{overflow:auto;max-height:230px;border-radius:12px;background:white;margin-top:14px}
 .rows table{width:100%;border-spacing:0;font-size:12px;text-align:left}

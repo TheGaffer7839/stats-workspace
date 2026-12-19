@@ -1,7 +1,7 @@
 "use client";
 import {useMemo, useRef, useState} from "react";
-import {ArrowRight, ArrowUpRight, RotateCcw, Sparkles, TrendingUp} from "lucide-react";
-import {explorable, fmt, trend, xLabel, type Analysis, type DataTable, type Explorable, type Point} from "./explore";
+import {ArrowRight, ArrowUpRight, BarChart3, CircleDashed, RotateCcw, Sparkles, Table2, TrendingUp} from "lucide-react";
+import {explorable, fmt, parseValue, trend, xLabel, type Analysis, type DataTable, type Explorable, type Point} from "./explore";
 import styles from "./explorer.module.css";
 
 const COLORS = ["#5b4fd1", "#1f8f7a", "#d1813a", "#3f7fc4", "#b5508a", "#7a8a2e"];
@@ -10,14 +10,99 @@ const W = 720, H = 300, PAD = {l: 54, r: 18, t: 18, b: 34};
 /** True when the answer carries enough of its own data to explore in the page. */
 export function canExplore(data?: DataTable | null, chartKind?: string | null) {return Boolean(explorable(data, chartKind));}
 
-export default function Explorer({data, chartKind, analysis, onAsk, busy}: {
-  data: DataTable; chartKind?: string | null; analysis?: Analysis | null; onAsk: (question: string) => void; busy: boolean;
+function safeUrl(url?: string | null): string | null {
+  if (!url) return null;
+  try {const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password ? u.href : null;}
+  catch {return null;}
+}
+
+function cleanQuote(q?: string | null): string {
+  const s = (q ?? "").trim();
+  if (!s || /\|.*\|/.test(s)) return "";
+  return s.length > 140 ? s.slice(0, 140).trimEnd() + "…" : s;
+}
+
+export default function Explorer({data, chartKind, analysis, missingFacts = [], onAsk, busy}: {
+  data: DataTable; chartKind?: string | null; analysis?: Analysis | null; missingFacts?: string[]; onAsk: (question: string) => void; busy: boolean;
 }) {
   const ex = useMemo(() => explorable(data, chartKind), [data, chartKind]);
   if (!ex) return null;
   return ex.mode === "time"
     ? <TimeExplorer ex={ex} analysis={analysis} onAsk={onAsk} busy={busy}/>
-    : <CompareExplorer ex={ex} analysis={analysis}/>;
+    : <CompareExplorer ex={ex} analysis={analysis} missingFacts={missingFacts}/>;
+}
+
+/** Structured scorecard + table for single-entity or partial answers (e.g. one side found, one missing). */
+export function PartialCompareView({data, missingFacts = []}: {data: DataTable; missingFacts?: string[]}) {
+  const col = (name: string) => data.columns.indexOf(name);
+  const [ti, di, vi, ui, si, qi, li, lowi, highi, rawi] = ["thing", "date", "value", "unit", "source", "quote", "url", "low", "high", "raw_value"].map(col);
+  if (ti < 0 || vi < 0 || !data.rows.length) return null;
+  const rows = data.rows.map((r, i) => {
+    const unit = ui >= 0 ? String(r[ui] ?? "").trim() : "";
+    const parsed = parseValue(r[vi], unit);
+    const low = lowi >= 0 && typeof r[lowi] === "number" ? r[lowi] as number : parsed?.low;
+    const high = highi >= 0 && typeof r[highi] === "number" ? r[highi] as number : parsed?.high;
+    const display = parsed
+      ? (low !== undefined && high !== undefined && low < high ? `${fmt(low)}–${fmt(high, unit === "percent" ? "%" : unit)}` : fmt(parsed.y, unit === "percent" ? "%" : unit))
+      : String(r[rawi] ?? r[vi] ?? "—");
+    return {
+      key: `${r[ti]}-${i}`,
+      thing: String(r[ti] ?? "Value").trim() || "Value",
+      date: di >= 0 ? String(r[di] ?? "").trim() : "",
+      display,
+      hasRange: low !== undefined && high !== undefined && low < high,
+      source: si >= 0 ? String(r[si] ?? "").trim() : "",
+      url: safeUrl(li >= 0 ? String(r[li] ?? "") : ""),
+      quote: cleanQuote(qi >= 0 ? String(r[qi] ?? "") : ""),
+      color: COLORS[i % COLORS.length],
+    };
+  });
+
+  return <div className={styles.explorer}>
+    <div className={styles.scoreGrid}>
+      {rows.map(r => <article key={r.key} className={styles.scoreCard} style={{"--c": r.color} as React.CSSProperties}>
+        <div className={styles.scoreTop}>
+          <span className={styles.scoreName}><i/>{r.thing}</span>
+          {r.date && <span className={styles.periodPill}>{r.date}</span>}
+        </div>
+        <div className={styles.scoreValue}>{r.display}</div>
+        {r.quote && <p className={styles.scoreQuote}>“{r.quote}”</p>}
+        <div className={styles.scoreFoot}>
+          <span className={styles.verifiedTag}>Verified</span>
+          {r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.source || "Source"} <ArrowUpRight size={11}/></a>
+            : r.source ? <span>{r.source}</span> : null}
+        </div>
+      </article>)}
+      {missingFacts.map(m => <article key={m} className={`${styles.scoreCard} ${styles.scoreMissing}`}>
+        <div className={styles.scoreTop}>
+          <span className={styles.scoreName}><CircleDashed size={13}/>{m}</span>
+        </div>
+        <div className={styles.missingValue}>Not found yet</div>
+        <div className={styles.scoreFoot}><span className={styles.missingTag}>Missing evidence</span></div>
+      </article>)}
+    </div>
+    <div className={styles.tableWrap}>
+      <table className={styles.compTable}>
+        <thead><tr><th>Subject</th><th>Value</th><th>Period</th><th>Source</th><th>Evidence</th></tr></thead>
+        <tbody>
+          {rows.map(r => <tr key={r.key}>
+            <td className={styles.cellName}><i style={{background: r.color}}/>{r.thing}</td>
+            <td className={styles.cellVal}><strong>{r.display}</strong></td>
+            <td className={styles.cellMuted}>{r.date || "—"}</td>
+            <td>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.source || "Link"} <ArrowUpRight size={11}/></a> : (r.source || "—")}</td>
+            <td className={styles.cellQuote}>{r.quote || "Verified reading"}</td>
+          </tr>)}
+          {missingFacts.map(m => <tr key={"m-" + m} className={styles.rowMissing}>
+            <td className={styles.cellName}><CircleDashed size={12}/>{m}</td>
+            <td><span className={styles.missingTag}>Not found</span></td>
+            <td className={styles.cellMuted}>—</td>
+            <td className={styles.cellMuted}>—</td>
+            <td className={styles.cellQuote}>No matching verified figure in sources read</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+  </div>;
 }
 
 /* ---------------------------------------- over time ---------------------------------------- */
@@ -26,9 +111,9 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
   const xs = useMemo(() => [...new Set(ex.series.flatMap(s => s.points.map(p => p.x)))].sort((a, b) => a - b), [ex]);
   const [range, setRange] = useState<[number, number]>([0, xs.length - 1]);
   const [shown, setShown] = useState<string[]>(() => ex.series.slice(0, 4).map(s => s.thing));
-  const [selectedView, setView] = useState<"values" | "change">("values");
+  const [selectedView, setView] = useState<"values" | "change" | "table">("values");
   const hasRanges = ex.series.some(s => s.points.some(p => p.low !== undefined));
-  const view = hasRanges ? "values" : selectedView;
+  const view = hasRanges && selectedView === "change" ? "values" : selectedView;
   const [showTrend, setShowTrend] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [picked, setPicked] = useState<{thing: string; p: Point} | null>(null);
@@ -39,8 +124,14 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
   const visible = ex.series.filter(s => shown.includes(s.thing)).map(s => {
     const pts = s.points.filter(p => p.x >= lo && p.x <= hi);
     const values = view === "change" ? pts.slice(1).map((p, i) => ({...p, y: p.y - pts[i].y})) : pts;
-    return {thing: s.thing, color: COLORS[ex.series.indexOf(s) % COLORS.length], points: values};
+    return {thing: s.thing, color: COLORS[ex.series.indexOf(s) % COLORS.length], points: values, rawPoints: pts};
   }).filter(s => s.points.length);
+
+  const primary = visible[0];
+  const pFirst = primary?.rawPoints[0];
+  const pLast = primary?.rawPoints[primary.rawPoints.length - 1];
+  const pPeak = primary ? maxBy(primary.rawPoints, p => p.y) : null;
+  const pDelta = pFirst && pLast && !hasRanges ? pLast.y - pFirst.y : null;
 
   const all = visible.flatMap(s => s.points);
   let yMin = Math.min(...all.map(p => p.low ?? p.y)), yMax = Math.max(...all.map(p => p.high ?? p.y));
@@ -78,13 +169,24 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
   };
 
   return <div className={styles.explorer}>
+    {primary && pFirst && pLast && pPeak && <div className={styles.kpiStrip}>
+      <div className={styles.kpiTile}><span>Start · {xLabel(pFirst.x)}</span><strong>{displayPoint(pFirst, ex.unit)}</strong></div>
+      <div className={styles.kpiTile}><span>Latest · {xLabel(pLast.x)}</span><strong>{displayPoint(pLast, ex.unit)}</strong></div>
+      <div className={styles.kpiTile} data-tone={pDelta === null ? "neutral" : pDelta >= 0 ? "up" : "down"}>
+        <span>Net change</span>
+        <strong>{pDelta === null ? "Range" : `${signed(pDelta, du)}${pFirst.y && ex.unit !== "%" ? ` (${((pDelta / Math.abs(pFirst.y)) * 100 >= 0 ? "+" : "")}${((pDelta / Math.abs(pFirst.y)) * 100).toFixed(1)}%)` : ""}`}</strong>
+      </div>
+      <div className={styles.kpiTile}><span>Peak · {xLabel(pPeak.x)}</span><strong>{displayPoint(pPeak, ex.unit)}</strong></div>
+    </div>}
+
     <div className={styles.bar}>
       <div className={styles.segment} role="group" aria-label="What to plot">
-        <button type="button" aria-pressed={view === "values"} onClick={() => setView("values")}>Values</button>
-        <button type="button" aria-pressed={view === "change"} disabled={hasRanges} onClick={() => setView("change")}>Change each reading</button>
+        <button type="button" aria-pressed={view === "values"} onClick={() => setView("values")}>Chart</button>
+        <button type="button" aria-pressed={view === "change"} disabled={hasRanges} onClick={() => setView("change")}>Step change</button>
+        <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}><Table2 size={12}/> Table</button>
       </div>
-      <button type="button" className={styles.toggle} aria-pressed={!hasRanges && showTrend} onClick={() => setShowTrend(t => !t)} disabled={view === "change" || hasRanges}>
-        <TrendingUp size={13}/> Trend line</button>
+      {view !== "table" && <button type="button" className={styles.toggle} aria-pressed={!hasRanges && showTrend} onClick={() => setShowTrend(t => !t)} disabled={view === "change" || hasRanges}>
+        <TrendingUp size={13}/> Trend line</button>}
       {ex.series.length > 1 && <div className={styles.things} role="group" aria-label="Series">
         {ex.series.map((s, i) => <button key={s.thing} type="button" aria-pressed={shown.includes(s.thing)}
           style={{"--c": COLORS[i % COLORS.length]} as React.CSSProperties}
@@ -93,7 +195,25 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
       </div>}
     </div>
 
-    <div className={styles.plot}>
+    {view === "table" ? <div className={styles.tableWrap}>
+      <table className={styles.compTable}>
+        <thead><tr><th>Period</th>{visible.map(s => <th key={s.thing}>{visible.length > 1 ? s.thing : "Value"}</th>)}<th>Source</th></tr></thead>
+        <tbody>
+          {xs.filter(x => x >= lo && x <= hi).map(x => {
+            const firstPt = visible.map(s => s.rawPoints.find(p => p.x === x)).find(Boolean);
+            const url = safeUrl(firstPt?.url);
+            return <tr key={x}>
+              <td className={styles.cellName}>{xLabel(x)}</td>
+              {visible.map(s => {
+                const pt = s.rawPoints.find(p => p.x === x);
+                return <td key={s.thing} className={styles.cellVal}>{pt ? <strong>{displayPoint(pt, ex.unit)}</strong> : "—"}</td>;
+              })}
+              <td>{url ? <a href={url} target="_blank" rel="noreferrer">{firstPt?.source || "Source"} <ArrowUpRight size={11}/></a> : (firstPt?.source || "—")}</td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div> : <div className={styles.plot}>
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Chart of ${visible.map(s => s.thing).join(", ")}`}
         onPointerMove={onMove} onPointerLeave={() => setHover(null)} onClick={onClick}>
         {ticks.map((t, i) => <g key={i}><line x1={PAD.l} x2={W - PAD.r} y1={sy(t)} y2={sy(t)} className={styles.grid}/>
@@ -121,7 +241,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
           <span key={s.thing}><i style={{background: s.color}}/>{visible.length > 1 && <>{s.thing}: </>}{view === "change" ? signed(p.y, du) : displayPoint(p, ex.unit)}</span>;})}
         {view === "values" && <small>Click for the source</small>}
       </div>}
-    </div>
+    </div>}
 
     {hasRanges && <p className={styles.hint}>Lines show midpoints of reported ranges; vertical marks show their bounds. Changes and fitted trends are disabled for ranged observations.</p>}
     <div className={styles.rangeRow}>
@@ -149,7 +269,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
     {picked && <div className={styles.picked}>
       <div><b>{picked.thing}, {xLabel(picked.p.x)}: {displayPoint(picked.p, ex.unit)}</b>
         {picked.p.quote && !/\|.*\|/.test(picked.p.quote) && <q>{picked.p.quote.length > 160 ? picked.p.quote.slice(0, 160) + "…" : picked.p.quote}</q>}
-        {picked.p.url && <a href={picked.p.url} target="_blank" rel="noreferrer">{picked.p.source || "Source"} <ArrowUpRight size={11}/></a>}</div>
+        {safeUrl(picked.p.url) && <a href={safeUrl(picked.p.url)!} target="_blank" rel="noreferrer">{picked.p.source || "Source"} <ArrowUpRight size={11}/></a>}</div>
       {drill && <button type="button" disabled={busy} onClick={() => onAsk(retarget(drill.question, picked.p.x))}>
         See {xLabel(picked.p.x)} month by month <ArrowRight size={13}/></button>}
       <button type="button" className={styles.close} aria-label="Close" onClick={() => setPicked(null)}>×</button>
@@ -159,29 +279,115 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
 
 /* ---------------------------------------- head to head ---------------------------------------- */
 
-function CompareExplorer({ex, analysis}: {ex: Explorable; analysis?: Analysis | null}) {
+function CompareExplorer({ex, analysis, missingFacts = []}: {ex: Explorable; analysis?: Analysis | null; missingFacts?: string[]}) {
   const items = ex.series.map((s, i) => ({thing: s.thing, p: s.points[0], color: COLORS[i % COLORS.length]})).sort((a, b) => b.p.y - a.p.y);
   const [pair, setPair] = useState<[string, string]>([items[0].thing, items[1].thing]);
-  const max = Math.max(...items.map(i => i.p.high ?? i.p.y));
+  const [mode, setMode] = useState<"table" | "bars">("table");
+  const max = Math.max(...items.map(i => i.p.high ?? i.p.y), 1e-9);
   const spreadLow = Math.min(...items.map(i => i.p.low ?? i.p.y));
-  const a = items.find(i => i.thing === pair[0])!, b = items.find(i => i.thing === pair[1])!;
+  const a = items.find(i => i.thing === pair[0]) ?? items[0];
+  const b = items.find(i => i.thing === pair[1]) ?? items[1];
   const toggle = (t: string) => setPair(p => p.includes(t) ? p : [p[1], t]);
+  const clearLeader = !ex.spreadOf && items.length >= 2 && items[0].p.low === undefined && items[1].p.low === undefined && items[0].p.y > items[1].p.y;
+  const exactCompare = a.p.low === undefined && b.p.low === undefined;
+
   return <div className={styles.explorer}>
-    <ul className={styles.bars}>
-      {items.map((it, n) => <li key={it.thing} data-on={pair.includes(it.thing)} onClick={() => toggle(it.thing)}
-        style={{"--c": it.color, "--w": `${(it.p.y / max) * 100}%`, animationDelay: `${n * 70}ms`} as React.CSSProperties}>
-        <span className={styles.barLabel}>{it.thing}</span>
-        <span className={styles.barTrack}><span className={styles.barFill}/>
-          {it.p.low !== undefined && <span className={styles.barRange} style={{left: `${(it.p.low / max) * 100}%`, width: `${((it.p.high! - it.p.low) / max) * 100}%`}}/>}</span>
-        <b>{displayPoint(it.p, ex.unit)}</b>
-      </li>)}
-    </ul>
-    {ex.spreadOf && <p className={styles.hint}>{items.length} readings give {ex.spreadOf} as {fmt(spreadLow, ex.unit)} to {fmt(max, ex.unit)}. These are estimates of one thing, not a trend.</p>}
-    <div className={styles.versus}>
-      <span><i style={{background: a.color}}/>{a.thing}</span><em>vs</em><span><i style={{background: b.color}}/>{b.thing}</span>
-      <strong>{a.p.low !== undefined || b.p.low !== undefined ? "Reported range; no exact ratio or gap" : `${ratio(a.p.y, b.p.y)} · gap ${fmt(Math.abs(a.p.y - b.p.y), ex.unit)}`}</strong>
+    <div className={styles.bar}>
+      <span className={styles.sectionTag}>{ex.spreadOf ? `Readings for ${ex.spreadOf}` : "Side-by-side comparison"}</span>
+      <div className={styles.segment} role="group" aria-label="Comparison display" style={{marginLeft: "auto"}}>
+        <button type="button" aria-pressed={mode === "table"} onClick={() => setMode("table")}><Table2 size={12}/> Cards & Table</button>
+        <button type="button" aria-pressed={mode === "bars"} onClick={() => setMode("bars")}><BarChart3 size={12}/> Bar scale</button>
+      </div>
     </div>
-    {items.length > 2 && <p className={styles.hint}>Click any two bars to put them head to head.</p>}
+
+    {mode === "table" ? <>
+      <div className={styles.scoreGrid}>
+        {items.map((it, idx) => {
+          const url = safeUrl(it.p.url);
+          const q = cleanQuote(it.p.quote);
+          const selected = pair.includes(it.thing);
+          return <article key={it.thing} className={styles.scoreCard} data-on={selected}
+            onClick={() => items.length > 2 && toggle(it.thing)}
+            style={{"--c": it.color, cursor: items.length > 2 ? "pointer" : "default"} as React.CSSProperties}>
+            <div className={styles.scoreTop}>
+              <span className={styles.scoreName}><i/>{it.thing}</span>
+              {idx === 0 && clearLeader && <span className={styles.leaderPill}>Highest</span>}
+              {it.p.label && !(idx === 0 && clearLeader) && <span className={styles.periodPill}>{it.p.label}</span>}
+            </div>
+            <div className={styles.scoreValue}>{displayPoint(it.p, ex.unit)}</div>
+            {it.p.low !== undefined && <span className={styles.rangeNote}>Reported range</span>}
+            {q && <p className={styles.scoreQuote}>“{q}”</p>}
+            <div className={styles.scoreFoot}>
+              {it.p.label && idx === 0 && clearLeader && <span className={styles.periodPill}>{it.p.label}</span>}
+              {url ? <a href={url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{it.p.source || "Source"} <ArrowUpRight size={11}/></a>
+                : it.p.source ? <span>{it.p.source}</span> : null}
+            </div>
+          </article>;
+        })}
+        {missingFacts.map(m => <article key={m} className={`${styles.scoreCard} ${styles.scoreMissing}`}>
+          <div className={styles.scoreTop}>
+            <span className={styles.scoreName}><CircleDashed size={13}/>{m}</span>
+          </div>
+          <div className={styles.missingValue}>Not found yet</div>
+          <div className={styles.scoreFoot}><span className={styles.missingTag}>Missing evidence</span></div>
+        </article>)}
+      </div>
+
+      {ex.spreadOf && <p className={styles.hint}>{items.length} readings give {ex.spreadOf} as {fmt(spreadLow, ex.unit)} to {fmt(max, ex.unit)}. These are estimates of one thing, not a trend.</p>}
+
+      <div className={styles.versus}>
+        <span><i style={{background: a.color}}/>{a.thing}</span><em>vs</em><span><i style={{background: b.color}}/>{b.thing}</span>
+        <strong>{!exactCompare ? "Reported range; no exact ratio or gap" : `${ratio(a.p.y, b.p.y)} · gap ${fmt(Math.abs(a.p.y - b.p.y), ex.unit)}`}</strong>
+      </div>
+
+      <div className={styles.tableWrap}>
+        <table className={styles.compTable}>
+          <thead><tr><th>Subject</th><th>Value</th><th>Period</th><th>Source</th><th>Context</th></tr></thead>
+          <tbody>
+            {items.map(it => {
+              const url = safeUrl(it.p.url);
+              const q = cleanQuote(it.p.quote);
+              const pct = Math.max(4, Math.min(100, (it.p.y / max) * 100));
+              return <tr key={it.thing} data-on={pair.includes(it.thing)} onClick={() => items.length > 2 && toggle(it.thing)}
+                style={{cursor: items.length > 2 ? "pointer" : "default"}}>
+                <td className={styles.cellName}><i style={{background: it.color}}/>{it.thing}</td>
+                <td className={styles.cellVal}>
+                  <strong>{displayPoint(it.p, ex.unit)}</strong>
+                  <span className={styles.miniTrack}><span className={styles.miniFill} style={{width: `${pct}%`, background: it.color}}/></span>
+                </td>
+                <td className={styles.cellMuted}>{it.p.label || "—"}</td>
+                <td>{url ? <a href={url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{it.p.source || "Link"} <ArrowUpRight size={11}/></a> : (it.p.source || "—")}</td>
+                <td className={styles.cellQuote}>{q || (it.p.low !== undefined ? "Reported range" : "Verified reading")}</td>
+              </tr>;
+            })}
+            {missingFacts.map(m => <tr key={"m-" + m} className={styles.rowMissing}>
+              <td className={styles.cellName}><CircleDashed size={12}/>{m}</td>
+              <td><span className={styles.missingTag}>Not found</span></td>
+              <td className={styles.cellMuted}>—</td>
+              <td className={styles.cellMuted}>—</td>
+              <td className={styles.cellQuote}>Not found in sources read</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </> : <>
+      <ul className={styles.bars}>
+        {items.map((it, n) => <li key={it.thing} data-on={pair.includes(it.thing)} onClick={() => toggle(it.thing)}
+          style={{"--c": it.color, "--w": `${(it.p.y / max) * 100}%`, animationDelay: `${n * 70}ms`} as React.CSSProperties}>
+          <span className={styles.barLabel}>{it.thing}</span>
+          <span className={styles.barTrack}><span className={styles.barFill}/>
+            {it.p.low !== undefined && <span className={styles.barRange} style={{left: `${(it.p.low / max) * 100}%`, width: `${((it.p.high! - it.p.low) / max) * 100}%`}}/>}</span>
+          <b>{displayPoint(it.p, ex.unit)}</b>
+        </li>)}
+      </ul>
+      {ex.spreadOf && <p className={styles.hint}>{items.length} readings give {ex.spreadOf} as {fmt(spreadLow, ex.unit)} to {fmt(max, ex.unit)}. These are estimates of one thing, not a trend.</p>}
+      <div className={styles.versus}>
+        <span><i style={{background: a.color}}/>{a.thing}</span><em>vs</em><span><i style={{background: b.color}}/>{b.thing}</span>
+        <strong>{!exactCompare ? "Reported range; no exact ratio or gap" : `${ratio(a.p.y, b.p.y)} · gap ${fmt(Math.abs(a.p.y - b.p.y), ex.unit)}`}</strong>
+      </div>
+    </>}
+
+    {items.length > 2 && <p className={styles.hint}>Click any two items to put them head to head.</p>}
     {!!analysis?.findings?.length && <details className={styles.findings}>
       <summary><Sparkles size={12}/> What the numbers say ({analysis.findings.length})</summary>
       <ul>{analysis.findings.map(f => <li key={f}>{f}</li>)}</ul>
@@ -219,15 +425,14 @@ function change(a: number, b: number, unit: string) {
   if (unit === "%") {const d = b - a; return ` (${d >= 0 ? "+" : ""}${fmt(d)} points)`;}
   if (!a) return "";
   const pct = ((b - a) / Math.abs(a)) * 100;
-  return ` (${pct >= 0 ? "+" : ""}${pct.toFixed(Math.abs(pct) >= 10 ? 0 : 1)}%)`;
+  return ` (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)`;
 }
 function ratio(a: number, b: number) {
-  if (!a || !b) return "—";
-  const r = a / b;
-  return r >= 1 ? `${r.toFixed(2)}× as much` : `${(1 / r).toFixed(2)}× less`;
+  const [hi, lo] = a >= b ? [a, b] : [b, a];
+  if (!lo || lo <= 0 || hi <= 0) return "difference";
+  const r = hi / lo;
+  return r >= 1.95 ? `${r.toFixed(2)}× as much` : `${((hi - lo) / lo * 100).toFixed(1)}% higher`;
 }
-/** Re-aim a drill question at the clicked year: "...in 2007 by month" -> "...in 2012 by month". */
 function retarget(question: string, x: number) {
-  const year = String(Math.floor(x));
-  return /\b(1[89]\d\d|20\d\d)\b/.test(question) ? question.replace(/\b(1[89]\d\d|20\d\d)\b/, year) : `${question} (${year})`;
+  return /\b(1[89]\d\d|20\d\d)\b/.test(question) ? question.replace(/\b(1[89]\d\d|20\d\d)\b/, String(Math.floor(x))) : `${question} (${Math.floor(x)})`;
 }

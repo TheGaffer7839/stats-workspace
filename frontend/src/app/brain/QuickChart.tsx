@@ -152,8 +152,10 @@ function ChartBody({chart:c}:{chart:ChartData}) {
   const choices=[c,...(c.alternatives??[])];
   const plot=choices[index]??c;
   const Icon=icons[plot.kind];
+  const topStats = c.details.slice(0, 4);
   return <section aria-label="Answer chart" className={styles.wrap} data-chart={plot.kind}>
     <header><div><Icon size={19}/>{c.title}</div><div><small>{c.label}</small><strong>{c.value}</strong></div></header>
+    {topStats.length >= 2 && <dl className={styles.kpiRow}>{topStats.map((v,i)=><div key={i}><dt>{v.label}</dt><dd>{v.value}</dd></div>)}</dl>}
     <div className={styles.why}>
       {choices.length>1?<select aria-label="Chart type" value={index} onChange={e=>setIndex(Number(e.target.value))}>
         {choices.map((p,i)=><option key={p.kind} value={i}>{names[p.kind]}</option>)}
