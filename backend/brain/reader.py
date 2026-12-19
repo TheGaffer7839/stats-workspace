@@ -998,6 +998,7 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     # FLOW 4 again: the first search missed. Go to the tables that hold these facts and build the table ourselves.
     fred: list[dict] = []
     docs, titles, groups = second_pass(client, item, missing, http, monid)
+    stage = "choosing what to fetch" if not titles else ("fetching" if not docs else "reading the numbers")
     if item.comparison == "relationship" and len({f["thing"] for f in facts_of(item)}) <= 1:
         # "Richer countries are happier": two measures across many countries, our own joined table.
         joined = cross_section(client, item, prior + docs)
@@ -1007,7 +1008,7 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     if fred and not docs:
         docs = prior[:1] or [{"url": fred[0]["url"], "title": fred[0]["title"], "text": fred[0]["quote"], "tables": []}]
     if not docs:
-        return result
+        return _stopped(result, stage)
     extra = list(fred)
     covered = {tuple(r["fact_identity"]) for r in fred}
     for f in [m for m in missing if identity(m) not in covered][:3]:
@@ -1022,7 +1023,18 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
                                   + ([f"FRED: {', '.join(sorted({r['title'] for r in fred}))}"] if fred else []), extra=extra)
     if again:
         again.pop("_docs", None)
-    return again if _score(again) > _score(result) else result
+    best = again if _score(again) > _score(result) else result
+    return _stopped(best, stage) if best and best.get("status") != "answered" else best
+
+
+def _stopped(result, stage: str):
+    """Say which step of the second look failed, so a "not found" is never a black box."""
+    if result and result.get("status") != "answered":
+        result["failed_step"] = stage
+        result.setdefault("layers", {})["failed_step"] = stage
+        if result.get("line") and "Stopped at:" not in result["line"]:
+            result["line"] = result["line"].rstrip(".") + f". Stopped at: {stage}."
+    return result
 
 
 def _first_answer(client, question: str, item: Interpretation, http, monid=None, *, prefetched=None) -> dict | None:
