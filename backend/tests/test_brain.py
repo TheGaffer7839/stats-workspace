@@ -998,3 +998,24 @@ def test_single_period_table_does_not_fabricate_over_time_aggregate_or_rank():
     multi = pd.DataFrame({"year": [2024, 2025, 2026], "win_pct": [48.0, 45.0, 42.0]})
     ok = quick.frame_fact(multi, {"win_pct": "percent"}, trend_ask, "win_pct", "mean")
     assert ok and ok["value"] == 45.0
+
+
+def test_row_count_does_not_answer_rate_share_or_trend_questions():
+    df = pd.DataFrame({"host": ["Club A", "Club B", "Club C"], "visitor": ["Club D", "Club E", "Club F"],
+                       "season": [2026, 2026, 2026], "score": [2, 1, 3]})
+    assert quick.frame_fact(df, {}, item(measure="home win rate", unit="percent"), None, "count") is None
+    assert quick.frame_fact(df, {}, item(measure="share of matches won", comparison="share"), None, "count") is None
+    assert quick.frame_fact(df, {}, item(measure="matches", comparison="over time"), None, "count") is None
+    assert quick.frame_fact(df, {}, item(measure="average score"), None, "count") is None
+    # Genuine row-count lookups still succeed.
+    ok = quick.frame_fact(df, {}, item(measure="matches", comparison="lookup"), None, "count")
+    assert ok and ok["kind"] == "count" and ok["value"] == 3
+
+
+def test_compare_offer_does_not_treat_abstract_topic_as_table_row():
+    df = pd.DataFrame({"club": ["Alpha", "Beta", "Gamma", "Delta"], "score": [10, 20, 30, 40]})
+    it = item(measure="score", comparison="rank", direction="highest",
+              entities=[{"name": "Abstract concept", "kind": "other", "status": "real"}])
+    fact = quick.frame_fact(df, {}, it, "score", "value")
+    compare = [o for o in quick.offers(it, df, "score", fact) if o["kind"] == "compare"]
+    assert compare and "Abstract concept" not in compare[0]["question"] and "Delta" in compare[0]["question"]
