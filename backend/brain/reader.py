@@ -100,10 +100,13 @@ def _strip(text: str) -> str:
 
 
 def _wiki_page(http, title: str) -> dict | None:
-    try:
-        return _wiki_page_raw(http, title)
-    except Exception:  # a failed fetch is just a page we could not read
-        return None
+    for attempt in range(2):
+        try:
+            return _wiki_page_raw(http, title)
+        except Exception:  # a failed fetch is just a page we could not read; Wikipedia throttles, so try once more
+            if attempt == 0:
+                time.sleep(1.5)
+    return None
 
 
 _WSEM = threading.BoundedSemaphore(3)   # at most three Wikipedia calls at once
@@ -681,6 +684,7 @@ def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> l
 
 
 class Group(Model):
+    thing: str = ""          # the missing fact's thing, copied exactly
     group: str = ""
     members: list[str] = Field(default_factory=list, max_length=30)
 
@@ -694,8 +698,8 @@ SECOND = ("A first search did not find these facts. Name up to 4 exact English W
           "hold them: ranking tables ('List of countries by ...', 'Average human height by country'), price or value "
           "by year tables ('History of ...', '... by year'), statistics articles ('Inflation in the United States'). "
           "Prefer one article whose table covers several of the facts. If a thing is a group (a region, union or bloc "
-          "such as 'the EU', 'the Nordic countries', 'G7', 'Europe'), put its member names in groups, so the figure "
-          "can be computed from the members.")
+          "such as 'the EU', 'the Nordic countries', 'G7', 'Europe'), put it in groups: thing = that fact's thing "
+          "copied exactly, group = its usual name, members = its member names, so the figure can be computed.")
 
 
 class RowPick(Model):
@@ -856,7 +860,7 @@ def cross_section(client, item, docs: list[dict]) -> dict | None:
     return out
 
 
-def second_pass(client, item, missing: list[dict], http) -> tuple[list[dict], list[str], dict]:
+def second_pass(client, item, missing: list[dict], http, monid=None) -> tuple[list[dict], list[str], dict]:
     """Fetch the pages whose tables hold the missing facts. Returns (docs, titles, groups)."""
     try:
         plan = structured(client, Second, SECOND, {"question": item.restatement,
@@ -872,7 +876,19 @@ def second_pass(client, item, missing: list[dict], http) -> tuple[list[dict], li
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     docs = [j.result() for j in jobs if j in done and j.result()]
-    return docs, titles, {g.group: [m for m in g.members if m.strip()] for g in plan.groups if g.group and g.members}
+    lost = [t for t, j in zip(titles, jobs) if not (j in done and j.result())]
+    if lost and monid is not None:
+        # Wikipedia refused (rate limit): fetch the same articles through Monid's free page fetch.
+        try:
+            docs += _pages(monid, ["https://en.wikipedia.org/wiki/" + urlquote(t.replace(" ", "_"), safe="") for t in lost])
+        except Exception:
+            pass
+    groups = {}
+    for g in plan.groups:
+        if g.members:
+            for name in {g.thing.strip(), g.group.strip()} - {""}:
+                groups[name] = [m for m in g.members if m.strip()]
+    return docs, titles, groups
 
 
 def _score(result) -> tuple:
@@ -890,7 +906,7 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     if not item or not missing or time.monotonic() - started > 50:
         return result
     # FLOW 4 again: the first search missed. Go to the tables that hold these facts and build the table ourselves.
-    docs, titles, groups = second_pass(client, item, missing, http)
+    docs, titles, groups = second_pass(client, item, missing, http, monid)
     if item.comparison == "relationship" and len({f["thing"] for f in facts_of(item)}) <= 1:
         # "Richer countries are happier": two measures across many countries, our own joined table.
         joined = cross_section(client, item, prior + docs)
@@ -901,7 +917,8 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
         return result
     extra = []
     for f in missing[:3]:
-        group = next((g for g in groups if _name_in(g, f["thing"]) or _name_in(f["thing"], g)), None)
+        group = f["thing"] if f["thing"] in groups else next(
+            (g for g in groups if _name_in(g, f["thing"]) or _name_in(f["thing"], g)), None)
         if group:
             extra += entity_rows(client, f, groups[group], docs, group=f["thing"])
         else:
