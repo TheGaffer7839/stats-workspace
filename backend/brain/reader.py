@@ -100,17 +100,45 @@ def _strip(text: str) -> str:
 
 
 def _wiki_page(http, title: str) -> dict | None:
-    for attempt in range(2):
+    try:
+        page = _wiki_page_raw(http, title)
+    except Exception:   # a failed fetch is just a page we could not read
+        page = None
+    if page:
+        return page
+    # The API refused (throttled) or failed: read the plain article page instead, tables included.
+    _space()
+    page = _direct("https://en.wikipedia.org/wiki/" + urlquote(title.replace(" ", "_"), safe=""))
+    if page:
+        return page
+    # No article by that exact name (a guessed title): use the closest real article Wikipedia's search finds.
+    try:
+        found = [t for t in _wiki_search(http, title)[:1] if t.casefold() != title.casefold()]
+    except Exception:
+        found = []
+    for t in found:
         try:
-            return _wiki_page_raw(http, title)
-        except Exception:  # a failed fetch is just a page we could not read; Wikipedia throttles, so try once more
-            if attempt == 0:
-                time.sleep(1.5)
+            page = _wiki_page_raw(http, t)
+        except Exception:
+            page = None
+        if page:
+            return page
     return None
 
 
 _WSEM = threading.BoundedSemaphore(3)   # at most three Wikipedia calls at once
 _WCACHE: dict[str, tuple[float, object]] = {}
+_WLAST = [0.0]
+_WLOCK = threading.Lock()
+
+
+def _space(gap: float = 0.25) -> None:
+    """Keep Wikipedia calls at least `gap` seconds apart, so a busy server is not throttled."""
+    with _WLOCK:
+        delay = _WLAST[0] + gap - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        _WLAST[0] = time.monotonic()
 
 
 def _wiki_get(http, url: str):
@@ -118,10 +146,11 @@ def _wiki_get(http, url: str):
     if hit and time.monotonic() - hit[0] < 6 * 3600:
         return 200, hit[1]
     status, body = 0, None
-    for wait in (0.0, 1.5):
+    for wait in (0.0, 1.5, 4.0):
         if wait:
             time.sleep(wait)
         with _WSEM:
+            _space()
             status, body = http(url)
         if status != 429 and status < 500:
             break
@@ -967,8 +996,7 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     if not item or not missing or time.monotonic() - started > 95:
         return result
     # FLOW 4 again: the first search missed. Go to the tables that hold these facts and build the table ourselves.
-    # Official series first (FRED), then the pages whose tables hold the facts.
-    fred = fred_rows(client, item, missing)
+    fred: list[dict] = []
     docs, titles, groups = second_pass(client, item, missing, http, monid)
     if item.comparison == "relationship" and len({f["thing"] for f in facts_of(item)}) <= 1:
         # "Richer countries are happier": two measures across many countries, our own joined table.
