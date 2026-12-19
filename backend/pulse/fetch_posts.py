@@ -17,6 +17,8 @@ from .posts import Post, scrapecreators_post, sft_post, twitterdata_post
 
 TWEET_ID = re.compile(r"/status/(\d+)")
 
+POOL_TARGET = 150   # stop fetching once this many posts are in hand
+
 
 def _tweet_id(url: str) -> str:
     match = TWEET_ID.search(url or "")
@@ -81,13 +83,15 @@ def fetch_topic_posts(budget, log, keywords: list[str], deadline: float) -> list
                 return
 
     for keyword in keywords[:3]:
+        if len(posts) >= POOL_TARGET:
+            break
         search(keyword)
 
     # Replies to the most-engaged top-level posts: where the arguing is.
     tops = sorted((p for p in posts if not p.is_reply),
                   key=lambda p: p.engagement, reverse=True)[:4]
     for post in tops:
-        if budget_hit or time.monotonic() >= deadline:
+        if budget_hit or time.monotonic() >= deadline or len(posts) >= POOL_TARGET:
             break
         tweet_id = _tweet_id(post.url)
         if not tweet_id:

@@ -65,14 +65,16 @@ KEYWORD_INSTRUCTION = (
 )
 
 CLAIM_INSTRUCTION = (
-    "Turn the discussion into one checkable claim: a single plain factual "
-    "statement that published statistics could support or refute - about how "
-    "much, how many, how often, how long, or how much better or worse "
-    "something is. Do not write a moral question about who is right; find the "
-    "factual core the argument is really about. Then phrase the same claim as "
-    "a question a statistics service could check against real published data. "
-    "Use only what the discussion is actually about. No platform names, no "
-    "usernames, no quoted posts."
+    "Find the axis the discussion is actually arguing over: what the two "
+    "sides disagree about. Write one plain factual claim on that axis - a "
+    "statement about how much, how many, how often, how long, or how much "
+    "better, worse or costlier something is. Keep it general: the kind of "
+    "statement people on both sides would take a position on, supported or "
+    "refuted by published statistics - not a description of one specific news "
+    "event or product. Then phrase the same claim as a question a statistics "
+    "service could check against real published data. Use only what the "
+    "discussion is actually about. No platform names, no usernames, no quoted "
+    "posts."
 )
 
 LABEL_INSTRUCTION = (
