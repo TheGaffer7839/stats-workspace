@@ -254,10 +254,28 @@ def plan_from_reading(item: Interpretation, question: str) -> dict:
     }
 
 
+def reading_in(reading: dict) -> dict:
+    """The reading as sent back by the page, without the display-only fields reading_json adds."""
+    out = {k: v for k, v in reading.items() if k not in ("question", "blocking", "assumption")}
+    out["issues"] = [{k: v for k, v in i.items() if k != "severity"} for i in out.get("issues") or []]
+    return out
+
+
 def reading_json(item: Interpretation, question: str) -> dict:
     out = item.model_dump(mode="json")
     out["question"] = question
-    out["blocking"] = bool(blocking(item))
+    hard = blocking(item)
+    out["blocking"] = bool(hard)
+    assumption = None
+    for issue, shown in zip(item.issues, out["issues"]):
+        # severity: block = cannot answer as asked; warning = a real problem with the question; info = how it was read
+        shown["severity"] = ("block" if issue in hard else
+                             "warning" if issue.kind in ("premise", "nonexistent", "impossible", "forecast") else "info")
+        if issue.stop and issue not in hard:
+            shown["stop"] = False
+            if assumption is None:
+                assumption = {"text": issue.message, "alternative": (issue.options or [None])[0]}
+    out["assumption"] = assumption
     return out
 
 
@@ -297,7 +315,13 @@ def register(app, *, store, discovery, parse):
                         prior = (body.previous or {}).get("question", "")
                         context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
                         answer["adjust"] = adjust.remember_calc(plan, context)
-                    return {"answer": with_chart(answer, body.question, plan=plan)}
+                    from . import analysis
+                    shown = with_chart(answer, body.question, plan=plan)
+                    try:
+                        shown = analysis.attach(shown, body.question, None)
+                    except Exception:
+                        pass
+                    return {"answer": shown}
                 decision_id = decisions.put(uuid4().hex, (body.question, plan))
             item = read(client(), body.question, previous=body.previous, correction=body.correction,
                         depth=body.depth)
@@ -309,7 +333,7 @@ def register(app, *, store, discovery, parse):
     def brain_source(body: SourceAsk):
         try:
             item = Interpretation.model_validate_json(json.dumps(
-                {k: v for k, v in body.reading.items() if k not in ("question", "blocking")}))
+                reading_in(body.reading)))
         except ValidationError:
             raise HTTPException(422, "The reading is not valid; interpret the question again.") from None
         today = _today()
@@ -435,7 +459,30 @@ def register(app, *, store, discovery, parse):
             raise HTTPException(404, "This search expired; ask again.")
         evidence = {}
         answer = finish(saved, evidence)
-        return with_chart(answer, saved["question"], **evidence)
+        from . import analysis
+        item, question = saved["item"], saved["question"]
+        if (answer.get("status") == "answered" and analysis.wants_series(item) and analysis.points(answer) <= 1
+                and not saved.get("reference")):
+            # "Since X" / "over time" with one point: go and fetch the series before answering.
+            try:
+                found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
+            except Exception:
+                found = None
+            if found and found.get("status") == "answered" and analysis.points(found) >= 3:
+                found.setdefault("caveats", []).append("The first source had one reading; this series was read from pages.")
+                answer = found
+        try:
+            if answer.get("status") == "answered" and answer.get("kind") == "read":
+                # FLOW 5-8: keep the full data, analyse it in Python, offer charts, tweaks, drill-downs and comparisons.
+                answer = analysis.enrich(answer, question, item)
+                # Reader analysis owns its chart decision, including intentional abstention.
+                return answer
+            answer = with_chart(answer, question, **evidence)
+            return analysis.attach(answer, question, item)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("analysis skipped")
+            return with_chart(answer, question, **evidence)
 
     def finish(saved, evidence):
         question, item, result = saved["question"], saved["item"], saved["result"]
@@ -455,7 +502,16 @@ def register(app, *, store, discovery, parse):
         # and misses all go through the reader (retrieve -> read anything -> verify).
         # A catalogue answer that names none of the things asked about answered a different question.
         named = [w for e in item.entities for w in re.findall(r"[a-z]{4,}", e.name.lower())]
-        off_subject = bool(named) and answer["status"]=="answered" and answer.get("kind") in ("rank","lookup") and not any(w in str(answer.get("line","")).lower() for w in named)
+        off_subject = bool(named) and answer["status"]=="answered" and answer.get("kind") in ("rank","lookup") and not any(re.search(rf"\b{re.escape(w)}\b", str(answer.get("line","")).lower()) for w in named)
+        if answer["status"] == "answered" and not off_subject:
+            line_now = str(answer.get("line", ""))
+            t = item.time
+            asked_year = t.start.year if (t.start and t.end and t.start.year == t.end.year and not t.default_used) else None
+            years_shown = set(re.findall(r"\b(?:19|20)\d\d\b", line_now))
+            # One thing asked, but the catalogue ranked or compared other rows; or the year asked is not the one shown.
+            off_subject = ((len(item.entities) <= 1 and item.comparison not in ("rank", "versus", "list")
+                            and answer.get("kind") in ("versus", "rank"))
+                           or bool(asked_year and years_shown and str(asked_year) not in years_shown))
         weak = answer["status"]=="answered" and (off_subject or str(answer.get("line","")).startswith("Closest available measure")
                                                  or answer.get("kind") in ("passage","table") or not (answer.get("next") or {}).get("kind")=="catalogue")
         if (answer["status"]=="missing" or weak) and not blocking(item):
@@ -467,12 +523,16 @@ def register(app, *, store, discovery, parse):
                     found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
                 except (ProviderError, SourceFetchError, ValueError, LookupError):
                     found = None
+                reader_state["result"] = found
             if found and found["status"]=="answered":
                 return found
             if answer["status"]=="answered" and not off_subject and not str(answer.get("line","")).startswith("Closest available measure"):
                 return answer
             if found:
                 answer.setdefault("tried", []).extend(found.get("tried", []))
+            if off_subject:
+                # A value about something else is never shown as the answer: report what was not found.
+                answer = {"status": "missing", "tried": answer.get("tried", []), "line": "", "options": []}
         # A complete match takes precedence over optional component ideas.
         partial = result.get("catalogue", {}).get("covers") == "partly"
         if plan and (answer["status"]=="missing" or partial) and not blocking(item):
@@ -491,14 +551,21 @@ def register(app, *, store, discovery, parse):
                     if not blocking(alt):
                         other = source(client(),alt,question=plan.proxy,discovery=research.Search(discovery,alt),http=app.state.http)
                         candidate = resolve(plan.proxy,alt,other,plan,evidence,{})
-                        if candidate["status"]=="answered":
+                        about = not named or any(re.search(rf"\b{re.escape(w)}\b", str(candidate.get("line", "")).lower())
+                                                 for w in named)
+                        if candidate["status"]=="answered" and about:
                             candidate["line"]="Closest available measure — "+candidate["line"]
                             candidate["caveats"].insert(0,f"This answers “{plan.proxy}” instead of measuring {item.measure} directly.")
                             return candidate
                 except (ProviderError, SourceFetchError, ValueError, LookupError):
                     pass
-            answer["options"] = [o["question"] for o in decision.offers(plan)]
-            answer["line"]=f"I couldn’t verify {item.measure or item.restatement}. A reliable answer needs {result['need']['summary']}."
+        if answer["status"] == "missing":
+            read_result = reader_state.get("result") or {}
+            from .facts import facts as _facts, describe as _describe
+            answer["line"] = read_result.get("line") or (
+                "I couldn’t find " + "; ".join(_describe(f) for f in _facts(item)) + ".")
+            # One suggestion at most, and only when nothing at all was found.
+            answer["options"] = [o["question"] for o in decision.offers(plan)][:1] if plan else []
         return answer
 
     def read_first(question, item, reader_state, web=None):

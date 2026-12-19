@@ -65,6 +65,7 @@ class _TTL:
 
 ANSWERS = _TTL()
 CALCS = _TTL()
+ROWS = _TTL()   # verified rows behind answers read from pages, in memory only
 
 
 # ---------------------------------------------------------------------------
@@ -467,6 +468,11 @@ def register(app, *, store, discovery, parse):
             if not item:
                 raise HTTPException(404, "That table expired; ask again.")
             return parse(csv_bytes(item["rows"])), {}, None
+        if next_.get("kind") == "rows":
+            held = ROWS.get(str(next_.get("rows_id")))
+            if held is None:
+                raise HTTPException(404, "This answer expired; ask again to adjust it.")
+            return held["frame"].copy(), dict(held["units"]), held["numeric"]
         raise HTTPException(422, "This answer has no table behind it to adjust.")
 
     def dated(saved: dict, data: pd.DataFrame, line: str) -> str:
@@ -497,7 +503,7 @@ def register(app, *, store, discovery, parse):
     def adjust_open(body: OpenAsk):
         try:
             item = Interpretation.model_validate_json(json.dumps(
-                {k: v for k, v in body.reading.items() if k not in ("question", "blocking")}))
+                __import__("brain.routes", fromlist=["reading_in"]).reading_in(body.reading)))
         except ValidationError:
             raise HTTPException(422, "The reading is not valid; ask the question again.") from None
         df, units, column = load(body.next)

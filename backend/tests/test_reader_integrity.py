@@ -114,6 +114,7 @@ def test_named_sources_can_be_fetched_through_monid(monkeypatch):
     item, question, docs = _count_case()
     monkeypatch.setattr(reader, "structured", lambda *a: reader.Where())
     monkeypatch.setattr(reader, "_wiki_page", lambda *a: None)
+    monkeypatch.setattr(reader, "_direct", lambda url: None)   # direct fetch unavailable: Monid fetches
 
     class Monid:
         def fetch(self, urls, **kw):

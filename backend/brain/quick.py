@@ -148,7 +148,7 @@ def total_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str 
     if rows.empty:
         return None
     value = float(rows[column].sum() if how == "sum" else rows[column].mean())
-    unit = units.get(column) or item.unit or ""
+    unit = units.get(column) or ""   # only the unit the data states, never the one the question assumed
     span = f" from {rows[tcol].min()} to {rows[tcol].max()}" if tcol else ""
     measure = item.measure or column.replace("_", " ")
     what = "total" if how == "sum" else "average"
@@ -181,7 +181,7 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         return None
     labels = label_columns(df, numeric)
     tcol = time_column(df)
-    unit = units.get(column) or item.unit or ""
+    unit = units.get(column) or ""   # only the unit the data states, never the one the question assumed
     unit_text = f" {unit}" if unit and unit not in ("count", "indicator units") else ""
     if "unit" in df.columns and df["unit"].nunique() == 1 and not unit_text:
         unit_text = f" ({df['unit'].iloc[0]})"
@@ -234,8 +234,10 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         # The row's name, plus one short context label (a league, a continent) when there is one.
         if not labels:
             return ""
-        parts = [str(row[labels[0]])] + [str(row[c]) for c in labels[1:2] if len(str(row[c])) <= 30]
-        return " · ".join(parts)
+        parts = [str(row[c]) for c in labels[:2] if len(str(row[c])) <= 30 or c == labels[0]]
+        # Ids ("Q20") and empty cells ("nan") are not names.
+        parts = [p for p in parts if p not in ("", "nan", "None") and not re.fullmatch(r"Q\d+", p)]
+        return " · ".join(parts[:2])
 
     def when(row):
         return f" ({row[tcol]})" if tcol and str(row.get(tcol, "")) not in ("", "nan") else ""
