@@ -181,6 +181,7 @@ def _finance(f, operand):
         pay = amount / n if r == 0 else amount * r * g / (g - 1)
         total = pay * n
         bal = amount
+        rows.append(["0", f"{amount:.2f}"])
         for k in range(1, n + 1):
             interest = bal * r
             bal = bal + interest - pay
@@ -193,6 +194,7 @@ def _finance(f, operand):
         return line, {"columns": ["Year", "Balance left"], "rows": rows}
     if f.kind == "savings":
         bal, paid = start, start
+        rows.append(["0", f"{paid:.2f}", f"{bal:.2f}"])
         for k in range(1, n + 1):
             bal = bal * (1 + r) + amount
             paid += amount
@@ -202,6 +204,7 @@ def _finance(f, operand):
                 f"and {_money(bal - paid, cur)} earned in interest.").replace(".000000", "")
         return line, {"columns": ["Year", "Paid in", "Balance"], "rows": rows}
     bal = amount
+    rows.append(["0", f"{bal:.2f}"])
     for k in range(1, n + 1):
         bal = bal * (1 + r)
         if k % int(per) == 0 or k == n:
