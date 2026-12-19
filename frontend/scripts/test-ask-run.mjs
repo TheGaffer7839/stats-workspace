@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {createAskRun,isAskCurrent,ASK_TIMEOUT_MESSAGE} from "../src/lib/askRun.ts";
+const first = createAskRun(10);
+assert.equal(isAskCurrent(first.controller,first.controller),true);
+await new Promise(resolve=>first.signal.addEventListener("abort",resolve,{once:true}));
+assert.equal(first.signal.reason.name,"TimeoutError");
+assert.equal(first.signal.reason.message,ASK_TIMEOUT_MESSAGE);
+assert.equal(isAskCurrent(first.controller,first.controller),false);
+const next=createAskRun(10);
+assert.equal(isAskCurrent(next.controller,first.controller),false);
+next.finish();
+await new Promise(resolve=>setTimeout(resolve,20));
+assert.equal(next.signal.aborted,false);
+next.controller.abort();
+assert.equal(isAskCurrent(null,next.controller),false);
+assert.equal(isAskCurrent(next.controller,next.controller),false);
+console.log("PASS investigation deadline, successful completion and superseded/cancelled request guards");

@@ -126,14 +126,14 @@ ASKED = "A jacket costs $80 and is 15% off. What do 3 cost?"
 
 def test_calculation_inputs_are_the_persons_numbers():
     assert [(i["value"], i["label"]) for i in calc_inputs(PLAN, ASKED)] == [
-        ("80", "Price after discount"), ("15", "Price after discount"), ("3", "Total for the items")]
+        ("80", "Price after discount — amount"), ("15", "Price after discount — percentage"), ("3", "Total for the items")]
     line, table = recalc(PLAN, ASKED, {})
     assert line == "Three items cost $204.00 after the discount."
 
 
 def test_changing_an_input_recomputes_in_python():
     line, table = recalc(PLAN, ASKED, {"80": "100", "3": "2"})
-    assert line == "Three items cost $170.00 after the discount."   # 100 * 0.85 * 2
+    assert line == "2 items cost $170.00 after the discount."   # 100 * 0.85 * 2
     assert table["rows"][0][2] == "decrease_percent 100 15"
     with pytest.raises(adjust.Unusable):
         recalc(PLAN, ASKED, {"80": "lots"})
@@ -215,3 +215,29 @@ def test_adjusted_savings_chart_uses_recalculated_values(tmp_path, monkeypatch):
     assert "30,000" in out["line"]
     assert out["chart"]["view"]["points"][-1]["y"] == 30000
     assert out["chart"]["view"]["points"][0]["y"] == 0
+
+
+def test_simultaneous_calculation_edits_do_not_cascade():
+    line, table = recalc(PLAN, ASKED, {"80": "15", "15": "20"})
+    assert line == "Three items cost $36.00 after the discount."
+    assert table["rows"][0][2] == "decrease_percent 15 20"
+    # Requests may not introduce edits to implicit constants or unknown operands.
+    with pytest.raises(adjust.Unusable):
+        recalc(PLAN, ASKED, {"100": "150"})
+
+
+def test_adjustment_replaces_negative_operand_without_retaining_old_sign():
+    plan = Decision.model_validate({"path": "compute", "steps": [
+        {"label": "Total", "op": "add", "a": "-5", "b": "3"}], "answer": "Result: {s1}."})
+    line, _ = recalc(plan, "Add -5 and 3", {"-5": "10"})
+    assert line == "Result: 13."
+
+
+def test_finance_edits_preserve_period_frequency_and_default_start():
+    plan = Decision.model_validate({"path": "compute", "finance": {
+        "kind": "savings", "amount": "100", "rate": "0", "years": "12", "per_year": "12", "start": "0"}})
+    _, _, updated = adjust.recalc_with_plan(plan, "Save 100 per month for 12 years at 0%", {"12": "2", "0": "3"})
+    assert updated.finance.years == "2" and updated.finance.rate == "3"
+    assert updated.finance.per_year == "12" and updated.finance.start == "0"
+    ambiguous = plan.model_copy(update={"finance": plan.finance.model_copy(update={"amount": "12"})})
+    assert "12" not in {i["value"] for i in calc_inputs(ambiguous, "Save 12 per month for 12 years at 0%")}

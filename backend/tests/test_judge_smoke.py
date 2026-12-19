@@ -84,3 +84,10 @@ def test_smoke_keeps_decision_id_and_rejects_proxy():
                 "source": {"url": "https://example.org"}}, 3
     with pytest.raises(AssertionError, match="proxy"):
         smoke.run_question("test", ask)
+
+
+def test_live_gate_rejects_answer_after_browser_deadline(monkeypatch):
+    monkeypatch.setattr(smoke, "request", lambda *a, **kw: ({"ok": True}, 0))
+    monkeypatch.setattr(smoke, "adjust", lambda ask: None)
+    monkeypatch.setattr(smoke, "run_question", lambda q, ask: ("answered", 76))
+    assert smoke.main(["--live", "--case", "television"]) == 1

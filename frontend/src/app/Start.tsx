@@ -100,7 +100,7 @@ export default function Start({initial=""}:{initial?:string}) {
        <textarea ref={questionRef} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={400} rows={2} disabled={busy!=="idle"} placeholder="What do you want to find out? Or try an example below." value={question} onChange={e=>{setQuestion(e.target.value);setProposalErr("")}}/>
        <div className={styles.formBottom}>
         <span className={styles.askHint}>Compare evidence, costs or your own data.</span>
-        <button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{flow.state.busy?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button>
+        <div className={styles.submitActions}>{flow.state.busy&&<button type="button" className={styles.stop} onClick={flow.stop}>Stop</button>}<button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{flow.state.busy?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button></div>
        </div>
      </form>
      {(fetching||flow.state.busy)&&<ThinkingMazeLive size="sm"/>}

@@ -201,3 +201,13 @@ def test_source_read_and_factual_mode(tmp_path, monkeypatch):
     research = client.post("/evidence/discover", json={"question": "who invented the universe?", "research": True}).json()
     assert research["research"] is True
     assert preview(client, research).status_code == 422
+
+
+def test_literal_passages_include_arbitrary_counts_near_question_terms():
+    from evidence.passages import passages
+    block = "An example television show premiered on an earlier date. " + "The programme featured various details of its production. " * 6 + "A total of 62 episodes aired over five seasons."
+    result = passages(f"<p>{block}</p>", "How many episodes does this television show have?")
+    assert result
+    assert "62 episodes" in result[0]["quantities"]
+    assert result[0]["quote"] in block
+    assert "62 episodes" in result[0]["quote"]

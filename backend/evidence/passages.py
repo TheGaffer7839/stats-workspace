@@ -49,6 +49,18 @@ def tokens(text):
     return set(re.findall(r"[^\W_]+", text.casefold())) - STOP
 
 
+def quantity_matches(text, query):
+    # The fixed units are useful for prices/time, but data questions also ask
+    # for counts of arbitrary things. Match only literal numbers beside a
+    # whole query term, without inferring or converting any quantity.
+    words = sorted((w for w in query if len(w) >= 3 and not w.isdigit()), key=lambda w: (-len(w), w))
+    matches = list(QUANTITY.finditer(text))
+    if words:
+        count = re.compile(r"(?<![\w.])[-+]?\d+(?:,\d{3})*(?:\.\d+)?\s+(?:" + "|".join(map(re.escape, words)) + r")\b", re.I)
+        matches.extend(count.finditer(text))
+    return sorted(matches, key=lambda m: (m.start(), -(m.end() - m.start())))
+
+
 def passages(text, question):
     parser = Passages()
     parser.feed(text)
@@ -69,6 +81,12 @@ def passages(text, question):
         # Choose a bounded literal window containing a matching token.
         # Quoted text is verbatim apart from HTML decoding and whitespace.
         first = next((m.start() for m in re.finditer(r"[^\W_]+", block) if m.group().casefold() in overlap), 0)
+        candidates = quantity_matches(block, query)
+        # Prefer a quantity that names a requested term. The first mention
+        # of a title may be hundreds of characters before the observation.
+        relevant = [m for m in candidates if query & tokens(m.group())]
+        if relevant:
+            first = relevant[0].start()
         start = max(0, first-90)
         if start:
             start = block.find(" ", start)+1
@@ -78,7 +96,7 @@ def passages(text, question):
             if boundary > start:
                 end = boundary
         quote = block[start:end]
-        quantities = list(dict.fromkeys(m.group().strip() for m in QUANTITY.finditer(quote)))[:8]
+        quantities = list(dict.fromkeys(m.group().strip() for m in quantity_matches(quote, query)))[:8]
         matches.append((len(overlap), {"quote": quote, "quantities": quantities,
                                         "clipped": start>0 or end<len(block)}))
     matches.sort(key=lambda v: (-v[0], -len(v[1]["quantities"])))

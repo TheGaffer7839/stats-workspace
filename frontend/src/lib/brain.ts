@@ -78,9 +78,10 @@ export const STEP_LABELS: Record<StepName, string> = {
 async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
-    signal: signal ?? AbortSignal.timeout(150000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(150000)]) : AbortSignal.timeout(150000),
   });
   const result = await response.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!response.ok || !result) {
     throw new Error(typeof result?.detail === "string" ? result.detail : `Request failed (${response.status})`);
   }
@@ -131,9 +132,11 @@ export async function ask(question: string, opts: AskOptions = {}):
   try {
     read = await brain.interpret(question, opts, opts.signal);
   } catch (e) {
+    if (opts.signal?.aborted) throw e;
     emitStep("interpret", "error", e instanceof Error ? e.message : undefined, onStep);
     throw e;
   }
+  opts.signal?.throwIfAborted();
   if ("answer" in read) {
     emitStep("interpret", "done", undefined, onStep);
     emitStep("answer", "done", read.answer.status === "analysis" ? undefined : read.answer.line, onStep);
@@ -150,9 +153,11 @@ export async function ask(question: string, opts: AskOptions = {}):
   try {
     src = await brain.source(question, read.reading, read.decision_id, opts.signal);
   } catch (e) {
+    if (opts.signal?.aborted) throw e;
     emitStep("source", "error", e instanceof Error ? e.message : undefined, onStep);
     throw e;
   }
+  opts.signal?.throwIfAborted();
   emitStep("source", "done", src.route === "catalogue" ? src.catalogue?.name : src.route === "web"
     ? src.web?.candidates[0]?.title : src.route === "analysis" ? "Paired observations ready" : src.route === "estimate" ? "Combining sources" : "Checking other evidence", onStep);
   opts.onSource?.(src);
@@ -161,9 +166,11 @@ export async function ask(question: string, opts: AskOptions = {}):
   try {
     answer = await brain.answer(src.source_id, opts.signal);
   } catch (e) {
+    if (opts.signal?.aborted) throw e;
     emitStep("answer", "error", e instanceof Error ? e.message : undefined, onStep);
     throw e;
   }
+  opts.signal?.throwIfAborted();
   emitStep("answer", answer.status === "missing" ? "stopped" : "done",
     answer.status === "analysis" ? "Analysis ready to open" : answer.line, onStep);
   return {reading: read.reading, need: read.need, source: src, answer};

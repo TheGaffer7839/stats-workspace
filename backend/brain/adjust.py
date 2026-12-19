@@ -322,9 +322,18 @@ def _operands(plan: Decision) -> list[tuple[str, str]]:
     """(operand text, what it is) for every literal number the plan uses."""
     out = []
     for step in plan.steps:
-        for token in (step.a, step.b):
-            if NUMBER.fullmatch(numeric_text(token or "").strip()):
-                out.append((token, step.label))
+        literal = [token for token in (step.a, step.b) if NUMBER.fullmatch(numeric_text(token or "").strip())]
+        for index, token in enumerate(literal):
+            # A model labels the operation, not each operand. Distinguish the
+            # controls when both operands would otherwise have identical labels.
+            label = step.label
+            if len(literal) == 2:
+                if step.op in ("increase_percent", "decrease_percent", "percent_of"):
+                    role = ("amount", "percentage")[index]
+                else:
+                    role = ("first input", "second input")[index]
+                label = f"{label} — {role}"
+            out.append((token, label))
     if plan.prices:
         p = plan.prices
         for name, price, qty in zip(p.names, p.prices, p.quantities):
@@ -345,9 +354,17 @@ def calc_inputs(plan: Decision, context: str) -> list[dict]:
     """The numbers the person typed that the calculation uses, with what each one is."""
     asked = {_dec(n) for n in NUMBER.findall(numeric_text(context))}
     seen, out = set(), []
-    for token, label in _operands(plan):
+    operands = _operands(plan)
+    roles = {}
+    for token, label in operands:
         value = _dec(numeric_text(token))
-        if value is None or value not in asked or value in seen:
+        if value is not None and value.is_finite():
+            roles.setdefault(value, set()).add(label)
+    for token, label in operands:
+        value = _dec(numeric_text(token))
+        # A value-keyed control cannot independently edit two different roles.
+        # Do not offer an ambiguous control instead of silently editing both.
+        if value is None or not value.is_finite() or value not in asked or value in seen or len(roles[value]) != 1:
             continue
         seen.add(value)
         out.append({"value": format(value.normalize(), "f") if value == value.to_integral() else str(value),
@@ -367,41 +384,52 @@ def remember_calc(plan: Decision, context: str) -> dict | None:
 LONE = re.compile(r"(?<![\w{.])" + NUMBER.pattern + r"(?![\w}])")
 
 
-def _swap(text: str, old: Decimal, new: str) -> str:
+def _swap(text: str, replacements: dict[Decimal, str]) -> str:
+    """Replace original tokens once: a changed value cannot become another input."""
     def one(m):
-        value = _dec(m.group(0))
-        if value is None or value != old:
-            return m.group(0)
-        sign = m.group(0)[0] if m.group(0)[0] in "+-" and not new.startswith("-") else ""
-        return sign + new
+        return replacements.get(_dec(m.group(0)), m.group(0))
     return LONE.sub(one, text)
 
 
 def recalc_with_plan(plan: Decision, context: str, inputs: dict[str, str]) -> tuple[str, dict | None, Decision]:
-    """Put the person's new numbers in place of the old ones, everywhere the plan and question
-    use them, and run the same Python calculator again."""
-    data = plan.model_dump()
-    text = numeric_text(context)
+    """Apply simultaneous input edits to the original plan, then calculate in Python."""
+    allowed = {_dec(i["value"]) for i in calc_inputs(plan, context)}
+    replacements = {}
     for old_text, new_text in inputs.items():
         old, new = _dec(old_text), _dec(new_text)
-        if old is None or new is None or not new.is_finite() or abs(new) > Decimal("1e12"):
-            raise Unusable(f"“{new_text}” is not a number I can use.")
-        if old == new:
-            continue
-        fresh = format(new.normalize(), "f")
-        text = _swap(text, old, fresh)
+        if old is None or not old.is_finite() or old not in allowed or new is None or not new.is_finite() or abs(new) > Decimal("1e12"):
+            raise Unusable("Only the supplied calculation inputs can be changed, and each must be a finite number.")
+        if old != new:
+            replacements[old] = format(new.normalize(), "f")
+    text = _swap(numeric_text(context), replacements)
 
-        def walk(value):
-            if isinstance(value, str):
-                if value.strip().lower() in SMALL:     # an operand written as a word ("five")
-                    value = numeric_text(value)
-                return _swap(value, old, fresh)
-            if isinstance(value, list):
-                return [walk(v) for v in value]
-            if isinstance(value, dict):
-                return {k: walk(v) for k, v in value.items()}
-            return value
-        data = walk(data)
+    def walk(value):
+        if isinstance(value, str):
+            if value.strip().lower() in SMALL:
+                value = numeric_text(value)
+            return _swap(value, replacements)
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if isinstance(value, dict):
+            return {k: walk(v) for k, v in value.items()}
+        return value
+
+    data = walk(plan.model_dump())
+    # These are structural conversion constants, not editable inputs. The
+    # rate or duration can have the same numeric value by coincidence.
+    if plan.finance:
+        data["finance"]["per_year"] = plan.finance.per_year
+        if plan.finance.start.strip() in ("", "0"):
+            data["finance"]["start"] = plan.finance.start
+    if plan.prices:
+        data["prices"]["scale"] = plan.prices.scale
+    # Generated sentence templates may spell out changed inputs ("Three items").
+    # Normalize only changed number words and do not replace step placeholders.
+    if replacements and plan.answer:
+        def changed_word(m):
+            number = SMALL.get(m.group(0).lower())
+            return str(number) if number is not None and Decimal(number) in replacements else m.group(0)
+        data["answer"] = _swap(re.sub(r"\b[a-z]+\b", changed_word, plan.answer, flags=re.I), replacements)
     try:
         updated = Decision.model_validate(data)
         line, table = calculate(updated, text)

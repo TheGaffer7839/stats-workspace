@@ -15,6 +15,8 @@ from urllib.request import Request, urlopen
 
 BASE = "http://127.0.0.1:8010"
 FRONTEND = "http://127.0.0.1:3100"
+# Keep aligned with frontend/src/lib/askRun.ts.
+ANSWER_DEADLINE_SECONDS = 75
 QUESTIONS = (
     ("rainfall", "What was the total rainfall in London in November 2026?", {"answered"}),
     ("population", "Which country had the larger population in 2024, Portugal or Greece?", {"answered"}),
@@ -175,7 +177,8 @@ def main(argv=None):
                 continue
 
             def live_check():
-                status, _ = run_question(question, ask)
+                status, seconds = run_question(question, ask)
+                require(seconds <= ANSWER_DEADLINE_SECONDS, f"Exceeded browser investigation deadline ({seconds:.2f}s).")
                 require(status in expected, f"Expected {sorted(expected)}, got {status!r}.")
 
             check(name, live_check)

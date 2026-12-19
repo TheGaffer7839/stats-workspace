@@ -51,6 +51,8 @@ Also check the actual sponsor paths (Node 22+):
 ```bash
 (cd frontend && node scripts/test-sponsor-smoke.mjs)
 (cd frontend && node scripts/sponsor-smoke.mjs --live)
+# Retry only the Monid part without spending more composition quota:
+(cd frontend && node scripts/sponsor-smoke.mjs --live --monid-only)
 ```
 
 The live gate requires explicit `--live`; it makes two OpenUI composition
@@ -61,7 +63,8 @@ Cached receipts are identified, no paid routes are used, and no requests are
 retried. A pass checks transport and rendering contracts, not factual accuracy
 or the automated quick-fact path. Inspect those separately.
 
-Three ordinary questions must return a sourced answer, and the nonexistent
+Three ordinary questions must return a sourced answer within the 75-second
+browser investigation deadline, and the nonexistent
 entity must stop or return missing rather than invent a number. A successful HTTP
 response or an "analysis" redirect alone does not satisfy these quick-fact
 checks. Verify source fit, period, units and quoted values separately.
@@ -86,6 +89,9 @@ they disagree or the source is suspect, don't feature that answer in the demo.
   correct original or adjusted source.
 - Open a question with a real Monid-backed result. Inspect provider selection,
   receipt, cost and source; confirm the UI distinguishes live from replayed data.
+- Start a slow investigation, press Stop, then ask a fresh question. The old
+  response must not overwrite the new one. The timeout and Stop only cancel
+  the browser wait; they do not guarantee upstream work or billing has stopped.
 - Test at mobile width, navigation, error states and an unavailable model.
   Check explicit OpenUI layout fallback labels. On existing local slider
   workspaces, verify the controls do not call the model or backend.

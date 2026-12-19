@@ -11,6 +11,7 @@ import {
   type StepEvent, type StepName,
 } from "@/lib/brain";
 import QuickChart from "./QuickChart";
+import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
 import AdjustAnswer, {hasAdjust, type AdjustedView} from "./AdjustAnswer";
@@ -38,7 +39,7 @@ export function useAsk() {
   const router = useRouter();
   const controller = useRef<AbortController | null>(null);
 
-  const open = useCallback(async (next: Next, question: string, onStep?: (e: StepEvent) => void) => {
+  const open = useCallback(async (next: Next, question: string, onStep?: (e: StepEvent) => void, signal?: AbortSignal) => {
     emitStep("open", "active", next.kind === "catalogue" ? next.why : next.title, onStep);
     try {
       let snap: SourceSnapshot;
@@ -50,16 +51,18 @@ export function useAsk() {
           analysis: resp.analysis, analysis_error: resp.analysis_error, meta: resp.meta};
       } else {
         const response = await fetch(`${API_BASE_URL}/evidence/import`, {method: "POST",
-          headers: {"Content-Type": "application/json"}, body: JSON.stringify({preview_id: next.preview_id})});
+          headers: {"Content-Type": "application/json"}, body: JSON.stringify({preview_id: next.preview_id}), signal});
         const result = await response.json().catch(() => null);
         if (!response.ok || !result) throw new Error(typeof result?.detail === "string" ? result.detail : "Could not open that table.");
         snap = {...result, question, origin: "monid",
           why: `Table found for your question: ${next.title}. The answer is limited to the rows in this table.`};
       }
+      signal?.throwIfAborted();
       saveSourceSnapshot(snap);
       emitStep("open", "done", snap.dataset_id, onStep);
       router.push("/source?ds=" + snap.dataset_id);
     } catch (e) {
+      if (signal?.aborted) throw e;
       emitStep("open", "error", e instanceof Error ? e.message : undefined, onStep);
       throw e;
     }
@@ -67,28 +70,46 @@ export function useAsk() {
 
   const run = useCallback(async (r: AskRun) => {
     controller.current?.abort();
-    const ctl = new AbortController();
+    const lifetime = createAskRun();
+    const ctl = lifetime.controller;
     controller.current = ctl;
-    const onStep = (e: StepEvent) => setState(s => ({...s, steps: {...s.steps, [e.step]: e}}));
+    const current = () => isAskCurrent(controller.current, ctl);
+    const update = (fn: (s: AskState) => AskState) => {if (current()) setState(fn);};
+    const onStep = (e: StepEvent) => update(s => ({...s, steps: {...s.steps, [e.step]: e}}));
     setState({...EMPTY, question: r.question, busy: true});
+    const onAbort = () => {
+      if (controller.current !== ctl) return;
+      // Release the UI immediately, even if an analysis import cannot abort.
+      if (ctl.signal.reason?.name === "TimeoutError") {
+        setState(s => ({...s, busy: false, answer: null, error: ASK_TIMEOUT_MESSAGE}));
+      }
+    };
+    ctl.signal.addEventListener("abort", onAbort, {once: true});
     try {
       const out = await ask(r.question, {
         previous: r.previous, correction: r.correction, depth: r.depth, signal: ctl.signal, onStep,
-        onReading: (reading, need) => setState(s => ({...s, reading, need})),
-        onSource: source => setState(s => ({...s, source})),
+        onReading: (reading, need) => update(s => ({...s, reading, need})),
+        onSource: source => update(s => ({...s, source})),
       });
-      setState(s => ({...s, answer: out.answer}));
-      if (out.answer?.status === "analysis") await open(out.answer.next, r.question, onStep);
+      if (!current()) return;
+      update(s => ({...s, answer: out.answer}));
+      if (out.answer?.status === "analysis") await open(out.answer.next, r.question, onStep, ctl.signal);
     } catch (e) {
-      if (ctl.signal.aborted) return;
-      setState(s => ({...s, error: e instanceof Error ? e.message : "Something went wrong."}));
+      update(s => ({...s, error: e instanceof Error ? e.message : "Something went wrong."}));
     } finally {
-      if (!ctl.signal.aborted) setState(s => ({...s, busy: false}));
+      lifetime.finish();
+      ctl.signal.removeEventListener("abort", onAbort);
+      if (current()) setState(s => ({...s, busy: false}));
     }
   }, [open]);
 
   const reset = useCallback(() => {controller.current?.abort(); setState(EMPTY);}, []);
-  return {state, run, reset, open};
+  const stop = useCallback(() => {
+    controller.current?.abort();
+    controller.current = null;
+    setState(s => ({...s, busy: false, answer: null, error: "Investigation stopped. You can edit your question or search the sources directly."}));
+  }, []);
+  return {state, run, reset, open, stop};
 }
 
 function issueTone(issue: {kind: string; stop: boolean}) {
@@ -155,13 +176,13 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
   if (answer.status === "missing") {
     return <section className={styles.missing} aria-label="What is missing" data-testid="missing">
       <p className={styles.line}>{answer.line}</p>
-      <div className={styles.eyebrow}>Go deeper</div>
+      {answer.options.length > 0 && <div className={styles.eyebrow}>Try a more specific question</div>}
       {answer.options.length > 0 && <div className={styles.options}>{answer.options.map(o =>
         <button key={o} type="button" disabled={busy} onClick={() => onOffer(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
       {answer.tried.length > 0 && <p className={styles.small}>Tried: {answer.tried.join(" · ")}. Needed: {answer.need}.</p>}
       <div className={styles.links}>
         <Link href="/text"><Table2 size={14}/> Paste your own table</Link>
-        <Link href={"/discover?q=" + encodeURIComponent(source?.need.summary ?? "")}>Search the web yourself <ArrowUpRight size={13}/></Link>
+        <Link href={"/discover?q=" + encodeURIComponent(question)}>Find sources for this question <ArrowUpRight size={13}/></Link>
       </div>
     </section>;
   }
@@ -208,7 +229,7 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       </>,
       Limitations: <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>,
     }}/>
-    {(answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
+    {!view && (answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
       <span>{answer.chart ? "Explore another question" : "Go deeper"}</span>
       <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}
         title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}
@@ -220,12 +241,12 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       {answer.next && <button type="button" className={styles.ghost} disabled={busy} onClick={() => onOpen(answer.next as Next)}>
         <Table2 size={14}/> Open the full table</button>}
     </div>
-    <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (follow.trim().length >= 3) {onFollowUp(follow.trim()); setFollow("");}}}>
+    {!view && <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (follow.trim().length >= 3) {onFollowUp(follow.trim()); setFollow("");}}}>
       <label htmlFor="follow-up" className="sr-only">Ask a follow-up</label>
       <input id="follow-up" value={follow} onChange={e => setFollow(e.target.value)} maxLength={300}
         placeholder="Ask a follow-up, e.g. what about last year?"/>
       <button type="submit" disabled={follow.trim().length < 3 || busy}>Ask <ArrowRight size={13}/></button>
-    </form>
+    </form>}
   </section>;
 }
 
