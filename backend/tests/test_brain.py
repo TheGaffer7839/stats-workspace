@@ -822,9 +822,18 @@ def test_reader_comparison_requires_each_subject_and_preserves_separate_values(m
     monkeypatch.setattr(reader, "read", lambda *a: rows[:1])
     assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
     monkeypatch.setattr(reader, "read", lambda *a: rows)
-    monkeypatch.setattr(reader, "structured", lambda *a: pytest.fail("comparison must not be rewritten"))
+    # A plain sentence is used only when every number in it comes from the grounded rows.
+    monkeypatch.setattr(reader, "structured", lambda *a: reader.Say(line="Beta costs more: 20 dollars against 10 dollars."))
     result = reader.answer(None, "Compare Alpha and Beta", item, None)
     assert result["status"] == "answered"
+    assert result["line"] == "Beta costs more: 20 dollars against 10 dollars."
+    assert [q["quote"] for q in result["quotes"]] == ["Alpha costs 10 dollars.", "Beta costs 20 dollars."]
+    monkeypatch.setattr(reader, "structured", lambda *a: reader.Say(line="Beta costs 25 dollars."))
+    assert reader.answer(None, "Compare Alpha and Beta", item, None)["line"] == "“Alpha costs 10 dollars.” “Beta costs 20 dollars.”"
+    def unavailable(*a):
+        raise reader.ProviderError("offline")
+    monkeypatch.setattr(reader, "structured", unavailable)
+    result = reader.answer(None, "Compare Alpha and Beta", item, None)
     assert result["line"] == "“Alpha costs 10 dollars.” “Beta costs 20 dollars.”"
     qualified = [{**rows[0], "quote": "Alpha Family costs 10 dollars."}, rows[1]]
     monkeypatch.setattr(reader, "read", lambda *a: qualified)
@@ -832,8 +841,9 @@ def test_reader_comparison_requires_each_subject_and_preserves_separate_values(m
     assert "Alpha Family costs 10 dollars." in qualified_result["line"]
     assert qualified_result["table"]["columns"] == ["quote", "source"]
     assert qualified_result["table"]["rows"][0][0] == "Alpha Family costs 10 dollars."
+    # A repeated value for one subject is the same evidence, not an ambiguity.
     monkeypatch.setattr(reader, "read", lambda *a: rows + [rows[0]])
-    assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
+    assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "answered"
     mixed = [{**rows[0], "quote": "Alpha costs 10 dollars and Beta costs 20 dollars."}, rows[1]]
     monkeypatch.setattr(reader, "read", lambda *a: mixed)
     assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
@@ -918,3 +928,24 @@ def test_reader_reuses_verified_comparison_documents_and_receipts(monkeypatch):
                            prefetched={"documents": docs})
     assert calls == [True]
     assert result["status"] == "missing"
+
+
+def test_reader_comparison_accepts_fact_box_values_on_each_subjects_own_page(monkeypatch):
+    from brain import reader
+    item = Interpretation.model_validate(reading(
+        comparison="versus", entities=[{"name": "Alpha River", "kind": "other", "status": "real"},
+                                       {"name": "Beta River", "kind": "other", "status": "real"}]))
+    docs = [{"text": "Length | 3,766 km", "title": "Alpha River", "url": "https://en.wikipedia.org/wiki/Alpha_River"},
+            {"text": "Length | 6,300 km", "title": "Beta", "url": "https://en.wikipedia.org/wiki/Beta"},
+            {"text": "The Gamma list says 9,999 km.", "title": "List of rivers", "url": "https://en.wikipedia.org/wiki/List"}]
+    rows = reader.verify([reader.Row(item="Alpha River", value="3,766", unit="km", quote="Length | 3,766 km", page=0),
+                          reader.Row(item="Beta River", value="6,300", unit="km", quote="Length | 6,300 km", page=1),
+                          reader.Row(item="Beta River", value="9,999", unit="km", quote="The Gamma list says 9,999 km.", page=2)], docs)
+    monkeypatch.setattr(reader, "retrieve", lambda *a: (docs, ["Wikipedia"]))
+    monkeypatch.setattr(reader, "read", lambda *a: rows)
+    monkeypatch.setattr(reader, "structured", lambda *a: reader.Say(line="Beta River is longer: 6,300 km against 3,766 km."))
+    result = reader.answer(None, "Which is longer, Alpha River or Beta River?", item, None)
+    assert result["status"] == "answered"
+    assert result["line"] == "Beta River is longer: 6,300 km against 3,766 km."
+    # A value on another page that does not name the subject is not grounded to it.
+    assert "9,999" not in " ".join(q["quote"] for q in result["quotes"])

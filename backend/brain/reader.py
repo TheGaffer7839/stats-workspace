@@ -64,11 +64,15 @@ READ = ("Read the numbered passages and extract every value that answers the que
         "use outside knowledge. For a time window, also include the latest value set BEFORE the window if it still applied during it (and its date), so the answer can say it was unchanged. If the passages hold nothing relevant return no rows.")
 
 
+SELF_CORRECT = re.compile(r"\\b(wait|actually|correction|i mean|scratch that)\\b|—\\s*no\\b", re.I)
+
+
 class Say(Model):
     line: str
 
 
 SAY = ("Write the plain one- or two-sentence answer to the question using ONLY the verified rows given; ignore rows that do not answer it. "
+       "Compare the figures before writing; state the result once, never correct yourself mid-answer. "
        "If the question compares several things, give each one's figure. "
        "Lead with the figure(s). Copy each number exactly as it appears in the rows; write no other number "
        "except years and numbers from the question. If the rows show a change over time, say from what to "
@@ -292,7 +296,14 @@ def passages(docs: list[dict], question: str, item: Interpretation, limit_chars:
                 if score > 0:
                     scored.append((score, page, group))
             group = sentence.strip()
-    scored.sort(key=lambda s: -s[0])
+    # Best passages from every page in turn, so one long page cannot use the whole budget
+    # (a comparison must read both subjects).
+    by_page: dict[int, list] = {}
+    for entry in sorted(scored, key=lambda s: -s[0]):
+        by_page.setdefault(entry[1], []).append(entry)
+    order = sorted(by_page, key=lambda p: -by_page[p][0][0])
+    scored = [by_page[p][k] for k in range(max((len(v) for v in by_page.values()), default=0))
+              for p in order if k < len(by_page[p])]
     out, used = [], 0
     for score, page, text in scored:
         if used + len(text) > limit_chars:
@@ -331,8 +342,17 @@ def verify(rows: list[Row], docs: list[dict]) -> list[dict]:
         context = q + " " + _norm(docs[r.page]["title"])
         # Labels must themselves be grounded in the quoted context; a value in
         # one paragraph does not establish a date or entity invented beside it.
-        if any(field.strip() and not re.search(r"(?<!\w)" + re.escape(_norm(field)) + r"(?!\w)", context)
-               for field in (r.item, r.date, r.unit)):
+        own = r.item.strip() and _own_article(r.item, docs[r.page]["title"], docs[r.page]["url"])
+        grounded = lambda field: not field.strip() or re.search(r"(?<!\w)" + re.escape(_norm(field)) + r"(?!\w)", context)
+        # A unit label is display only: one not written in the quote ("m" for "metres") is dropped, not the value.
+        if not grounded(r.unit):
+            r = r.model_copy(update={"unit": ""})
+        # Every word of the item label must be in the quote or page title (any order): "Lake Superior
+        # maximum depth" on the Lake Superior page saying "a maximum depth of" is grounded; an invented
+        # name is not.
+        words_here = set(re.findall(r"\w+", context))
+        item_ok = grounded(r.item) or own or set(re.findall(r"\w+", _norm(r.item))) <= words_here
+        if not item_ok or not grounded(r.date):
             continue
         key = (r.item.lower(), r.date, literal)
         if key in seen:
@@ -454,26 +474,47 @@ def literal_count_rows(item, question, docs):
     return verified if len(verified) == len(entities) else []
 
 
+def _own_article(entity, title, url):
+    """The subject's own Wikipedia article, also when the article drops a generic word
+    ("Yangtze" for "Yangtze River")."""
+    if _named_article(entity, title, url):
+        return True
+    parsed = urlsplit(url)
+    if parsed.hostname != "en.wikipedia.org" or not parsed.path.startswith("/wiki/"):
+        return False
+    words = lambda v: set(re.findall(r"\w+", v.casefold()))
+    page = words(unquote(parsed.path.removeprefix("/wiki/")).replace("_", " "))
+    shown = words(re.sub(r"\s*[-–]\s*Wikipedia$", "", title, flags=re.I))
+    return bool(page) and page == shown and page <= words(entity) and len(page) >= max(1, len(words(entity)) - 1)
+
+
 def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> list[dict]:
-    """Require a separately grounded, unambiguous value for every named subject."""
+    """Every named subject needs at least one value grounded to it: its quote names only that
+    subject, or the quote sits on the subject's own article and names no other subject.
+    Several grounded values for one subject (km and miles, main stem and system) are kept."""
     from . import quick
     entities = quick._comparison_entities(item, question)
     if len(entities) < 2 or any(not quick._words(e.name) for e in entities):
         return []
     found = []
     for entity in entities:
-        hits = [r for r in rows if quick.exact(entity.name, r["item"])]
-        if len(hits) != 1:
+        grounded = []
+        for r in rows:
+            words = " " + " ".join(quick._words(r["quote"])) + " "
+            mentions = [e for e in entities if " " + " ".join(quick._words(e.name)) + " " in words]
+            own_page = _own_article(entity.name, r["title"], r["url"])
+            labelled = set(quick._words(entity.name)) <= set(quick._words(r["item"]))   # "Mont Blanc elevation" names Mont Blanc
+            if mentions == [entity] or (not mentions and own_page and labelled):
+                grounded.append(r)
+            elif not mentions and own_page and _labelled_count(item, r["quote"]) == r["value"]:
+                grounded.append(r)
+        if not grounded:
             return []
-        row = hits[0]
-        words = " " + " ".join(quick._words(row["quote"])) + " "
-        mentions = [e for e in entities if " " + " ".join(quick._words(e.name)) + " " in words]
-        if mentions != [entity]:
-            # A literal key/value field on the subject's own exact article is
-            # grounded by the title rather than by repeating the name in a cell.
-            if mentions or not _count_entities(item, question) or not _named_article(entity.name, row["title"], row["url"]) or _labelled_count(item, row["quote"]) != row["value"]:
-                return []
-        found.append(row)
+        # The subject's own page first, then by order read; at most three values per subject.
+        grounded.sort(key=lambda r: not _own_article(entity.name, r["title"], r["url"]))
+        for r in grounded[:3]:
+            if r not in found:
+                found.append(r)
     return found
 
 
@@ -508,6 +549,16 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
         # Keep source qualifiers and scope; do not reduce a quote to a relabelled value.
         line = " ".join((r["item"] + ": " if _labelled_count(item, r["quote"]) == r["value"] and _named_article(r["item"], r["title"], r["url"]) else "")
                         + "“" + r["quote"] + "”" for r in rows)
+        if not direct:
+            # A plain answer from the grounded rows only; every number must come from them.
+            allowed = set().union(*(_numbers(r["value"] + " " + r["quote"] + " " + r["date"]) for r in rows)) | _numbers(question)
+            try:
+                said = structured(client, Say, SAY, {"question": question, "rows": [
+                    {k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
+                if said and _numbers(said) <= allowed and not SELF_CORRECT.search(said):
+                    line = said
+            except Exception:  # the quoted line stands when no checked sentence is available
+                pass
         if direct and len(rows) == 2:
             a, b = sorted(rows, key=lambda r: int(r["value"].replace(",", "")), reverse=True)
             gap = int(a["value"].replace(",", "")) - int(b["value"].replace(",", ""))
@@ -519,7 +570,7 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
         try:
             said = structured(client, Say, SAY, {"question": question, "rows": [
                 {k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
-            if said and _numbers(said) <= allowed:
+            if said and _numbers(said) <= allowed and not SELF_CORRECT.search(said):
                 line = said
         except ProviderError:
             pass

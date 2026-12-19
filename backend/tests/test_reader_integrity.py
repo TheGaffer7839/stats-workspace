@@ -32,11 +32,18 @@ def test_untrusted_pages_only_go_through_gateway():
     assert pages[0]["receipts"] == [{"run_id": "verified-run"}]
 
 
-@pytest.mark.parametrize("extra", [{"item": "Fictional City"}, {"date": "2026"}, {"unit": "kilograms"}])
+@pytest.mark.parametrize("extra", [{"item": "Fictional City"}, {"date": "2026"}])
 def test_verifier_rejects_unstated_labels(extra):
     quote = "The city had 120 people in 2024."
     row = reader.Row(value="120", quote=quote, page=0, **extra)
     assert reader.verify([row], [{"text": quote, "url": "https://example.org", "title": "City"}]) == []
+
+
+def test_verifier_never_passes_on_an_unstated_unit():
+    quote = "The city had 120 people in 2024."
+    row = reader.Row(value="120", unit="kilograms", quote=quote, page=0)
+    kept = reader.verify([row], [{"text": quote, "url": "https://example.org", "title": "City"}])
+    assert [k["unit"] for k in kept] == [""]
 
 
 def test_answer_carries_all_returned_source_quotes_and_receipts(monkeypatch):
