@@ -22,8 +22,16 @@ def enabled() -> bool:
     return os.getenv("BREAKPOINT_DIG", "0").lower() in ("1", "true", "yes", "on")
 
 
+def _warm() -> None:
+    import time
+    time.sleep(3)          # after the brain modules finish importing (dig.tools imports brain.reader)
+    from dig import tools
+    tools.warm()
+
+
 if enabled() and os.getenv("DIG_WARM", "").lower() in ("1", "true", "yes"):
-    import dig.tools  # noqa: F401,E402 - starts loading the big catalogues when the server starts
+    import threading
+    threading.Thread(target=_warm, daemon=True).start()
 
 
 def reading(item) -> dict:

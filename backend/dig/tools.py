@@ -350,6 +350,3 @@ def warm() -> None:
         except Exception:  # noqa: BLE001 - warming is best effort
             pass
 
-
-if os.getenv("DIG_WARM", "").lower() in ("1", "true", "yes"):
-    threading.Thread(target=warm, daemon=True).start()
