@@ -49,7 +49,7 @@ export interface SourceResult {
   tried: string[];
   catalogue?: {entry_id: string; name: string; kind: string; params: Record<string, unknown>;
     measure_column: string | null; covers: string; why: string; notes: string[]};
-  web?: {query: string; candidates: WebCandidate[]};
+  web?: {query: string; candidates: WebCandidate[]; receipts?: import("@/app/EvidenceInstruments").Receipt[]};
   missing?: {message: string; options: string[]; next: string[]};
 }
 export type Next =
@@ -59,6 +59,7 @@ export interface Offer {kind: string; label: string; question: string}
 export type BrainAnswer =
   | {status: "answered"; chart?: import("@/app/brain/QuickChart").ChartData | null; line: string; kind: string; source: {name: string; url?: string | null} | null;
       offers: Offer[]; caveats: string[]; evidence?: string;
+      receipts?: import("@/app/EvidenceInstruments").Receipt[]; quotes?: {quote: string; title: string; url: string}[];
       references?: {name:string; url?:string}[]; table?: {columns: string[]; rows: unknown[][]} | null; next?: Next | null}
   | {status: "analysis"; next: Next}
   | {status: "missing"; line: string; options: string[]; tried: string[]; need: string; caveats: string[]};

@@ -63,3 +63,24 @@ def test_public_origin(monkeypatch):
     monkeypatch.setattr(smoke, "request", ask)
     monkeypatch.setattr(smoke, "adjust", lambda ask: None)
     assert smoke.main(["--base-url", "https://example.com/"]) == 0
+
+def test_direct_clarification_stops_without_retrieval():
+    def ask(path, payload):
+        assert path == "/brain/interpret"
+        assert payload["answer_first"] is True
+        return {"answer": {"status": "answered", "kind": "clarify", "line": "Which place?"}}, 1
+    assert smoke.run_question("test", ask) == ("stopped", 1)
+
+
+def test_smoke_keeps_decision_id_and_rejects_proxy():
+    def ask(path, payload):
+        if path == "/brain/interpret":
+            return {"reading": {}, "decision_id": "decision"}, 1
+        if path == "/brain/source":
+            assert payload["decision_id"] == "decision"
+            return {"source_id": "source"}, 2
+        assert payload == {"source_id": "source"}
+        return {"status": "answered", "line": "Closest available measure — 4",
+                "source": {"url": "https://example.org"}}, 3
+    with pytest.raises(AssertionError, match="proxy"):
+        smoke.run_question("test", ask)

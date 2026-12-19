@@ -110,3 +110,19 @@ globalThis.fetch=async(_url,{body})=>{
 assert.equal(await (await post({claim:"Compare two platforms",kind:"entity"})).text(),entityProgram);
 delete process.env.OPENUI_DISABLE_THINKING;
 console.log("PASS bounded fast Nebius-compatible generation");
+const {validAnswerReport}=await import("../src/app/brain/answer-spec.ts");
+const answerShape={chart:true,table:false,evidence:true,caveats:true};
+const answerProgram="root = AnswerReport([Headline(), Evidence(), Visualization(), Limitations()])";
+globalThis.fetch=async(_url,{body})=>{
+  const messages=JSON.parse(body).messages;
+  assert.match(messages[0].content,/AnswerReport/);
+  assert.doesNotMatch(messages[0].content,/FootballVerdict|PlanVerdict/);
+  assert.ok(!body.includes(marker));
+  assert.deepEqual(JSON.parse(messages[1].content).answerShape,answerShape);
+  return new Response(sse({choices:[{delta:{content:answerProgram}}]})+"data: [DONE]\n\n");
+};
+const answerResponse=await post({claim:"Compare observations",kind:"answer",answerShape,rows:[marker]});
+assert.equal(answerResponse.status,200);
+assert.equal(validAnswerReport(await answerResponse.text(),answerShape),true);
+assert.equal((await post({claim:"Compare observations",kind:"answer"})).status,400);
+console.log("PASS answer composition uses only layout metadata and rejects missing shape");

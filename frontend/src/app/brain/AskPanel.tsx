@@ -11,6 +11,8 @@ import {
   type StepEvent, type StepName,
 } from "@/lib/brain";
 import QuickChart from "./QuickChart";
+import AnswerLayout from "./AnswerLayout";
+import {ReceiptTrail} from "../EvidenceInstruments";
 import AdjustAnswer, {hasAdjust, type AdjustedView} from "./AdjustAnswer";
 import adjustStyles from "./adjust.module.css";
 import styles from "./ask.module.css";
@@ -163,27 +165,49 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       </div>
     </section>;
   }
+  const chart = view ? null : answer.chart;
+  const table = view ? view.table : answer.table;
+  const receipts = [...(answer.receipts ?? []), ...(source?.web?.receipts ?? [])]
+    .filter((r, i, all) => !r.run_id || all.findIndex(k => k.run_id === r.run_id) === i);
+  const evidence = Boolean(answer.source || answer.references?.length || answer.quotes?.length || receipts.length);
+  const shape = {chart: Boolean(chart), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
+  const link = (url?: string | null) => {
+    if (!url) return null;
+    try {const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password ? u.href : null;}
+    catch {return null;}
+  };
   return <section className={styles.answer} aria-label="Answer" data-testid="answer">
-    <div className={styles.eyebrow}><Check size={13}/> Quick answer
-      {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>
-    <p className={`${styles.line} ${adjustStyles.fresh}`} key={view?.line ?? "base"}>{view ? view.line : answer.line}</p>
-    {view && view.labels.length > 0 && <div className={adjustStyles.changes}>{view.labels.map((l, i) =>
-      <span key={i} className={styles.chip}>{l}</span>)}</div>}
-    {view?.note && <p className={styles.small}>{view.note}</p>}
-    {!view && answer.chart && <QuickChart chart={answer.chart}/>}
-    {answer.source && <p className={styles.small}>Source: {answer.source.url
-      ? <a href={answer.source.url} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
-      : answer.source.name}{answer.evidence ? <> · <q>{answer.evidence}</q></> : null}</p>}
-    {answer.references?.map((r,i) => <p key={i} className={styles.small}>{r.url
-      ? <a href={r.url} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
-    {(view?.table ?? (answer.chart ? undefined : answer.table)) && (() => {const t = (view?.table ?? answer.table)!; return <details className={styles.small}>
-      <summary>Show the numbers</summary>
-      <div style={{overflowX:"auto"}}><table cellPadding={6}>
-        <thead><tr>{t.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
-        <tbody>{t.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{String(v ?? "—")}</td>)}</tr>)}</tbody>
-      </table></div>
-    </details>;})()}
-    {answer.caveats.length > 0 && <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>}
+    <AnswerLayout question={question} shape={shape} compose={!view && answer.kind !== "clarify"} slots={{
+      Headline: <>
+        <div className={styles.eyebrow}>{answer.kind === "clarify" ? <CircleAlert size={13}/> : <Check size={13}/>}
+          {answer.kind === "clarify" ? "Clarification needed" : "Quick answer"}
+          {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>
+        <p className={`${styles.line} ${adjustStyles.fresh}`} key={view?.line ?? "base"}>{view ? view.line : answer.line}</p>
+        {view && view.labels.length > 0 && <div className={adjustStyles.changes}>{view.labels.map((l, i) =>
+          <span key={i} className={styles.chip}>{l}</span>)}</div>}
+        {view?.note && <p className={styles.small}>{view.note}</p>}
+      </>,
+      Visualization: chart && <QuickChart chart={chart}/>,
+      Observations: table && <details className={styles.small}>
+        <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
+        <div style={{overflowX:"auto"}}><table cellPadding={6}>
+          <thead><tr>{table.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
+          <tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{String(v ?? "—")}</td>)}</tr>)}</tbody>
+        </table></div>
+      </details>,
+      Evidence: <>
+        {answer.source && <p className={styles.small}>{view ? "Original source: " : "Source: "}{link(answer.source.url)
+          ? <a href={link(answer.source.url)!} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
+          : answer.source.name}{answer.evidence && !answer.quotes?.length ? <> · <q>{answer.evidence}</q></> : null}</p>}
+        {answer.references?.map((r,i) => <p key={i} className={styles.small}>{link(r.url)
+          ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
+        {!!answer.quotes?.length && <details className={styles.small}><summary>Read source quotes ({answer.quotes.length})</summary>
+          {answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11}/></a> : r.title}</p>)}
+        </details>}
+        {!!receipts.length && <details className={styles.small}><summary>Monid evidence receipts ({receipts.length})</summary><ReceiptTrail receipts={receipts}/></details>}
+      </>,
+      Limitations: <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>,
+    }}/>
     {(answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
       <span>{answer.chart ? "Explore another question" : "Go deeper"}</span>
       <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}

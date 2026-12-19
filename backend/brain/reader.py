@@ -12,12 +12,12 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
-from urllib.request import Request, urlopen
 from urllib.parse import quote as urlquote
 
 from pydantic import Field
 
 from contract import Model
+from evidence.monid import public_url
 from llm.client import ProviderError, structured
 
 from .interpret import Interpretation
@@ -58,7 +58,8 @@ READ = ("Read the numbered passages and extract every value that answers the que
         "the value is about), date (when it applied, as written or empty), value (exactly as written in the "
         "passage, e.g. '$10.99', '30.9', '1.2 million'), unit, quote (an exact, contiguous, copy of the words "
         "in the passage that state the value — copy character for character), page (the passage's page "
-        "number). Only values literally present in the passages; never add, convert or estimate a value; never "
+        "number). Copy item, date and unit as written in the quote or page title; leave date and unit empty when not explicit. "
+        "Only values literally present in the passages; never add, convert or estimate a value; never "
         "use outside knowledge. For a time window, also include the latest value set BEFORE the window if it still applied during it (and its date), so the answer can say it was unchanged. If the passages hold nothing relevant return no rows.")
 
 
@@ -150,43 +151,21 @@ def _monid_pages(monid, urls: list[str]) -> list[dict]:
         return out
     for d in fetched.get("documents", []):
         text = _strip(d.get("text") or "")
-        if len(text) > 200:
-            out.append({"url": d.get("final_url") or d["url"], "title": str(d.get("title") or d["url"])[:200],
-                        "text": text[:150000]})
+        url = d.get("final_url") or d["url"]
+        if len(text) > 200 and public_url(url):
+            out.append({"url": url, "title": str(d.get("title") or url)[:200],
+                        "text": text[:150000], "receipts": [fetched["receipt"]] if fetched.get("receipt") else []})
     return out
 
 
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
-
-
-def _direct(url: str) -> dict | None:
-    """Fetch a public page ourselves (no Monid quota). None on any failure."""
-    if not url.startswith(("http://", "https://")):
-        return None
-    try:
-        with urlopen(Request(url, headers={"User-Agent": UA, "Accept-Language": "en"}), timeout=6) as r:
-            if r.status != 200 or "html" not in (r.headers.get("Content-Type") or "html"):
-                return None
-            raw = r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "ignore")
-    except Exception:
-        return None
-    title = re.search(r"<title[^>]*>(.*?)</title>", raw, flags=re.S | re.I)
-    text = _strip(raw)
-    if len(text) < 300:
-        return None
-    return {"url": url, "title": htmllib.unescape(title.group(1).strip())[:200] if title else url, "text": text[:150000]}
-
-
 def _pages(monid, urls: list[str]) -> list[dict]:
-    """Direct fetch first; Monid's free fetch only for the pages that refused us."""
-    urls = [u for u in dict.fromkeys(urls) if u.startswith("http")][:5]
-    with ThreadPoolExecutor(5) as pool:
-        got = list(pool.map(_direct, urls))
-    docs = [d for d in got if d]
-    failed = [u for u, d in zip(urls, got) if not d]
-    if failed and monid is not None:
-        docs += _monid_pages(monid, failed[:3])
-    return docs
+    """Untrusted URLs must never be fetched from the application host.
+
+    Use the existing free-only Monid gateway; fixed-host Wikipedia requests
+    remain available even when the Monid key is disabled.
+    """
+    urls = [u for u in dict.fromkeys(urls) if public_url(u)][:3]
+    return _monid_pages(monid, urls) if monid is not None and urls else []
 
 
 def retrieve(client, question: str, item: Interpretation, http, monid=None, deadline: float = 12.0) -> tuple[list[dict], list[str]]:
@@ -210,25 +189,26 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
         jobs = []
         for t in titles:
             jobs.append(pool.submit(_wiki_page, http, t))
-        if monid is None:
-            urls = [u for u in where.urls if u.startswith("http")][:3]
-            if urls:
-                jobs.append(pool.submit(_pages, None, urls))
         if monid is not None:
-            urls = [u for u in where.urls if u.startswith("http")][:3]
+            urls = [u for u in where.urls if public_url(u)][:3]
             if urls:
                 jobs.append(pool.submit(_pages, monid, urls))
 
             def searched():
-                found = []
+                found, receipts = [], []
                 for q in where.searches[:2]:
                     try:
                         res = monid.search(q, purpose="research")
                     except Exception:
                         continue
                     found += [s["url"] for s in res.get("sources", []) if s.get("url")]
+                    if res.get("receipt"):
+                        receipts.append(res["receipt"])
                 found = [u for u in dict.fromkeys(found) if "wikipedia.org" not in u][:5]
-                return _pages(monid, found) if found else []
+                pages = _pages(monid, found) if found else []
+                for page in pages:
+                    page.setdefault("receipts", []).extend(receipts)
+                return pages
             if where.searches:
                 jobs.append(pool.submit(searched))
         # Go with whatever has arrived by the deadline; slow sites are left behind, not waited for.
@@ -326,9 +306,18 @@ def verify(rows: list[Row], docs: list[dict]) -> list[dict]:
         digits = _digits(r.value)
         if len(q) < 4 or not digits or q not in pages[r.page]:
             continue
-        if digits not in re.sub(r"[^\d.]", "", q.replace(",", "")) and digits not in q:
+        # Do not concatenate digits across words, ignore signs, or accept
+        # a substring (12 in 120, 5 in -5, 2 in 2.5).
+        literal = _norm(r.value)
+        if not re.search(r"(?<![\w.\-+])" + re.escape(literal) + r"(?![\w]|[.,]\d)", q):
             continue
-        key = (r.item.lower(), r.date, digits)
+        context = q + " " + _norm(docs[r.page]["title"])
+        # Labels must themselves be grounded in the quoted context; a value in
+        # one paragraph does not establish a date or entity invented beside it.
+        if any(field.strip() and not re.search(r"(?<!\w)" + re.escape(_norm(field)) + r"(?!\w)", context)
+               for field in (r.item, r.date, r.unit)):
+            continue
+        key = (r.item.lower(), r.date, literal)
         if key in seen:
             continue
         seen.add(key)
@@ -342,7 +331,7 @@ def read(client, question: str, item: Interpretation, docs: list[dict]) -> list[
     if not texts:
         return []
     payload = {"question": question, "reading": item.restatement, "time": item.time.chosen or "",
-               "passages": [{"page": p["page"], "text": p["text"]} for p in texts]}
+               "passages": [{"page": p["page"], "title": docs[p["page"]]["title"], "text": p["text"]} for p in texts]}
     try:
         got = structured(client, Read, READ, payload, 1800)
     except ProviderError:
@@ -383,10 +372,15 @@ def answer(client, question: str, item: Interpretation, http, monid=None) -> dic
     line = line or _fallback(rows)
     first = rows[0]
     table_rows = [[r["item"], r["date"], r["value"], r["unit"], r["title"]] for r in rows[:12]]
-    return {"status": "answered", "line": line, "kind": "read",
+    receipts = []
+    for doc in docs:
+        for receipt in doc.get("receipts", []):
+            if receipt not in receipts:
+                receipts.append(receipt)
+    return {"status": "answered", "line": line, "kind": "read", "receipts": receipts,
             "evidence": "“" + first["quote"][:300] + "”",
             "quotes": [{"quote": r["quote"][:300], "url": r["url"], "title": r["title"]} for r in rows[:8]],
             "source": {"name": first["title"], "url": first["url"]},
-            "offers": [], "caveats": [f"Read from {len({r['url'] for r in rows})} page(s); every number above is quoted from its page."],
+            "offers": [], "caveats": [f"Read from {len({r['url'] for r in rows})} page(s); extracted values were checked against source text; check the scope and context."],
             "table": {"columns": ["item", "date", "value", "unit", "source"], "rows": table_rows},
             "rows": rows, "tried": tried, "next": None}

@@ -345,7 +345,7 @@ def register(app, *, store, discovery, parse):
                 cands.append({"preview_id": preview_id, "title": c["title"], "url": c["url"],
                               "columns": c["rows"][0], "sample": c["rows"][1:7], "n": len(c["rows"]) - 1,
                               "score": c["score"], "reasons": c["reasons"]})
-            out["web"] = {"query": web.get("query"), "candidates": cands}
+            out["web"] = {"query": web.get("query"), "candidates": cands, "receipts": receipts}
         source_id = uuid4().hex
         sources_cache.put(source_id, {"question": body.question, "item": item, "result": result, "plan":plan, "estimate":estimate})
         out["source_id"] = source_id

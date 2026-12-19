@@ -54,22 +54,38 @@ def require(condition, message):
 
 def run_question(question, ask=request):
     print("\n" + question, flush=True)
-    read, t = ask("/brain/interpret", {"question": question})
-    reading = read["reading"]
-    print(f"  Interpret {t:.2f}s | {reading.get('restatement')}", flush=True)
-    if reading.get("blocking"):
-        print("  STOP:", [issue.get("message") for issue in reading.get("issues", [])])
-        return "stopped", t
-    source, s = ask("/brain/source", {"question": question, "reading": reading})
-    print(f"  Source {s:.2f}s | {source.get('route')}", flush=True)
-    result, a = ask("/brain/answer", {"source_id": source["source_id"]})
-    print(f"  Answer {a:.2f}s | {result.get('status')} | {result.get('line') or result.get('next')}", flush=True)
+    read, t = ask("/brain/interpret", {"question": question, "answer_first": True})
+    elapsed = t
+    source = {}
+    if "answer" in read:
+        result = read["answer"]
+        print(f"  Direct answer {t:.2f}s", flush=True)
+    else:
+        reading = read["reading"]
+        print(f"  Interpret {t:.2f}s | {reading.get('restatement')}", flush=True)
+        if reading.get("blocking"):
+            print("  STOP:", [issue.get("message") for issue in reading.get("issues", [])])
+            return "stopped", t
+        source, s = ask("/brain/source", {"question": question, "reading": reading,
+                                          "decision_id": read.get("decision_id")})
+        print(f"  Source {s:.2f}s | {source.get('route')}", flush=True)
+        result, a = ask("/brain/answer", {"source_id": source["source_id"]})
+        elapsed += s + a
+    print(f"  Answer | {result.get('status')} | {result.get('line') or result.get('next')}", flush=True)
     print("  Provenance:", result.get("source") or (source.get("catalogue") or {}).get("provenance"))
-    print(f"  Total {t+s+a:.2f}s")
+    print(f"  Total {elapsed:.2f}s")
     if result.get("status") == "answered":
         require(bool(result.get("line")), "Answered without an answer line.")
-        require(bool((result.get("source") or {}).get("url")), "Answered without a source URL.")
-    return result.get("status"), t+s+a
+        if result.get("kind") == "clarify":
+            return "stopped", elapsed
+        # All live release cases ask for external facts, not a calculation or
+        # a model-memory explanation. A suggested reference alone is not proof.
+        url = (result.get("source") or {}).get("url") or ""
+        require(urlsplit(url).scheme in {"http", "https"} and bool(urlsplit(url).hostname),
+                "Answered without a source URL.")
+        require(not result["line"].startswith("Closest available measure"),
+                "A proxy does not answer the requested measurement.")
+    return result.get("status"), elapsed
 
 
 def adjust(ask=request):
