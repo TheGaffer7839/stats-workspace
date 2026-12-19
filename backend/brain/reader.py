@@ -767,6 +767,95 @@ def entity_rows(client, fact: dict, names: list[str], docs: list[dict], group: s
     return [{**base, "item": n, "value": v, "quote": q} for n, (v, q) in got.items()]
 
 
+COLPICK = ("These tables come from pages already fetched. Pick the ONE table that lists many countries (or other "
+           "units) with exactly the fact's measure, and two columns: label_column holds the country/unit names, "
+           "value_column holds that measure (not a rank or change). Copy column names exactly. unit only if the "
+           "column or caption states it. If no table has it, return doc -1.")
+
+
+def _key(label: str) -> str:
+    label = re.sub(r"\[.*?\]|\(.*?\)|[*†‡]", " ", label or "")
+    return " ".join(WORD.findall(label.casefold()))
+
+
+def column_of(client, fact: dict, docs: list[dict]) -> tuple[dict, dict] | None:
+    """One measure for many countries/units, straight from a ranking table: {key: (name, value)}, source."""
+    cand = []
+    for i, d in enumerate(docs):
+        for j, t in enumerate(d.get("tables") or []):
+            if len(t["rows"]) >= 12:
+                cand.append((i, j, t))
+    if not cand:
+        return None
+    shown = [{"doc": i, "table": j, "page": docs[i]["title"], "caption": t["caption"], "columns": t["columns"],
+              "first_rows": t["rows"][:2]} for i, j, t in cand[:14]]
+    try:
+        pick = structured(client, RowPick, COLPICK, {"fact": describe_fact(fact), "tables": shown}, 300)
+    except Exception:
+        return None
+    match = [(i, j, t) for i, j, t in cand if i == pick.doc and j == pick.table]
+    if not match or pick.label_column not in match[0][2]["columns"] or pick.value_column not in match[0][2]["columns"]:
+        return None
+    i, j, t = match[0]
+    li, vi = t["columns"].index(pick.label_column), t["columns"].index(pick.value_column)
+    if li == vi or not measure_matches(fact["measure"], pick.value_column + " " + t["caption"] + " " + docs[i]["title"], ""):
+        return None
+    out = {}
+    for cells in t["rows"]:
+        if li < len(cells) and vi < len(cells):
+            k, v = _key(cells[li]), number_of(cells[vi])
+            if k and v is not None and k not in out:
+                out[k] = (cells[li].strip(), v)
+    if len(out) < 10:
+        return None
+    return out, {"title": docs[i]["title"], "url": docs[i]["url"], "column": pick.value_column, "unit": pick.unit}
+
+
+def cross_section(client, item, docs: list[dict]) -> dict | None:
+    """A relationship between two measures across countries: join two ranking tables by name and compute
+    the correlation in Python (our own table, from the fetched pages)."""
+    from . import charts
+    import pandas as pd
+    fs = [f for f in facts_of(item) if f["measure"]][:2]
+    if len(fs) < 2:
+        return None
+    a, b = column_of(client, fs[0], docs), column_of(client, fs[1], docs)
+    if not a or not b:
+        return None
+    keys = [k for k in a[0] if k in b[0]]
+    if len(keys) < 10:
+        return None
+    df = pd.DataFrame({"name": [a[0][k][0] for k in keys], "x": [a[0][k][1] for k in keys], "y": [b[0][k][1] for k in keys]})
+    labels = [fs[0]["measure"], fs[1]["measure"]]
+    try:
+        out = charts.statistics(df, ["x", "y"], labels, "name", f"{labels[0]} vs {labels[1]}")
+    except ValueError:
+        return None
+    top = df.sort_values("x", ascending=False)
+    findings = [out["line"],
+                "Highest " + labels[0] + ": " + ", ".join(f"{r.name} ({charts.number(r.x)}; {labels[1]} {charts.number(r.y)})" for r in top.head(3).itertuples()) + ".",
+                "Lowest " + labels[0] + ": " + ", ".join(f"{r.name} ({charts.number(r.x)}; {labels[1]} {charts.number(r.y)})" for r in top.tail(3).itertuples()) + "."]
+    sources = [a[1], b[1]]
+    out.update({
+        "kind": "read", "line": out["line"],
+        "source": {"name": " + ".join(s["title"] for s in sources), "url": sources[0]["url"]},
+        "quotes": [{"quote": f"Table column '{s['column']}'", "url": s["url"], "title": s["title"]} for s in sources],
+        "facts": [{**f, "found": True} for f in fs],
+        "data": {"columns": ["thing", labels[0], labels[1]], "rows": df.values.tolist()},
+        "analysis": {"findings": findings, "offers": [
+            {"kind": "chart", "types": ["scatter"]},
+            {"kind": "analysis", "name": "rank", "label": "Rank correlation (Spearman)"},
+            {"kind": "drill", "label": f"{labels[0]} over time for the top countries",
+             "question": f"how has {labels[0]} changed over time in {top.iloc[0]['name']}",
+             "fetch": f"yearly {labels[0]} for {top.iloc[0]['name']}"}]},
+        "layers": {"headline": out["line"], "found": [describe_fact(f) for f in fs], "not_found": [],
+                   "searched": [s["title"] for s in sources], "suggestion": None},
+        "caveats": out.get("caveats", []) + [f"Built from two tables, joined on {len(keys)} names: "
+                                               + "; ".join(f"{s['title']} ({s['column']})" for s in sources) + "."],
+        "receipts": [], "offers": [], "next": None})
+    return out
+
+
 def second_pass(client, item, missing: list[dict], http) -> tuple[list[dict], list[str], dict]:
     """Fetch the pages whose tables hold the missing facts. Returns (docs, titles, groups)."""
     try:
@@ -802,6 +891,12 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
         return result
     # FLOW 4 again: the first search missed. Go to the tables that hold these facts and build the table ourselves.
     docs, titles, groups = second_pass(client, item, missing, http)
+    if item.comparison == "relationship" and len({f["thing"] for f in facts_of(item)}) <= 1:
+        # "Richer countries are happier": two measures across many countries, our own joined table.
+        joined = cross_section(client, item, prior + docs)
+        if joined:
+            joined["tried"] = ((result or {}).get("tried") or []) + [f"Second look: {', '.join(titles)}"]
+            return joined
     if not docs:
         return result
     extra = []

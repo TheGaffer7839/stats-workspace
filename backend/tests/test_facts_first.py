@@ -260,3 +260,22 @@ def test_conflicting_entity_readings_do_not_rank_an_arbitrary_latest_row():
             _observation("Beta", "Height 25 m", "25 m", "m")]
     answer = analysis.enrich({"status": "answered", "line": "x", "rows": rows}, "q", None)
     assert "chart" not in answer and answer["analysis"]["findings"] == []
+
+
+def test_relationship_builds_its_own_joined_table(monkeypatch):
+    item = _item(comparison="relationship", measure="", entities=[], facts=[
+        {"thing": "", "measure": "GDP per capita", "period": "latest", "unit": "USD"},
+        {"thing": "", "measure": "happiness score", "period": "latest", "unit": ""}])
+    names = [f"Land{i}" for i in range(15)]
+    docs = [{"title": "List of countries by GDP per capita", "url": "https://en.wikipedia.org/wiki/A", "text": "",
+             "tables": [{"caption": "GDP per capita", "columns": ["Country", "GDP per capita"],
+                         "rows": [[n, f"{1000 * (i + 1):,}"] for i, n in enumerate(names)]}]},
+            {"title": "World Happiness Report", "url": "https://en.wikipedia.org/wiki/B", "text": "",
+             "tables": [{"caption": "Happiness score", "columns": ["Country", "Happiness score"],
+                         "rows": [[n + "[1]", str(3 + i * 0.2)] for i, n in enumerate(names)]}]}]
+    picks = iter([reader.RowPick(doc=0, table=0, label_column="Country", value_column="GDP per capita"),
+                  reader.RowPick(doc=1, table=0, label_column="Country", value_column="Happiness score")])
+    monkeypatch.setattr(reader, "structured", lambda *a: next(picks))
+    out = reader.cross_section(None, item, docs)
+    assert out and out["chart"]["kind"] == "scatter" and len(out["data"]["rows"]) == 15
+    assert "positive association" in out["line"]
