@@ -1,5 +1,5 @@
 "use client";
-import {useCallback, useRef, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {ArrowRight, ArrowUpRight, Check, CircleAlert, LoaderCircle, Pencil, Sparkles, Table2} from "lucide-react";
@@ -182,7 +182,7 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       {answer.tried.length > 0 && <p className={styles.small}>Tried: {answer.tried.join(" · ")}. Needed: {answer.need}.</p>}
       <div className={styles.links}>
         <Link href="/text"><Table2 size={14}/> Paste your own table</Link>
-        <Link href={"/discover?q=" + encodeURIComponent(question)}>Find sources for this question <ArrowUpRight size={13}/></Link>
+        <Link href={"/discover?q=" + encodeURIComponent((reading?.restatement || question).slice(0,400))}>Find sources for this question <ArrowUpRight size={13}/></Link>
       </div>
     </section>;
   }
@@ -250,13 +250,27 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
   </section>;
 }
 
-/** Everything under the Start box once a question is asked. */
+/** Real progress only: do not imply an answer is complete before it arrives. */
+function Working({steps}:{steps:AskState["steps"]}){
+  const [elapsed,setElapsed]=useState(0);
+  useEffect(()=>{const start=Date.now();const timer=setInterval(()=>setElapsed(Math.floor((Date.now()-start)/1000)),1000);return ()=>clearInterval(timer);},[]);
+  const step=Object.values(steps).reverse().find(s=>s.state==="active");
+  return <div className={styles.working} role="status">
+    <span className={styles.workingIcon}><LoaderCircle className={styles.spin} size={18}/></span>
+    <div><strong>{step?.label??"Starting investigation"}</strong><small>{elapsed>=15?"Checking sources can take a little longer. You can stop at any time.":"The answer will appear here as soon as it is ready."}</small></div>
+    <time>{elapsed}s</time>
+  </div>;
+}
+
+/** Answer workspace: keep the actual answer ahead of diagnostics. */
 export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
   const {state, run, open} = flow;
   const [openErr, setOpenErr] = useState("");
   if (!state.question) return null;
   const again = (r: Partial<AskRun>) => run({question: state.question, ...r});
   return <div className={styles.panel} aria-live="polite">
+    <div className={styles.questionTitle}><span>Investigation</span><h2>{state.question}</h2></div>
+    {state.busy&&<Working steps={state.steps}/>}
     {state.answer && <AnswerCard key={state.question + "|" + (state.answer.status === "answered" ? state.answer.line : state.answer.status)}
       question={state.question} reading={state.reading} answer={state.answer} source={state.source} busy={state.busy}
       alternatives={(state.reading?.issues ?? []).filter(i => !i.stop).flatMap(i => i.options).slice(0, 3)}
@@ -264,11 +278,17 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
       onOffer={q => run({question: q, previous:state.reading ?? {question:state.question}})}
       onFollowUp={q => run({question: q, previous: state.reading ?? {question:state.question}})}
       onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}
-    {state.reading && <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
+    {state.reading && (state.reading.blocking ? <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
       onCorrect={text => again({correction: text})}
       onPick={option => again({correction: "I meant: " + option})}
-      onDepth={depth => again({depth})}/>}
+      onDepth={depth => again({depth})}/> : <details className={styles.readingDetails}>
+        <summary>Question interpretation & assumptions</summary>
+        <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
+          onCorrect={text => again({correction:text})}
+          onPick={option=>again({correction:"I meant: "+option})}
+          onDepth={depth=>again({depth})}/>
+      </details>)}
     {(state.error || openErr) && <p className={styles.error} role="alert">{state.error || openErr}{" "}
-      <Link href={"/discover?q=" + encodeURIComponent(state.question)}>Search the web instead <ArrowUpRight size={12}/></Link></p>}
+      <Link href={"/discover?q=" + encodeURIComponent((state.reading?.restatement || state.question).slice(0,400))}>Find sources manually <ArrowUpRight size={12}/></Link></p>}
   </div>;
 }

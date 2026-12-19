@@ -62,3 +62,31 @@
 @media(max-width:550px){.askHint{padding:3px 2px;text-align:center}}
 
 .submitActions{display:flex;align-items:center;justify-content:flex-end;gap:8px}.stop{border:1px solid var(--line);background:white;color:var(--ink);border-radius:10px;padding:10px 14px;font-weight:650;cursor:pointer}.stop:hover{border-color:var(--accent);color:var(--accent)}
+
+/* Compact source library; long registry descriptions no longer set card heights. */
+.body{max-width:1240px}
+.cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.cardBox{padding:18px;gap:10px;box-shadow:0 1px 2px #24263805}
+.cardBox h3{font-size:15px;line-height:1.35}
+.cardBox p{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:54px}
+.cardBox .example{font-style:normal;font-size:12px;line-height:1.45;padding:10px 0 0;margin-top:auto;border-top:1px solid #eef0f3;color:#5148bd}
+.entryActions{border-top:0;padding:0;justify-content:flex-start}
+.entryBtn{border-color:transparent;background:#f2f0fa;color:#5148bd;padding:8px 11px}
+.entryBtnAlt{background:white;border-color:#d9dce6;color:var(--ink)}
+.entryBtnAlt:hover{color:var(--accent)}
+.badge{margin-left:auto;letter-spacing:0;font-size:10px}
+.cardIcon{background:#f0eefb}
+.activeBody{max-width:1440px;padding-top:32px}
+.workspace{min-width:0}
+.activeWorkspace{display:grid;grid-template-columns:minmax(260px,.72fr) minmax(0,1.85fr);gap:clamp(24px,4vw,64px);align-items:start}
+.activeWorkspace .hero{position:sticky;top:96px;margin:0;max-width:none;text-align:left;min-width:0;animation:workspace-in .32s ease-out both}
+.activeWorkspace .hero h1{font-size:clamp(28px,3vw,42px);letter-spacing:-.045em;margin:18px 0;line-height:1.12}
+.activeWorkspace .formBottom{flex-wrap:wrap}
+.activeWorkspace .askHint{padding:0}
+.activeWorkspace .submitActions{margin-left:auto}
+.activeWorkspace .trust{display:grid;justify-content:start;gap:7px;padding:8px 2px}
+.back{background:transparent;padding:0;border:0;color:var(--accent);font-weight:650;cursor:pointer}
+.answerPane{min-width:0;animation:workspace-in .35s cubic-bezier(.2,.8,.2,1) both}
+@keyframes workspace-in{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+@media(max-width:900px){.activeWorkspace{grid-template-columns:1fr;gap:18px}.activeWorkspace .hero{position:static}.activeWorkspace .trust{display:none}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.cards{grid-template-columns:1fr}.cardBox p{min-height:0}.activeWorkspace .formBottom{flex-direction:row}.activeWorkspace .askHint{display:none}.activeBody{padding-top:20px}}

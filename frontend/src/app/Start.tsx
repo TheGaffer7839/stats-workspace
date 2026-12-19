@@ -20,8 +20,8 @@ const ENTRY_ICONS: Record<string, LucideIcon> = {
 
 function KindBadge({kind}:{kind:CatalogueEntry["kind"]}){
   return kind==="live"
-    ? <span className={styles.badge + " " + styles.badgeLive}>live endpoint</span>
-    : <span className={styles.badge + " " + styles.badgePinned}>pinned snapshot</span>;
+    ? <span className={styles.badge + " " + styles.badgeLive}>Live</span>
+    : <span className={styles.badge + " " + styles.badgePinned}>Snapshot</span>;
 }
 
 export default function Start({initial=""}:{initial?:string}) {
@@ -42,6 +42,9 @@ export default function Start({initial=""}:{initial?:string}) {
   const busy=fetching||flow.state.busy?"busy":"idle";
   const router=useRouter();
   const questionRef=useRef<HTMLTextAreaElement>(null);
+  const pageRef=useRef<HTMLElement>(null);
+  const active=Boolean(flow.state.question);
+  useEffect(()=>{if(active)pageRef.current?.scrollTo({top:0,behavior:"instant"});},[active]);
 
   useEffect(()=>{
     catalogue.entries()
@@ -81,20 +84,20 @@ export default function Start({initial=""}:{initial?:string}) {
   function tryExample(entry:CatalogueEntry){
     setQuestion(entry.example);
     setProposalErr("");
-    window.scrollTo({top:0,behavior:"smooth"});
+    pageRef.current?.scrollTo({top:0,behavior:"smooth"});
     queueMicrotask(()=>questionRef.current?.focus());
     void flow.run({question:entry.example});
   }
 
   const monidHref="/discover?q="+encodeURIComponent(ask);
 
-  return <main className={styles.page}>
+  return <main ref={pageRef} className={styles.page}>
    <a className="bp-skip" href="#start-content">Skip to questions</a>
    <header className={styles.header}><Brand/><nav><Link href="/lab">Analysis lab <ArrowUpRight size={14}/></Link></nav></header>
-   <div className={styles.body} id="start-content" tabIndex={-1}>
+   <div className={styles.body + (active?" "+styles.activeBody:"")} id="start-content" tabIndex={-1}>
+    <div className={styles.workspace + (active?" "+styles.activeWorkspace:"")}>
     <section className={styles.hero}>
-     <h1>Every answer has<br/>a <em>breaking point.</em></h1>
-     <p>Go beyond an answer. Move the cutoff, check the intervals, and see when your conclusion changes.</p>
+     {active ? <><button type="button" className={styles.back} disabled={fetching} onClick={()=>{flow.reset();setQuestion("");setProposalErr("");}}>← Browse questions</button><h1>Ask a question.</h1></> : <><h1>Every answer has<br/>a <em>breaking point.</em></h1><p>Go beyond an answer. Move the cutoff, check the intervals, and see when your conclusion changes.</p></>}
      <form className={styles.search} onSubmit={submit}>
        <label htmlFor="start-question" className="sr-only">What do you want to compare?</label>
        <textarea ref={questionRef} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={400} rows={2} disabled={busy!=="idle"} placeholder="What do you want to find out? Or try an example below." value={question} onChange={e=>{setQuestion(e.target.value);setProposalErr("")}}/>
@@ -103,13 +106,14 @@ export default function Start({initial=""}:{initial?:string}) {
         <div className={styles.submitActions}>{flow.state.busy&&<button type="button" className={styles.stop} onClick={flow.stop}>Stop</button>}<button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{flow.state.busy?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button></div>
        </div>
      </form>
-     {(fetching||flow.state.busy)&&<ThinkingMazeLive size="sm"/>}
+     {fetching&&<ThinkingMazeLive size="sm"/>}
      {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr} {ask.length>=3&&<Link href={monidHref}>Search via Monid instead <ArrowUpRight size={12}/></Link>}</p>}
-     <div className={styles.trust}><span>Live evidence via Monid and public sources</span><span>Numbers calculated from evidence</span><span>Generative interfaces by OpenUI</span></div>
+     <div className={styles.trust}><span>Evidence via Monid & public sources</span><span>Calculated, not guessed</span><span>OpenUI answer layouts</span></div>
     </section>
 
-    <AskPanel flow={flow}/>
-
+    {active&&<section className={styles.answerPane} aria-label="Investigation workspace"><AskPanel flow={flow}/></section>}
+    </div>
+    {!active&&<>
     <section className={styles.liveExamples} aria-label="Live evidence examples">
      <div className={styles.sectionHeader}><h2>Try a live investigation</h2><span>Free Monid search · review sources before calculating</span></div>
      <div className={styles.liveCards}>
@@ -118,14 +122,14 @@ export default function Start({initial=""}:{initial?:string}) {
      </div>
     </section>
     <section className={styles.cases} aria-label="Catalogued sources">
-     <div className={styles.sectionHeader}><h2>Sources in the catalogue</h2><span>Free, no key needed · live endpoints and one pinned snapshot</span></div>
+     <div className={styles.sectionHeader}><h2>Sources in the catalogue</h2><span>Public datasets · ready to explore</span></div>
      {entriesError&&<p className={styles.errLine}>{entriesError} The live investigation options above still works normally.</p>}
      {!entries&&!entriesError&&<p className={styles.busyLine} role="status">Loading the catalogue…</p>}
      <div className={styles.cards}>{entries?.map(entry=>{
        const Icon=ENTRY_ICONS[entry.id]??Coins;
        return <div key={entry.id} className={styles.cardBox}>
         <div className={styles.cardTop}><span className={styles.cardIcon}><Icon size={19}/></span><KindBadge kind={entry.kind}/></div>
-        <h3>{entry.name}</h3><p>{entry.description}</p>
+        <h3>{entry.name}</h3><p title={entry.description}>{entry.description}</p>
         <div className={styles.example}>“{entry.example}”</div>
         <div className={styles.entryActions}>
           <button className={styles.entryBtn} disabled={busy!=="idle"} onClick={()=>tryExample(entry)}><Search size={13}/> Ask this <ArrowRight size={13}/></button>
@@ -139,6 +143,7 @@ export default function Start({initial=""}:{initial?:string}) {
       <Link href="/demo"><FlaskConical size={16}/> Offline demo: 120 students, no network <ArrowUpRight size={13}/></Link>
     </div>
     </section>
+    </>}
    </div>
   </main>;
 }
