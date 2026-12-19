@@ -147,7 +147,8 @@ export default function QuickChart({chart}:{chart:ChartData}) {
 }
 
 function ChartBody({chart:c}:{chart:ChartData}) {
-  const [detail,setDetail]=useState<"stats"|"rows"|null>(null);
+  const showTableDefault = Boolean(c.table && (c.kind === "pair" || (c.kind === "bars" && c.table.rows.length <= 10)));
+  const [detail,setDetail]=useState<"stats"|"rows"|null>(showTableDefault ? "rows" : null);
   const [index,setIndex]=useState(0);
   const choices=[c,...(c.alternatives??[])];
   const plot=choices[index]??c;
