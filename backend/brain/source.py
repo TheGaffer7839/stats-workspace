@@ -243,7 +243,8 @@ def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: da
     labels = [c["name"] for c in entry.schema if c["kind"] != "quantity"]
     group = choice.group_column if choice.group_column in labels else None
     if choice.covers == "partly":
-        notes.append("Covers only part of what was asked" + (f": {choice.why[:160]}" if choice.why else "."))
+        why = choice.why.strip()
+        notes.append("Covers only part of what was asked" + (f": {why}" if why else "."))
     return {"entry_id": entry.id, "name": entry.name, "kind": entry.kind, "params": params,
             "measure_column": column, "covers": choice.covers, "answer_by": choice.answer_by,
             "group_column": group,

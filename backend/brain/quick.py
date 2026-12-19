@@ -69,7 +69,8 @@ _NON_ADDITIVE_TOKENS = {
     "mph", "gpa", "bmi", "rating", "rank", "ranking",
 }
 _PER_UNIT = re.compile(r"\bper\s+[a-z0-9]+|(?<![\w/])[a-z°]+/[a-z0-9]+", re.I)
-_PCT_WORD = re.compile(r"%|\b(?:percent|percentage|pct)\b", re.I)
+_RATE_OR_PCT = re.compile(r"%|\b(?:percent|percentage|pct|rate|ratio|share|proportion)\b", re.I)
+_SUMMARY_WORD = re.compile(r"\b(?:average|mean|median|index)\b", re.I)
 _RAW_COUNT_UNITS = {"count", "games", "matches", "events"}
 
 
@@ -88,12 +89,12 @@ def _is_non_additive(column: str, unit: str = "") -> bool:
 
 
 def _basis_mismatch(item: Interpretation, column: str, unit: str = "") -> bool:
-    """Reject a raw-count column when the reading asks for a per-unit rate or percentage."""
+    """Reject a raw-count column when the reading asks for a per-unit rate, share or percentage."""
     asked = f"{item.measure or ''} {item.unit or ''}".lower()
     u = (unit or "").strip().lower()
     if u not in _RAW_COUNT_UNITS:
         return False
-    asks_rate_or_pct = bool(_PER_UNIT.search(asked) or _PCT_WORD.search(asked))
+    asks_rate_or_pct = bool(_PER_UNIT.search(asked) or _RATE_OR_PCT.search(asked))
     return asks_rate_or_pct and not _is_non_additive(column, u)
 
 
@@ -147,6 +148,11 @@ def period_of(df: pd.DataFrame) -> str | None:
 
 def count_fact(df: pd.DataFrame, item: Interpretation) -> dict | None:
     """'How many' answered by counting the rows that match the named things."""
+    if item.comparison in ("over time", "share", "relationship"):
+        return None
+    asked = f"{item.measure or ''} {item.unit or ''}".lower()
+    if _basis_mismatch(item, "count", "count") or _SUMMARY_WORD.search(asked):
+        return None
     numeric = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
     labels = label_columns(df, numeric)
     rows = df
@@ -369,7 +375,8 @@ def offers(item: Interpretation, df: pd.DataFrame | None, column: str | None, fa
                       .astype(str).drop_duplicates())
             peers = [o for o in others if o not in shown][:3]
             if peers:
-                who = subject or ", ".join(sorted(shown)[:2]) or "the leader"
+                matched_subject = subject if any(same_thing(n, s) for n in names for s in shown) else None
+                who = matched_subject or ", ".join(sorted(shown)[:2]) or "the leader"
                 out.append({"kind": "compare", "label": "Compare",
                             "question": f"How does {who} compare with {', '.join(peers)} on {measure}?"})
     after = numeric[numeric.index(column) + 1:] + numeric[:numeric.index(column)] if column in numeric else numeric
