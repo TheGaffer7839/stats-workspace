@@ -506,10 +506,19 @@ def register(app, *, store, discovery, parse):
         if answer["status"] == "answered" and not off_subject:
             line_now = str(answer.get("line", ""))
             t = item.time
-            asked_year = t.start.year if (t.start and t.end and t.start.year == t.end.year and not t.default_used) else None
+            asked_year = t.start.year if (t.start and t.end and t.start.year == t.end.year and not t.default_used
+                                          and str(t.start.year) in question) else None
             years_shown = set(re.findall(r"\b(?:19|20)\d\d\b", line_now))
             # One thing asked, but the catalogue ranked or compared other rows; or the year asked is not the one shown.
-            off_subject = ((len(item.entities) <= 1 and item.comparison not in ("rank", "versus", "list")
+            whole = [re.findall(r"[a-z0-9]+", e.name.lower()) for e in item.entities]
+            line_words = " " + " ".join(re.findall(r"[a-z0-9]+", line_now.lower())) + " "
+            # One thing asked: a table lookup must name it as written ("FIFA Club World Cup" is not "FIFA World Cup").
+            partial_name = (len(whole) == 1 and len(whole[0]) >= 2 and answer.get("kind") in ("lookup", "table")
+                            and " " + " ".join(whole[0]) + " " not in line_words)
+            # Wikidata property ids are guessed by the model; its values are not trusted on their own.
+            guessed = (answer.get("next") or {}).get("entry_id") == "wikidata"
+            off_subject = (partial_name or guessed
+                           or (len(item.entities) <= 1 and item.comparison not in ("rank", "versus", "list")
                             and answer.get("kind") in ("versus", "rank"))
                            or bool(asked_year and years_shown and str(asked_year) not in years_shown))
         weak = answer["status"]=="answered" and (off_subject or str(answer.get("line","")).startswith("Closest available measure")
@@ -553,8 +562,10 @@ def register(app, *, store, discovery, parse):
                         candidate = resolve(plan.proxy,alt,other,plan,evidence,{})
                         about = not named or any(re.search(rf"\b{re.escape(w)}\b", str(candidate.get("line", "")).lower())
                                                  for w in named)
+                        about = about and (candidate.get("next") or {}).get("entry_id") != "wikidata"
                         if candidate["status"]=="answered" and about:
-                            candidate["line"]="Closest available measure — "+candidate["line"]
+                            if not str(candidate.get("line", "")).startswith("Closest available measure"):
+                                candidate["line"]="Closest available measure — "+candidate["line"]
                             candidate["caveats"].insert(0,f"This answers “{plan.proxy}” instead of measuring {item.measure} directly.")
                             return candidate
                 except (ProviderError, SourceFetchError, ValueError, LookupError):
