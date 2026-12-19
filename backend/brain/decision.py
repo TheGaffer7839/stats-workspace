@@ -5,7 +5,7 @@ import re
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, DecimalException
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from contract import Model
 from sources import _today
@@ -81,6 +81,33 @@ class Decision(Model):
     parts: list[str] = Field(default_factory=list, max_length=3)
     proxy: str = Field("", max_length=240)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _clean(cls, data):
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        for k, limit in (("answer", 600), ("reference", 180), ("assumption", 250), ("proxy", 240)):
+            if k in out:
+                if out[k] is None:
+                    out[k] = ""
+                elif isinstance(out[k], str) and len(out[k]) > limit:
+                    out[k] = out[k][:limit].rstrip()
+        for k, limit in (("steps", 16), ("deeper", 3), ("parts", 3)):
+            if isinstance(out.get(k), list) and len(out[k]) > limit:
+                out[k] = out[k][:limit]
+        return out
+
+
+_DEFINITION_ASK = re.compile(r"^\s*(?:what\s+(?:is|are|does)|define|meaning\s+of|explain\s+(?:what|how|why)|how\s+does\s+.+\s+work)\b", re.I)
+_EMPIRICAL_CLAIM = re.compile(
+    r"\b(?:more|less|fewer|faster|slower|higher|lower|better|worse|worst|best|longer|shorter|hotter|colder|"
+    r"richer|poorer|happier|bigger|smaller|fading|rising|falling|growing|declining|increasing|decreasing|"
+    r"shrinking|recover(?:ed|ing)?|protect(?:s|ing)?|holds?\s+its\s+value|taking\s+over|twice|double|half|"
+    r"crash(?:es|ing)?|vs\.?|versus|compared|than|always|never|true\s+or\s+false)\b",
+    re.I,
+)
+
 
 PROMPT = """Decide what this question NEEDS before any search. No code or arithmetic results.
 compute: inputs are given, including hypothetical prices, percentage changes, savings, crossover or scenarios.
@@ -94,8 +121,7 @@ earlier steps numbered from one. For tax or markup use increase_percent(a=base,b
 {s1}, {s2} etc into a short plain answer, including units, never digits outside placeholders.
 For cost comparisons show both totals and saving, use minimum and absolute.  Do not guess which wins, use {winner} for the lower cost when a minimum
 step compares two previous total steps labelled with just the two option names.
-fact: a stable known fact, meaning or explanation. Answer directly in one or two short plain sentences without Markdown, dates, digits or tangents. Name one widely known reliable reference work and subject heading in reference. No author lists, article titles, years, page numbers, links or invented quotations. Use external if
-uncertain, current, numerical observations, records, prices or comparisons need published data.
+fact: ONLY a timeless definition, concept, or how-it-works explanation (never an empirical claim, trend, comparison, or real-world assertion about whether something is rising, falling, faster, better, hotter, rarer, or protects value). Answer directly in one or two short plain sentences without Markdown, dates, digits or tangents. Name one widely known reliable reference work and subject heading in reference. No author lists, article titles, years, page numbers, links or invented quotations. Use external for ANY empirical claim, trend, comparison, price, record, or real-world observation that should be verified with published data.
 clarify: only a broken premise, materially ambiguous typo or indispensable missing user number.
 State precisely what is missing, offer possible corrections. Otherwise assume the conventional meaning.
 external: no answer text. Give proxy as a standalone question for the nearest published measure, preserving
@@ -447,10 +473,12 @@ def decide(client, body):
         claim = not asked.endswith("?") and not re.match(
             r"(?i)(explain|define|describe|what|how|why|who|when|where|which|tell|list|show|give|is|are|does|do|can)\b", asked)
         if plan.path == "fact" and (
-            not plan.reference.strip() or re.search(r"\d", plan.answer) or claim
+            not plan.reference.strip()
+            or re.search(r"\d", plan.answer)
+            or claim
+            or (_EMPIRICAL_CLAIM.search(body.question) and not _DEFINITION_ASK.search(body.question))
         ):
-            # A claim ("gold holds its value when stocks crash") is checked against data, not answered in prose.
-            # A numeric assertion or a reference-free recollection needs evidence.
+            # A claim, numeric assertion, empirical claim, or reference-free recollection needs real data.
             return plan.model_copy(update={"path": "external", "answer": ""}), None
         if plan.path == "external":
             return plan, None
