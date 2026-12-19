@@ -811,7 +811,7 @@ def test_numeric_versus_requires_all_distinct_subjects():
 def test_reader_comparison_requires_each_subject_and_preserves_separate_values(monkeypatch):
     from brain import reader
     item = Interpretation.model_validate(reading(
-        comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
+        measure="price", comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
                                        {"name": "Beta", "kind": "product", "status": "real"}]))
     docs = [{"text": "Alpha costs 10 dollars.", "title": "Alpha", "url": "https://example.org/a"},
             {"text": "Beta costs 20 dollars.", "title": "Beta", "url": "https://example.org/b"}]
@@ -912,7 +912,7 @@ def test_comparison_ignores_only_redundant_inferred_parent():
 def test_reader_reuses_verified_comparison_documents_and_receipts(monkeypatch):
     from brain import reader
     item = Interpretation.model_validate(reading(
-        comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
+        measure="price", comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
                                        {"name": "Beta", "kind": "product", "status": "real"}]))
     docs = [{"text": "Alpha costs 10 dollars.", "title": "Alpha", "url": "https://example.org/a"},
             {"text": "Beta costs 20 dollars.", "title": "Beta", "url": "https://example.org/b"}]
@@ -940,7 +940,7 @@ def test_reader_reuses_verified_comparison_documents_and_receipts(monkeypatch):
 def test_reader_comparison_accepts_fact_box_values_on_each_subjects_own_page(monkeypatch):
     from brain import reader
     item = Interpretation.model_validate(reading(
-        comparison="versus", entities=[{"name": "Alpha River", "kind": "other", "status": "real"},
+        measure="length", comparison="versus", entities=[{"name": "Alpha River", "kind": "other", "status": "real"},
                                        {"name": "Beta River", "kind": "other", "status": "real"}]))
     docs = [{"text": "Length | 3,766 km", "title": "Alpha River", "url": "https://en.wikipedia.org/wiki/Alpha_River"},
             {"text": "Length | 6,300 km", "title": "Beta", "url": "https://en.wikipedia.org/wiki/Beta"},

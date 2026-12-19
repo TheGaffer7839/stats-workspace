@@ -182,3 +182,81 @@ def test_series_wanted_only_for_an_asked_span():
 def test_a_row_labelled_as_the_other_side_never_counts_for_this_side():
     rows = [{"item": "Beta", "value": "5", "quote": "Alpha is long; 5 km.", "title": "Alpha", "url": "https://en.wikipedia.org/wiki/Alpha"}]
     assert reader._grounded("Alpha", ["Alpha", "Beta"], rows) == []
+
+
+def _observation(thing, quote, value, unit="", date=""):
+    return {"item": thing, "quote": quote, "value": value, "unit": unit, "date": date,
+            "title": thing, "url": "https://en.wikipedia.org/wiki/" + thing}
+
+
+def test_same_subject_distinct_periods_and_measures_stay_distinct():
+    item = _item(facts=[
+        {"thing": "Alpha", "measure": "population", "period": "2024", "unit": "people"},
+        {"thing": "Alpha", "measure": "population", "period": "2025", "unit": "people"},
+        {"thing": "Alpha", "measure": "parliament seats", "period": "2024", "unit": ""},
+    ])
+    row = _observation("Alpha", "Alpha population in 2024: 1,200 people.", "1,200", "people", "2024")
+    found, missing, kept = reader.by_fact(item, [row])
+    assert len(facts.facts(item)) == 3
+    assert [f["period"] for f in found] == ["2024"]
+    assert len(missing) == 2 and kept[0]["fact_measure"] == "population"
+
+
+def test_same_fact_with_distinct_units_not_deduplicated():
+    item = _item(facts=[{"thing": "Alpha", "measure": "height", "unit": u} for u in ("m", "ft")])
+    assert len(facts.facts(item)) == 2
+
+
+def test_reader_rejects_unrelated_measure_even_on_own_page():
+    item = _item(facts=[{"thing": "Alpha", "measure": "launch mass", "unit": "kg"}])
+    row = _observation("Alpha", "Alpha launched in 2020.", "2020", date="2020")
+    assert not reader.by_fact(item, [row])[2]
+
+
+def test_reader_rejects_value_from_wrong_clause_or_unit():
+    item = _item(facts=[{"thing": "Alpha", "measure": "mass", "unit": "kg"}])
+    assert not reader.by_fact(item, [_observation("Alpha", "Mass: 100 kg; length: 10 m.", "10", "kg")])[2]
+    assert not reader.by_fact(item, [_observation("Alpha", "Mass: 100 lb.", "100", "kg")])[2]
+
+
+def test_series_rejects_date_column_as_value_and_wrong_metric(monkeypatch):
+    item = _item(comparison="over time", measure="population",
+                 entities=[{"name": "Alpha", "kind": "country", "status": "real"}])
+    docs = [{"title": "Alpha", "url": "https://en.wikipedia.org/wiki/Alpha", "text": "",
+             "tables": [{"caption": "Population", "columns": ["Year", "Population", "Seats"],
+                         "rows": [[str(y), str(y * 10), "12"] for y in range(2020, 2024)]}]}]
+    for column in ("Year", "Seats"):
+        monkeypatch.setattr(reader, "structured", lambda *a: reader.Pick(doc=0, table=0, time_column="Year", value_column=column))
+        assert reader.series_rows(None, item, docs) == []
+
+
+def test_incompatible_units_or_measures_never_produce_shared_axis():
+    for second in (_observation("Beta", "Height 100 ft", "100 ft", "ft"),
+                   {**_observation("Beta", "Depth 10 m", "10 m", "m"), "fact_measure": "depth"}):
+        rows = [{**_observation("Alpha", "Height 20 m", "20 m", "m"), "fact_measure": "height"}, second]
+        if "fact_measure" not in second:
+            second["fact_measure"] = "height"
+        answer = analysis.enrich({"status": "answered", "kind": "read", "line": "x", "rows": rows}, "q", None)
+        assert "chart" not in answer and "data" not in answer and answer["next"] is None
+        assert answer["rows"] == rows and answer["analysis"]["findings"] == []
+
+
+def test_dual_unit_value_uses_the_stated_unit_not_the_first_number():
+    row = _observation("Alpha", "Height 305 feet (93 metres).", "305 feet (93 metres)", "m")
+    out = analysis.enrich({"status": "answered", "kind": "read", "line": "x", "rows": [row]}, "q", None)
+    assert out["data"]["rows"][0][2:4] == [93.0, "m"]
+    assert out["rows"][0]["value"] == row["value"]
+
+
+def test_reader_rejects_unit_belonging_to_another_number_in_same_clause():
+    item = _item(facts=[{"thing": "Alpha", "measure": "mass", "unit": "kg"}])
+    row = _observation("Alpha", "Alpha has a mass of 100 kg and was built in 2019.", "2019", "kg")
+    assert not reader.by_fact(item, [row])[2]
+
+
+def test_conflicting_entity_readings_do_not_rank_an_arbitrary_latest_row():
+    rows = [_observation("Alpha", "Height 20 m", "20 m", "m"),
+            _observation("Alpha", "Height 30 m", "30 m", "m"),
+            _observation("Beta", "Height 25 m", "25 m", "m")]
+    answer = analysis.enrich({"status": "answered", "line": "x", "rows": rows}, "q", None)
+    assert "chart" not in answer and answer["analysis"]["findings"] == []

@@ -18,11 +18,15 @@ def facts(item) -> list[dict]:
             out.append({"thing": thing, "measure": measure, "period": item.time.chosen or "", "unit": item.unit or ""})
     seen, unique = set(), []
     for f in out:
-        key = (f["thing"].lower(), f["measure"].lower())
+        key = identity(f)
         if key not in seen:
             seen.add(key)
             unique.append(f)
     return unique[:6]
+
+
+def identity(f: dict) -> tuple[str, ...]:
+    return tuple(" ".join(f.get(k, "").casefold().split()) for k in ("thing", "measure", "period", "unit"))
 
 
 def describe(f: dict) -> str:
@@ -33,4 +37,6 @@ def describe(f: dict) -> str:
 def summary(fs: list[dict]) -> str:
     periods = list(dict.fromkeys(f["period"] for f in fs if f["period"]))
     text = "; ".join(describe(f) for f in fs)
-    return text + (f" · {periods[0]}" if len(periods) == 1 else "")
+    if len(periods) <= 1:
+        return text + (f" · {periods[0]}" if periods else "")
+    return "; ".join(describe(f) + (f" · {f['period']}" if f["period"] else "") for f in fs)

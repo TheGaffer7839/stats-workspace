@@ -18,7 +18,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from pydantic import Field
 
 from contract import Model
-from .facts import describe as describe_fact, facts as facts_of
+from .facts import describe as describe_fact, facts as facts_of, identity
+from .grounding import canonical_unit, measure_matches, numeric_value, period_matches, stated_units, value_context, adjacent_units
 from .tables import number_of, series_tables, tables as html_tables, year_of
 from evidence.monid import public_url
 from llm.client import ProviderError, structured
@@ -448,7 +449,7 @@ def read(client, question: str, item: Interpretation, docs: list[dict]) -> list[
     if not texts:
         return []
     payload = {"question": question, "reading": item.restatement, "time": item.time.chosen or "",
-               "facts_needed": [describe_fact(f) for f in facts_of(item)],
+               "facts_needed": facts_of(item),
                "passages": [{"page": p["page"], "title": docs[p["page"]]["title"], "text": p["text"]} for p in texts]}
     try:
         got = structured(client, Read, READ, payload, 1800)
@@ -573,7 +574,6 @@ def _grounded(thing: str, things: list[str], rows: list[dict]) -> list[dict]:
     """Rows that belong to this thing: the quote names only this thing among those asked about, or the row
     is labelled with it and sits on its own article (or on no other asked thing's article)."""
     from . import quick
-    want = set(quick._words(thing))
     out = []
     for r in rows:
         words = " " + " ".join(quick._words(r["quote"])) + " "
@@ -584,28 +584,66 @@ def _grounded(thing: str, things: list[str], rows: list[dict]) -> list[dict]:
         if named and thing not in named:
             continue          # labelled as another asked thing: never counted for this one
         labelled = thing in named
-        if mentions == [thing] or (not mentions and labelled and not others_page):
+        if mentions == [thing] or (not mentions and labelled and not others_page and
+                                     (_own_article(thing, r["title"], r["url"]) or
+                                      " " + " ".join(quick._words(thing)) + " " in
+                                      " " + " ".join(quick._words(r["title"])) + " ")):
             out.append(r)
     out.sort(key=lambda r: not _own_article(thing, r["title"], r["url"]))
-    return out[:3]
+    return out
 
 
 def by_fact(item, rows: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
-    """(found facts, missing facts, rows kept). A single-subject question keeps every verified row."""
+    """Bind observations to the requested thing, measure, period and unit."""
     needed = facts_of(item)
+    if not needed:
+        return [], [], rows
     things = list(dict.fromkeys(f["thing"] for f in needed if f["thing"]))
-    if len(things) <= 1:
-        return (needed, [], rows) if rows else ([], needed, [])
     found, missing, kept = [], [], []
     for f in needed:
-        mine = _grounded(f["thing"], things, rows) if f["thing"] else []
+        candidates = _grounded(f["thing"], things, rows) if f["thing"] else rows
+        mine = []
+        for r in rows:
+            if r.get("from_table"):
+                if tuple(r.get("fact_identity", ())) != identity(f):
+                    continue
+            elif r not in candidates or not measure_matches(f["measure"], value_context(r["quote"], r["value"]), f["thing"]):
+                continue
+            if not (item.time.default_used and re.search(r"\bas of\b", f["period"], re.I)) and not period_matches(f["period"], r.get("date", ""), r["quote"]):
+                continue
+            unit = canonical_unit(r.get("unit", ""))
+            requested = canonical_unit(f["unit"])
+            if requested and requested != unit:
+                if unit:
+                    continue
+                literal = re.escape(r["value"].strip())
+                # An omitted label can be recovered from a literal number-unit pair.
+                adjacent = re.search(literal + r"\s+" + re.escape(f["unit"]) + r"(?!\w)", r["quote"], re.I)
+                if not adjacent and requested not in stated_units(r["value"]):
+                    continue
+                unit = requested
+                r = {**r, "unit": requested}
+            adjacent = adjacent_units(r["quote"], r["value"])
+            if unit and adjacent and unit not in adjacent:
+                continue
+            # A unit attached to another number in this quote cannot label
+            # a bare numeric observation. A table header is separate evidence.
+            if (unit and not r.get("from_table") and not adjacent and not stated_units(r["value"])
+                    and unit in stated_units(r["quote"])):
+                continue
+            if unit and numeric_value(r["value"], unit) is None:
+                continue
+            # A year label is never the observation for a non-date measurement.
+            if re.fullmatch(r"(?:19|20)\d{2}", r["value"].strip()) and (r["value"] in r.get("date", "") or re.search(r"\b(?:in|since|during|launched|founded|opened)\s+" + r["value"] + r"\b", r["quote"], re.I)) and not re.search(r"\b(year|date)\b", f["measure"], re.I):
+                continue
+            mine.append({**r, "fact_measure": f["measure"], "fact_period": f["period"]})
         (found if mine else missing).append(f)
         kept += [r for r in mine if r not in kept]
     return found, missing, kept
 
 
 def not_found_line(missing: list[dict], docs: list[dict], partial: bool) -> str:
-    what = "; ".join(describe_fact(f) for f in missing) or "the value asked about"
+    what = "; ".join(describe_fact(f) + (f" ({f['period']})" if f.get("period") and f["period"] != "latest available" else "") for f in missing) or "the value asked about"
     read_from = ", ".join(list(dict.fromkeys(str(d.get("title") or d["url"])[:60] for d in docs))[:4])
     if partial:
         return f"Not found: {what}" + (f" (read {read_from})." if read_from else ".")
@@ -702,6 +740,20 @@ def series_rows(client, item, docs: list[dict]) -> list[dict]:
             continue
         i, j, t = match[0]
         ti, vi = t["columns"].index(pick.time_column), t["columns"].index(pick.value_column)
+        header = pick.value_column
+        caption = t["caption"]
+        own = _own_article(fact["thing"], docs[i]["title"], docs[i]["url"])
+        subject = fact["thing"].casefold()
+        subject_ok = not subject or own or subject in header.casefold()
+        neutral = header.strip().casefold() in {"value", "total", "count", "pop.", subject}
+        if ti == vi or not subject_ok or not (measure_matches(fact["measure"], header, fact["thing"]) or
+                (neutral and measure_matches(fact["measure"], caption, fact["thing"]))):
+            continue
+        derived = {"rank", "ranking", "change", "growth", "rate", "share", "percentage", "percent"}
+        if (set(WORD.findall(header.casefold())) & derived) - set(WORD.findall(fact["measure"].casefold())):
+            continue
+        if pick.unit and not re.search(r"(?<!\w)" + re.escape(pick.unit) + r"(?!\w)", header + " " + caption, re.I):
+            continue
         seen = set()
         for cells in t["rows"]:
             year, value = year_of(cells[ti]), cells[vi].strip()
@@ -712,7 +764,8 @@ def series_rows(client, item, docs: list[dict]) -> list[dict]:
             seen.add(year)
             out.append({"item": fact["thing"] or docs[i]["title"], "date": cells[ti].strip(), "value": value,
                         "unit": pick.unit, "quote": " | ".join(c for c in cells if c)[:300],
-                        "url": docs[i]["url"], "title": docs[i]["title"], "from_table": t["caption"] or pick.value_column})
+                        "url": docs[i]["url"], "title": docs[i]["title"], "from_table": t["caption"] or pick.value_column,
+                        "fact_identity": identity(fact)})
     return out if len(out) >= 3 else []
 
 

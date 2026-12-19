@@ -9,7 +9,8 @@ import pandas as pd
 from scipy import stats as sstats
 
 from . import adjust, charts, recommend
-from .tables import number_of, range_of, year_of
+from .tables import range_of, year_of
+from .grounding import canonical_unit, numeric_value, stated_units, adjacent_units
 
 # Measures of a fixed physical thing do not change over time; no "over time" drill-down for them.
 FIXED = {"height", "tall", "elevation", "altitude", "length", "long", "area", "depth", "deep", "distance",
@@ -23,20 +24,29 @@ def _unit(u: str) -> str:
         return "%"
     if u.lower() in ("count", "indicator units", "number", "value"):
         return ""
-    return u
+    return canonical_unit(u)
 
 
 def frame(rows: list[dict]) -> pd.DataFrame:
     out = []
     for r in rows:
-        text = r.get("value", "")
+        text = str(r.get("value", ""))
+        unit = _unit(r.get("unit") or "")
+        embedded = stated_units(text)
+        adjacent = adjacent_units(r.get("quote", ""), text)
+        if not unit and len(embedded | adjacent) == 1:
+            unit = next(iter(embedded | adjacent))
+        if not unit and len(embedded | adjacent) > 1:
+            continue
+        if unit and adjacent and unit not in adjacent:
+            continue
         span = range_of(text)
-        v = sum(span) / 2 if span else number_of(text)
+        v = sum(span) / 2 if span and len(embedded) <= 1 and (not embedded or unit in embedded) else numeric_value(text, unit)
         if v is None or not math.isfinite(v):
             continue
         out.append({"thing": r.get("item") or r.get("title") or "value", "date": r.get("date") or "",
                     "year": year_of(r.get("date") or ""), "value": v, "low": span[0] if span else None,
-                    "high": span[1] if span else None, "unit": _unit(r.get("unit") or ""),
+                    "high": span[1] if span else None, "unit": unit,
                     "source": r.get("title") or "", "from_table": bool(r.get("from_table"))})
     return pd.DataFrame(out)
 
@@ -136,7 +146,7 @@ def analyse(df: pd.DataFrame, question: str, item, measure: str, unit: str, seri
             a, b = g.iloc[0], g.iloc[-1]
             pct = (b.value - a.value) / a.value * 100 if a.value else None
             heads.append(f"{thing}: {nu(a.value, unit)} in {int(a.year)} to {nu(b.value, unit)} in {int(b.year)}"
-                         + (f" ({pct:+.1f}%)" if pct is not None else ""))
+                         + (f" ({b.value - a.value:+.1f} percentage points)" if unit == "%" else (f" ({pct:+.1f}%)" if pct is not None else "")))
         headline = "; ".join(heads[:3]) + "."
         years = df["year"].dropna()
         offers.append({"kind": "tweak", "what": "period", "from": int(years.min()), "to": int(years.max())})
@@ -214,13 +224,29 @@ def enrich(answer: dict, question: str, item, series_ok: bool | None = None) -> 
     """Answers read from pages: data table, analysis, chart, offers and the Tweak rows."""
     rows = answer.get("rows") or []
     df = frame(rows) if rows else pd.DataFrame()
+    measures = {str(r.get("fact_measure") or getattr(item, "measure", "") or "value").casefold() for r in rows}
+    units = set(df["unit"]) if not df.empty else set()
+    periods = {r.get("fact_period") for r in rows if r.get("fact_period")}
+    incompatible_periods = len(periods) > 1 and not wants_series(item)
+    conflicting = False
+    if not df.empty and df["thing"].nunique() > 1 and not (series_ok or wants_series(item) or df["from_table"].any()):
+        conflicting = (df.groupby("thing")["value"].nunique().max() > 1 or df["date"].nunique() > 1)
+    if rows and (len(df) != len(rows) or len(units) != 1 or len(measures) != 1 or incompatible_periods or conflicting):
+        # Keep literal evidence visible, but never create a shared numeric axis
+        # or adjustable dataset for incommensurable observations.
+        answer.pop("chart", None)
+        answer.pop("data", None)
+        answer["next"] = None
+        answer["analysis"] = {"findings": [], "offers": []}
+        answer.setdefault("caveats", []).append("The observations have different measures, units, periods, or conflicting numeric values; no combined calculation or chart is shown.")
+        return answer
     if df.empty:
         return attach(answer, question, item)
+    unit = next(iter(units))
     answer["data"] = {"columns": ["thing", "date", "value", "unit", "source", "quote", "url"],
-                      "rows": [[r.get("item", ""), r.get("date", ""), r.get("value", ""), r.get("unit", ""),
-                                r.get("title", ""), r.get("quote", ""), r.get("url", "")] for r in rows]}
-    measure = (getattr(item, "measure", "") or "value").strip()
-    unit = next((u for u in df["unit"] if u), "") or _unit(getattr(item, "unit", "") or "")
+                      "rows": [[r.get("item", ""), r.get("date", ""), float(v), unit,
+                                r.get("title", ""), r.get("quote", ""), r.get("url", "")] for r, v in zip(rows, df["value"])]}
+    measure = str(rows[0].get("fact_measure") or getattr(item, "measure", "") or "value").strip()
     if series_ok is None:
         # A trend needs one consistent source: a table read whole, or a question that asks for change over time.
         series_ok = bool(df["from_table"].any()) or wants_series(item)
@@ -269,7 +295,7 @@ def attach(answer: dict, question: str, item) -> dict:
                                 and pd.to_numeric(df0[c], errors="coerce").notna().mean() > 0.8), None)
             tc = next((c for c in cols if c in TIME_COLS), None)
             label = next((c for c in cols if c not in (numeric, tc) and df0[c].astype(str).str.contains(r"[A-Za-z]").all()), None)
-            if numeric:
+            if numeric and ("unit" not in df0.columns or df0["unit"].map(lambda v: _unit(str(v))).nunique() == 1):
                 unit = _unit(str(df0["unit"].iloc[0])) if "unit" in df0.columns and df0["unit"].nunique() == 1 else ""
                 df = pd.DataFrame({"thing": df0[label].astype(str) if label else measure,
                                    "date": df0[tc].astype(str) if tc else "",

@@ -475,8 +475,8 @@ def register(app, *, store, discovery, parse):
             if answer.get("status") == "answered" and answer.get("kind") == "read":
                 # FLOW 5-8: keep the full data, analyse it in Python, offer charts, tweaks, drill-downs and comparisons.
                 answer = analysis.enrich(answer, question, item)
-                if answer.get("chart"):
-                    return answer
+                # Reader analysis owns its chart decision, including intentional abstention.
+                return answer
             answer = with_chart(answer, question, **evidence)
             return analysis.attach(answer, question, item)
         except Exception:
