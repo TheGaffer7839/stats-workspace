@@ -248,6 +248,40 @@ def test_fixed_topics_keep_all_with_real_n_and_honest_line(tmp_path, monkeypatch
     assert doc["topics"][1]["trend_source"] == "threads"
 
 
+def test_merge_keeps_higher_n_per_topic():
+    from pulse.job import merge_kept
+    picks = [TopicPick(topic="Topic A", item="A", source="x"),
+             TopicPick(topic="Topic B", item="B", source="x"),
+             TopicPick(topic="Topic C", item="C", source="x")]
+    kept = {"Topic A": {"topic": "Topic A", "n": 30},   # new lower -> stored wins
+            "Topic B": {"topic": "Topic B", "n": 60},   # new higher -> new wins
+            "Topic C": {"topic": "Topic C", "n": 40}}   # tie -> stored wins
+    existing = {"Topic A": {"topic": "Topic A", "n": 50},
+                "Topic B": {"topic": "Topic B", "n": 20},
+                "Topic C": {"topic": "Topic C", "n": 40}}
+    log_lines = []
+    final = merge_kept(picks, kept, existing,
+                       lambda s, d, o: log_lines.append(o))
+    by_topic = {t["topic"]: t["n"] for t in final}
+    assert by_topic == {"Topic A": 50, "Topic B": 60, "Topic C": 40}
+    assert any("kept stored" in line for line in log_lines)
+
+
+def test_merge_keeps_stored_when_new_attempt_failed():
+    from pulse.job import merge_kept
+    pick = TopicPick(topic="Topic A", item="A", source="x")
+    existing = {"Topic A": {"topic": "Topic A", "n": 50}}
+    final = merge_kept([pick], {}, existing, lambda s, d, o: None)
+    assert final == [existing["Topic A"]]
+
+
+def test_merge_absent_when_nothing_valid():
+    from pulse.job import merge_kept
+    pick = TopicPick(topic="Topic A", item="A", source="x")
+    final = merge_kept([pick], {}, {}, lambda s, d, o: None)
+    assert final == []
+
+
 def test_fixed_run_reuses_cached_pool(tmp_path, monkeypatch):
     # keep_all runs reuse a cached pool for the same topic; the general
     # pipeline always fetches fresh.

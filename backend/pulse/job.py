@@ -84,6 +84,45 @@ def compute_shares(labels: list[str]) -> tuple[int, int, int, float]:
     return agree, disagree, n, share
 
 
+def load_existing_topics(path: Path) -> dict:
+    """topic -> entry from the current pulse.json; malformed file = empty."""
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    topics = doc.get("topics") if isinstance(doc, dict) else None
+    if not isinstance(topics, list):
+        return {}
+    return {str(t.get("topic", "")): t for t in topics
+            if isinstance(t, dict) and t.get("topic")}
+
+
+def merge_kept(picks, kept_by_topic: dict, existing_by_topic: dict, log) -> list[dict]:
+    """Best-run retention: per topic, the result with the most opinions wins.
+
+    A new entry replaces the stored one only when its n is strictly higher;
+    a tie keeps the stored result. A topic whose new attempt produced nothing
+    keeps its stored result.
+    """
+    final: list[dict] = []
+    for pick in picks:
+        new = kept_by_topic.get(pick.topic)
+        old = existing_by_topic.get(pick.topic)
+        old_n = int(old.get("n", 0)) if old else -1
+        new_n = int(new.get("n", 0)) if new else -1
+        if old is not None and old_n >= new_n:
+            log("keep.best", pick.topic[:40],
+                f"kept stored result n={old_n} over new n={new_n if new else 'none'}")
+            final.append(old)
+        elif new is not None:
+            log("keep.best", pick.topic[:40],
+                f"new result n={new_n} replaces stored n={old_n if old else 'none'}")
+            final.append(new)
+        else:
+            log("keep.best", pick.topic[:40], "no result this run; topic absent")
+    return final
+
+
 def pool_cache_path(pick) -> Path:
     """Where a topic's fetched pool is kept for QA and cheap re-runs.
 
@@ -162,10 +201,10 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
             return 0
 
     # --- stage 2: what people think, per topic ----------------------------
-    kept: list[dict] = []
+    kept_by_topic: dict[str, dict] = {}
     budget_hit = False
     for pick in picks:
-        if not keep_all and len(kept) >= TARGET_TOPICS:
+        if not keep_all and len(kept_by_topic) >= TARGET_TOPICS:
             break
         if time.monotonic() >= deadline:
             log("run.budget", "", "time budget reached; stopping with what was kept")
@@ -252,7 +291,7 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
         if keep_all and n < MIN_N:
             log("keep.below-target", pick.topic[:40],
                 f"n {n} < {MIN_N}; kept with the real number")
-        kept.append({
+        kept_by_topic[pick.topic] = {
             "topic": pick.topic,
             "trend_source": pick.source,
             "claim": claim.claim,
@@ -261,9 +300,12 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
             "platforms": platforms,
             "question": claim.question,
             "answer_line": line,
-        })
+        }
 
-    if not kept:
+    existing = load_existing_topics(pulse_file)
+    final = merge_kept(picks, kept_by_topic, existing, log)
+
+    if not final:
         log("run.result", "",
             "0 topics survived; keeping last good file")
         log("run.spent", f"${budget.spent:.4f}", "")
@@ -272,10 +314,10 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
     doc = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "cost_usd": round(budget.spent, 6),
-        "topics": kept,
+        "topics": final,
     }
     write_pulse(pulse_file, doc)
-    log("run.result", "", f"{len(kept)} topics written to {pulse_file.name}")
+    log("run.result", "", f"{len(final)} topics written to {pulse_file.name}")
     log("run.spent", f"${budget.spent:.4f}", f"cap ${budget_cap:.2f}")
     log("run.seconds", f"{time.monotonic() - started:.1f}", "")
     return 0
