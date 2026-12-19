@@ -957,3 +957,44 @@ def test_reader_comparison_accepts_fact_box_values_on_each_subjects_own_page(mon
     assert result["line"] == "Beta River is longer: 6,300 km against 3,766 km."
     # A value on another page that does not name the subject is not grounded to it.
     assert "9,999" not in " ".join(q["quote"] for q in result["quotes"])
+
+
+def test_percentages_and_rates_are_never_summed_across_rows():
+    df = pd.DataFrame({"club": ["A", "B", "C"], "region": ["North", "North", "South"],
+                       "win_pct": [45.0, 50.0, 40.0], "points": [21.5, 18.0, 15.5], "goals": [12, 9, 7]})
+    pct_item = item(measure="win percentage", unit="percent")
+    assert quick.frame_fact(df, {"win_pct": "percent"}, pct_item, "win_pct", "sum") is None
+    assert quick.frame_fact(df, {"win_pct": "percent"}, pct_item, "win_pct", "sum", group="region") is None
+    assert quick.frame_fact(df, {"points": "per game"}, item(measure="points per game"), "points", "sum") is None
+    # Additive counts still sum cleanly, and cross-sectional percentage means are labelled unweighted.
+    assert quick.frame_fact(df, {"goals": "count"}, item(measure="goals"), "goals", "sum")["value"] == 28.0
+    mean_fact = quick.frame_fact(df, {"win_pct": "percent"}, pct_item, "win_pct", "mean")
+    assert mean_fact and mean_fact["value"] == 45.0 and "unweighted average" in mean_fact["line"]
+
+
+def test_raw_count_column_cannot_answer_rate_or_percent_question():
+    df = pd.DataFrame({"person": ["P1", "P2", "P3"], "attempts": [120, 150, 118], "points": [18.4, 22.1, 14.5]})
+    rate_ask = item(measure="attempts per game", unit="per game")
+    assert quick.frame_fact(df, {"attempts": "count"}, rate_ask, "attempts", "mean") is None
+    assert quick.frame_fact(df, {"attempts": "count"}, rate_ask, "attempts", "value") is None
+    pct_ask = item(measure="share", unit="percent")
+    assert quick.frame_fact(df, {"attempts": "count"}, pct_ask, "attempts", "value") is None
+    # A genuine per-game column still answers a per-game question.
+    ok = quick.frame_fact(df, {"points": "per game"}, item(measure="points per game", comparison="rank", direction="highest"), "points", "value")
+    assert ok and "P2" in ok["line"]
+
+
+def test_single_period_table_does_not_fabricate_over_time_aggregate_or_rank():
+    df = pd.DataFrame({"club": ["A", "B", "C"], "season": [2026, 2026, 2026], "win_pct": [45.0, 50.0, 40.0]})
+    trend_ask = item(measure="win percentage", comparison="over time")
+    assert quick.frame_fact(df, {"win_pct": "percent"}, trend_ask, "win_pct", "mean") is None
+    assert quick.frame_fact(df, {"win_pct": "percent"}, trend_ask, "win_pct", "value") is None
+    # A multi-entity panel across seasons also cannot be collapsed to one scalar for an over-time question.
+    panel = pd.DataFrame({"person": ["P1", "P2", "P1", "P2"], "season": [2025, 2025, 2026, 2026],
+                          "attempts": [100, 140, 120, 160]})
+    assert quick.frame_fact(panel, {"attempts": "count"}, item(measure="attempts", comparison="over time"),
+                            "attempts", "mean") is None
+    # Single-series multi-year data still produces a valid average.
+    multi = pd.DataFrame({"year": [2024, 2025, 2026], "win_pct": [48.0, 45.0, 42.0]})
+    ok = quick.frame_fact(multi, {"win_pct": "percent"}, trend_ask, "win_pct", "mean")
+    assert ok and ok["value"] == 45.0
