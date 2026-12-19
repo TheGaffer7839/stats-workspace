@@ -108,9 +108,12 @@ def merge_kept(picks, kept_by_topic: dict, existing_by_topic: dict, log) -> list
     for pick in picks:
         new = kept_by_topic.get(pick.topic)
         old = existing_by_topic.get(pick.topic)
-        old_n = int(old.get("n", 0)) if old else -1
+        # A stored predictive claim is not a valid best to keep.
+        old_valid = (old is not None
+                     and topics_mod.claim_is_checkable_today(str(old.get("claim", ""))))
+        old_n = int(old.get("n", 0)) if old_valid else -1
         new_n = int(new.get("n", 0)) if new else -1
-        if old is not None and old_n >= new_n:
+        if old is not None and old_valid and old_n >= new_n:
             log("keep.best", pick.topic[:40],
                 f"kept stored result n={old_n} over new n={new_n if new else 'none'}")
             final.append(old)
@@ -259,9 +262,10 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
         pool = (replies + originals)[:POOL_CAP]
 
         try:
-            claim = topics_mod.make_claim(client, pick, pool)
+            claim = topics_mod.make_claim(client, pick, pool, log=log)
         except Exception as exc:
-            log("claim", pick.topic[:40], f"failed ({type(exc).__name__}); topic dropped")
+            log("claim", pick.topic[:40],
+                f"failed ({type(exc).__name__}); keeping any stored best")
             continue
         log("claim", pick.topic[:40], claim.claim[:90])
 

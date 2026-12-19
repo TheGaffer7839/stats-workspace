@@ -6,6 +6,7 @@ disagree, in everyday language. The model labels; Python counts.
 """
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from contract import Model
@@ -76,23 +77,38 @@ KEYWORD_INSTRUCTION = (
 
 CLAIM_INSTRUCTION = (
     "Write the claim as one side's factual assertion in this discussion - "
-    "the statement the other side disputes. It may be a direction or a "
-    "degree - rising, falling, more, less, the biggest cause, better, "
-    "worse - as long as it is about one thing published data could "
-    "measure: how much, how many, how often, how long, or which cause "
-    "weighs most. One assertion only: no semicolons, no 'and also', no "
+    "the statement the other side disputes. Write it in the PRESENT TENSE "
+    "about what published data available now can confirm or break: what "
+    "is causing what, what has risen or fallen, what the most common cause "
+    "is, how many, how often, how much. NEVER predict: no 'will', 'would', "
+    "'shall', 'ultimately', 'eventually', 'in the future', 'going to'. If "
+    "the discussion argues about what a technology or practice will become, "
+    "find the part of that argument that real data available today can "
+    "already settle. One assertion only: no semicolons, no 'and also', no "
     "second claim. Do not invent precise thresholds nobody in the "
     "discussion argues about (no 'by 30%', no exact injury counts). Keep "
     "it general - not a description of one specific news event or product "
     "- and stay on the discussion's own subject. The question asks for the "
     "underlying metric the claim is about - its rate, its trend, its "
-    "ranking - phrased as one lookup a statistics service could make: "
-    "'What is the rate of...?', 'What is the trend in...?', 'What is the "
-    "main cause of...?'. Never phrase the question as the comparison "
-    "itself: the words 'compared', 'comparison', 'than', 'between' never "
-    "appear in it, and it never joins two alternatives. No platform names, "
-    "no usernames, no quoted posts."
+    "ranking - phrased as one lookup a statistics service could make "
+    "today: 'What is the rate of...?', 'What is the trend in...?', 'What "
+    "is the main cause of...?'. Never phrase the question as the "
+    "comparison itself: the words 'compared', 'comparison', 'than', "
+    "'between' never appear in it, and it never joins two alternatives. "
+    "No platform names, no usernames, no quoted posts."
 )
+
+PREDICTION_RE = re.compile(
+    r"\b(will|would|shall|ultimately|eventually|someday|one day|"
+    r"in the future|going to|future)\b", re.IGNORECASE)
+
+
+def claim_is_checkable_today(claim: str) -> bool:
+    """A claim is checkable today when it makes no prediction: no 'will',
+    'would', 'ultimately', 'in the future', ... Real data available now
+    must be able to confirm or break it."""
+    claim = str(claim or "").strip()
+    return bool(claim) and not PREDICTION_RE.search(claim)
 
 LABEL_INSTRUCTION = (
     "For each post, decide its position on the claim: 'agree' if the post "
@@ -138,12 +154,36 @@ def keywords_for(client: Chat, topic: str) -> dict:
             "hashtags": clean(result.hashtags, 4)}
 
 
-def make_claim(client: Chat, pick: TopicPick, posts: list) -> ClaimForm:
-    """One plain claim from the discussion around this trending item."""
-    return structured(client, ClaimForm, CLAIM_INSTRUCTION,
-                      {"topic": pick.topic, "trend_item": pick.item,
-                       "posts": [{"text": str(getattr(p, "text", ""))[:350]}
-                                 for p in posts[:20]]})
+def make_claim(client: Chat, pick: TopicPick, posts: list,
+               log=None, max_attempts: int = 3) -> ClaimForm:
+    """One plain claim from the discussion around this trending item.
+
+    A claim that predicts (will/would/ultimately/in the future) is not
+    checkable today: it is rejected and the claim is re-drawn with an
+    explicit correction. Three predictive attempts in a row raise - the
+    topic then keeps its stored best instead of an uncheckable claim.
+    """
+    correction = None
+    for attempt in range(max_attempts):
+        payload = {"topic": pick.topic, "trend_item": pick.item,
+                   "posts": [{"text": str(getattr(p, "text", ""))[:350]}
+                             for p in posts[:20]]}
+        if correction:
+            payload["correction"] = correction
+        result = structured(client, ClaimForm, CLAIM_INSTRUCTION, payload)
+        if claim_is_checkable_today(result.claim):
+            return result
+        if log:
+            log("claim.retry", pick.topic[:40],
+                f"attempt {attempt + 1} was a prediction; re-drawing")
+        correction = (
+            f"Your last claim was a prediction ('{result.claim[:140]}'). "
+            "Rewrite it in the present tense: the part of the argument "
+            "that published data available now can confirm or break - "
+            "what is causing what, what has risen or fallen, what the "
+            "most common cause is. No 'will', 'would', 'ultimately', "
+            "'in the future'.")
+    raise ValueError(f"claim stayed predictive after {max_attempts} attempts")
 
 
 def label_posts(client: Chat, claim: str, posts: list, batch_size: int = 40,

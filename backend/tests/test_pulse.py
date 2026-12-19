@@ -248,17 +248,72 @@ def test_fixed_topics_keep_all_with_real_n_and_honest_line(tmp_path, monkeypatch
     assert doc["topics"][1]["trend_source"] == "threads"
 
 
+def test_claim_is_checkable_today():
+    from pulse.topics import claim_is_checkable_today
+    assert claim_is_checkable_today("Human error is the leading cause of air traffic incidents.")
+    assert claim_is_checkable_today("Superhero movie fatigue is not real among audiences.")
+    assert claim_is_checkable_today("Cervical cancer rates have fallen since vaccination began.")
+    assert not claim_is_checkable_today("AI will ultimately reduce aviation accidents.")
+    assert not claim_is_checkable_today("AI-powered ATC would be safer than human control.")
+    assert not claim_is_checkable_today("Automation will be trusted in the future.")
+    assert not claim_is_checkable_today("")
+
+
+def test_make_claim_retries_predictive_draws(monkeypatch):
+    calls = {"n": 0}
+
+    def fake_structured(client, model, instruction, payload):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            assert "correction" not in payload
+            return model(claim="AI air traffic control will be safer.",
+                         question="What is the rate of AI-ATC accidents?")
+        assert "correction" in payload and "prediction" in payload["correction"]
+        return model(claim="Human error causes most air traffic incidents.",
+                     question="What is the main cause of air traffic incidents?")
+
+    monkeypatch.setattr(tm, "structured", fake_structured)
+    pick = TopicPick(topic="AI in air traffic", item="FAA", source="threads")
+    result = tm.make_claim(object(), pick, make_units(5))
+    assert calls["n"] == 2
+    assert "Human error" in result.claim
+
+
+def test_make_claim_gives_up_after_three_predictions(monkeypatch):
+    def fake_structured(client, model, instruction, payload):
+        return model(claim="This will change everything.",
+                     question="What is the trend?")
+
+    monkeypatch.setattr(tm, "structured", fake_structured)
+    pick = TopicPick(topic="AI in air traffic", item="FAA", source="threads")
+    with pytest.raises(ValueError):
+        tm.make_claim(object(), pick, make_units(5), max_attempts=3)
+
+
+def test_merge_rejects_stored_predictive_claim():
+    from pulse.job import merge_kept
+    pick = TopicPick(topic="AI in air traffic", item="FAA", source="threads")
+    stored = {"topic": "AI in air traffic", "n": 100,
+              "claim": "AI will ultimately be safer than humans."}
+    new = {"topic": "AI in air traffic", "n": 10,
+           "claim": "Human error causes most air traffic incidents."}
+    final = merge_kept([pick], {"AI in air traffic": new},
+                       {"AI in air traffic": stored}, lambda s, d, o: None)
+    assert final == [new]  # stored n=100 but predictive: not a valid best
+
+
 def test_merge_keeps_higher_n_per_topic():
     from pulse.job import merge_kept
     picks = [TopicPick(topic="Topic A", item="A", source="x"),
              TopicPick(topic="Topic B", item="B", source="x"),
              TopicPick(topic="Topic C", item="C", source="x")]
-    kept = {"Topic A": {"topic": "Topic A", "n": 30},   # new lower -> stored wins
-            "Topic B": {"topic": "Topic B", "n": 60},   # new higher -> new wins
-            "Topic C": {"topic": "Topic C", "n": 40}}   # tie -> stored wins
-    existing = {"Topic A": {"topic": "Topic A", "n": 50},
-                "Topic B": {"topic": "Topic B", "n": 20},
-                "Topic C": {"topic": "Topic C", "n": 40}}
+    ok = "Something measurable is happening now."
+    kept = {"Topic A": {"topic": "Topic A", "n": 30, "claim": ok},   # new lower -> stored wins
+            "Topic B": {"topic": "Topic B", "n": 60, "claim": ok},   # new higher -> new wins
+            "Topic C": {"topic": "Topic C", "n": 40, "claim": ok}}   # tie -> stored wins
+    existing = {"Topic A": {"topic": "Topic A", "n": 50, "claim": ok},
+                "Topic B": {"topic": "Topic B", "n": 20, "claim": ok},
+                "Topic C": {"topic": "Topic C", "n": 40, "claim": ok}}
     log_lines = []
     final = merge_kept(picks, kept, existing,
                        lambda s, d, o: log_lines.append(o))
@@ -270,7 +325,8 @@ def test_merge_keeps_higher_n_per_topic():
 def test_merge_keeps_stored_when_new_attempt_failed():
     from pulse.job import merge_kept
     pick = TopicPick(topic="Topic A", item="A", source="x")
-    existing = {"Topic A": {"topic": "Topic A", "n": 50}}
+    existing = {"Topic A": {"topic": "Topic A", "n": 50,
+                            "claim": "Something measurable is happening now."}}
     final = merge_kept([pick], {}, existing, lambda s, d, o: None)
     assert final == [existing["Topic A"]]
 
