@@ -341,7 +341,9 @@ def blocking(item: Interpretation) -> list[Issue]:
     # A slip or ambiguity that has a likely reading is answered with that reading and stated as an
     # assumption (054); only a question with no reasonable default stops.
     return [i for i in item.issues if i.kind in ("nonexistent", "impossible", "forecast")
-            or (i.stop and not (i.kind == "ambiguous" and all(e.named for e in item.entities)))]
+            # Owner (054, 088): answer with the default and state it. Only a slip the rules caught still stops.
+            or (i.stop and i.kind == "typo" and (i.message.startswith("You wrote")       # a swapped time word
+                                                 or (i.source == "model" and len(i.options) >= 2)))]
 
 
 def seasons_in_progress(today: date) -> dict:

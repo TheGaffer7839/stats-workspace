@@ -178,7 +178,7 @@ def _monid_pages(monid, urls: list[str]) -> list[dict]:
 # Hosts the app may fetch itself: official, statistics, reference and established news sites.
 # Anything else goes through Monid's gateway, never from the application host.
 TRUSTED_HOSTS = {
-    "wikipedia.org", "britannica.com", "worldbank.org", "imf.org", "oecd.org", "un.org", "who.int",
+    "wikipedia.org", "stlouisfed.org", "bls.gov", "census.gov", "britannica.com", "worldbank.org", "imf.org", "oecd.org", "un.org", "who.int",
     "ourworldindata.org", "eurostat.ec.europa.eu", "europa.eu", "destatis.de", "insee.fr", "istat.it",
     "ine.es", "cbs.nl", "scb.se", "ssb.no", "stat.fi", "dst.dk", "statistik.at", "bfs.admin.ch",
     "reuters.com", "apnews.com", "bbc.co.uk", "bbc.com", "theguardian.com", "nytimes.com", "ft.com",
@@ -891,6 +891,67 @@ def second_pass(client, item, missing: list[dict], http, monid=None) -> tuple[li
     return docs, titles, groups
 
 
+class FredSeries(Model):
+    fact: int = -1
+    series_id: str = ""
+
+
+class FredPlan(Model):
+    series: list[FredSeries] = Field(default_factory=list, max_length=4)
+
+
+FRED = ("FRED (Federal Reserve Economic Data, St. Louis Fed) publishes free time series: prices and inflation, rents, "
+        "wages and earnings, employment, interest rates, exchange rates, stock indexes, commodity and fuel prices, "
+        "for the United States and many other countries. For each missing fact FRED covers, give its exact FRED series "
+        "id (e.g. CPIAUCSL = US consumer price index). fact = the fact's index in missing. Only ids you are sure exist; "
+        "skip facts FRED does not cover.")
+
+
+def fred_rows(client, item, missing: list[dict]) -> list[dict]:
+    """Official series straight from FRED's public CSV, one row per year (the year's average), in the asked window."""
+    try:
+        plan = structured(client, FredPlan, FRED, {"question": item.restatement,
+                                                   "missing": [describe_fact(f) for f in missing]}, 300)
+    except Exception:
+        return []
+    lo = item.time.start.year if item.time.start else None
+    hi = item.time.end.year if item.time.end else None
+    out = []
+    for s in plan.series:
+        sid = s.series_id.strip().upper()
+        if not (0 <= s.fact < len(missing)) or not re.fullmatch(r"[A-Z0-9_]{2,30}", sid):
+            continue
+        fact = missing[s.fact]
+        url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"
+        try:
+            with _OPENER.open(Request(url, headers={"User-Agent": UA}), timeout=8) as r:
+                body = r.read(3_000_000).decode("utf-8", "ignore")
+        except Exception:
+            continue
+        years: dict[int, list[float]] = {}
+        for line in body.splitlines()[1:]:
+            parts = line.split(",")
+            if len(parts) != 2 or not re.match(r"\d{4}-", parts[0]):
+                continue
+            try:
+                years.setdefault(int(parts[0][:4]), []).append(float(parts[1]))
+            except ValueError:
+                continue
+        if not years:
+            continue
+        last = max(years)
+        first = lo or (last - 20)
+        for y in sorted(years):
+            if y < first or (hi and y > hi):
+                continue
+            v = sum(years[y]) / len(years[y])
+            out.append({"item": fact["thing"] or sid, "date": str(y), "value": f"{v:.4g}" if abs(v) < 1e5 else f"{v:,.0f}",
+                        "unit": fact["unit"], "url": f"https://fred.stlouisfed.org/series/{sid}", "title": f"FRED {sid}",
+                        "quote": f"FRED series {sid}: {y} average of {len(years[y])} observations = {v:.6g}",
+                        "from_table": f"FRED {sid}", "fact_identity": identity(fact)})
+    return out
+
+
 def _score(result) -> tuple:
     if not result:
         return (0, 0)
@@ -903,9 +964,11 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     missing = [f for f in facts_of(item) if not any(s.get("found") and s.get("thing") == f["thing"] and
                                                      s.get("measure") == f["measure"] for s in (result or {}).get("facts") or [])]
     prior = (result or {}).pop("_docs", []) if result else []
-    if not item or not missing or time.monotonic() - started > 50:
+    if not item or not missing or time.monotonic() - started > 95:
         return result
     # FLOW 4 again: the first search missed. Go to the tables that hold these facts and build the table ourselves.
+    # Official series first (FRED), then the pages whose tables hold the facts.
+    fred = fred_rows(client, item, missing)
     docs, titles, groups = second_pass(client, item, missing, http, monid)
     if item.comparison == "relationship" and len({f["thing"] for f in facts_of(item)}) <= 1:
         # "Richer countries are happier": two measures across many countries, our own joined table.
@@ -913,10 +976,13 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
         if joined:
             joined["tried"] = ((result or {}).get("tried") or []) + [f"Second look: {', '.join(titles)}"]
             return joined
+    if fred and not docs:
+        docs = prior[:1] or [{"url": fred[0]["url"], "title": fred[0]["title"], "text": fred[0]["quote"], "tables": []}]
     if not docs:
         return result
-    extra = []
-    for f in missing[:3]:
+    extra = list(fred)
+    covered = {tuple(r["fact_identity"]) for r in fred}
+    for f in [m for m in missing if identity(m) not in covered][:3]:
         group = f["thing"] if f["thing"] in groups else next(
             (g for g in groups if _name_in(g, f["thing"]) or _name_in(f["thing"], g)), None)
         if group:
@@ -924,7 +990,8 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
         else:
             extra += entity_rows(client, f, [f["thing"]], docs)
     again = answer_from_documents(client, question, item, prior + docs,
-                                  ((result or {}).get("tried") or []) + [f"Second look: {', '.join(titles)}"], extra=extra)
+                                  ((result or {}).get("tried") or []) + [f"Second look: {', '.join(titles)}"]
+                                  + ([f"FRED: {', '.join(sorted({r['title'] for r in fred}))}"] if fred else []), extra=extra)
     if again:
         again.pop("_docs", None)
     return again if _score(again) > _score(result) else result

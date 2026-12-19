@@ -463,7 +463,8 @@ def test_doubt_plus_a_guessed_scope_stops_but_doubt_alone_answers():
     doubt = [{"kind": "ambiguous", "message": "Unclear word; read as one meaning.", "options": ["one", "two"]}]
     guessed = validate(item(entities=[{"name": "Guessed Body", "kind": "organization", "status": "real"}],
                             issues=doubt), "best zzq team", today=TODAY)
-    assert blocking(guessed)
+    # Owner rule (ops 054/088): an ambiguity is answered with the default and stated, even with a guessed scope.
+    assert blocking(guessed) == []
     assert blocking(validate(item(issues=doubt), "coldest place", today=TODAY)) == []
 
 
