@@ -2,20 +2,22 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {ArrowRight, ArrowUpRight, Check, CircleAlert, LoaderCircle, Pencil, Sparkles, Table2} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Check, CircleAlert, Info, LoaderCircle, Pencil, SearchX, Sparkles, Table2} from "lucide-react";
 import {API_BASE_URL} from "@/lib/api";
 import {catalogue, saveSourceSnapshot, type SourceSnapshot} from "@/lib/catalogue";
 import {
   ask, depthLabel, emitStep,
-  type BrainAnswer, type DataNeed, type Depth, type Next, type Reading, type SourceResult,
+  type BrainAnswer, type DataNeed, type Depth, type Issue, type Next, type Reading, type SourceResult,
   type StepEvent, type StepName,
 } from "@/lib/brain";
 import QuickChart from "./QuickChart";
+import Explorer, {canExplore} from "./Explorer";
 import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
 import AdjustAnswer, {hasAdjust, type AdjustedView} from "./AdjustAnswer";
 import adjustStyles from "./adjust.module.css";
+import {FactChips, Searched, Suggestion, layersOf} from "./Layered";
 import styles from "./ask.module.css";
 
 export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
@@ -115,9 +117,13 @@ export function useAsk() {
   return {state, run, reset, open, stop};
 }
 
-function issueTone(issue: {kind: string; stop: boolean}) {
-  return issue.stop || ["nonexistent", "impossible", "forecast"].includes(issue.kind) ? styles.issueHard : styles.issueSoft;
+/** Only real problems look like problems. Older answers carry no severity: a stop blocks, a broken premise warns, the rest is info. */
+function severity(issue: Issue): "block" | "warning" | "info" {
+  if (issue.severity) return issue.severity;
+  if (issue.stop) return "block";
+  return ["nonexistent", "impossible", "forecast"].includes(issue.kind) ? "warning" : "info";
 }
+const TONE = {block: styles.issueHard, warning: styles.issueSoft, info: styles.issueInfo};
 
 export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
   reading: Reading; need: DataNeed | null; busy: boolean;
@@ -144,13 +150,19 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
           aria-pressed={reading.depth === d} onClick={() => reading.depth !== d && onDepth(d)}>{depthLabel(d)}</button>)}
       </span>
     </div>
+    {reading.assumption && <p className={styles.assume}><Info size={14}/><span><b>Assumed:</b> {reading.assumption.text}</span>
+      {reading.assumption.alternative && <button type="button" disabled={busy} onClick={() => onPick(reading.assumption!.alternative!)}>
+        Use “{reading.assumption.alternative}” instead</button>}</p>}
     {reading.issues.length > 0 && <ul className={styles.issues}>
-      {reading.issues.map((i, n) => <li key={n} className={issueTone(i)}>
-        <CircleAlert size={14}/><div><span>{i.message}</span>
-          {i.stop && i.options.length > 0 && <div className={styles.options}>{i.options.map(o =>
-            <button key={o} type="button" disabled={busy} onClick={() => onPick(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
-        </div>
-      </li>)}
+      {reading.issues.map((i, n) => {
+        const sev = severity(i);
+        return <li key={n} className={TONE[sev]} data-severity={sev}>
+          {sev === "info" ? <Info size={14}/> : <CircleAlert size={14}/>}<div><span>{i.message}</span>
+            {sev === "block" && i.options.length > 0 && <div className={styles.options}>{i.options.slice(0, 3).map(o =>
+              <button key={o} type="button" disabled={busy} onClick={() => onPick(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
+          </div>
+        </li>;
+      })}
     </ul>}
     {need && !reading.blocking && <p className={styles.need}>Data needed: {need.summary}</p>}
     {editing ? <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (text.trim().length >= 3) {onCorrect(text.trim()); setEditing(false); setText("");}}}>
@@ -177,24 +189,27 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       <LoaderCircle className={styles.spin} size={16}/> Opening the data for the full analysis…</p></section>;
   }
   if (answer.status === "missing") {
+    const layers = layersOf(answer);
     return <section className={styles.missing} aria-label="What is missing" data-testid="missing">
-      <p className={styles.line}>{answer.line}</p>
-      {answer.options.length > 0 && <div className={styles.eyebrow}>Try a more specific question</div>}
-      {answer.options.length > 0 && <div className={styles.options}>{answer.options.map(o =>
-        <button key={o} type="button" disabled={busy} onClick={() => onOffer(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
-      {answer.tried.length > 0 && <p className={styles.small}>Tried: {answer.tried.join(" · ")}. Needed: {answer.need}.</p>}
+      <div className={styles.eyebrow}><SearchX size={13}/> Not found yet</div>
+      <p className={styles.line}>{layers.headline}</p>
+      <FactChips found={layers.found} notFound={layers.not_found}/>
+      <Suggestion text={layers.suggestion} busy={busy} onAsk={onOffer}/>
+      <Searched items={layers.searched}/>
       <div className={styles.links}>
         <Link href="/text"><Table2 size={14}/> Paste your own table</Link>
         <Link href={"/discover?q=" + encodeURIComponent((reading?.restatement || question).slice(0,400))}>Find sources for this question <ArrowUpRight size={13}/></Link>
       </div>
     </section>;
   }
+  const layers = layersOf(answer);
   const chart = view ? view.chart : answer.chart;
   const table = view ? view.table : answer.table;
   const receipts = [...(answer.receipts ?? []), ...(source?.web?.receipts ?? [])]
     .filter((r, i, all) => !r.run_id || all.findIndex(k => k.run_id === r.run_id) === i);
   const evidence = Boolean(answer.source || answer.references?.length || answer.quotes?.length || receipts.length);
-  const shape = {chart: Boolean(chart), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
+  const explore = !view && answer.data && canExplore(answer.data, answer.chart?.kind) ? answer.data : null;
+  const shape = {chart: Boolean(chart || explore), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
   const link = (url?: string | null) => {
     if (!url) return null;
     try {const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password ? u.href : null;}
@@ -206,12 +221,15 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
         <div className={styles.eyebrow}>{answer.kind === "clarify" ? <CircleAlert size={13}/> : <Check size={13}/>}
           {answer.kind === "clarify" ? "Clarification needed" : "Quick answer"}
           {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>
-        <p className={`${styles.line} ${adjustStyles.fresh}`} key={view?.line ?? "base"}>{view ? view.line : answer.line}</p>
+        <p className={`${styles.line} ${adjustStyles.fresh}`} key={view?.line ?? "base"}>{view ? view.line : layers.headline}</p>
+        {!view && <FactChips notFound={layers.not_found}/>}
         {view && view.labels.length > 0 && <div className={adjustStyles.changes}>{view.labels.map((l, i) =>
           <span key={i} className={styles.chip}>{l}</span>)}</div>}
         {view?.note && <p className={styles.small}>{view.note}</p>}
       </>,
-      Visualization: chart && <QuickChart chart={chart}/>,
+      Visualization: explore
+        ? <Explorer data={explore} chartKind={answer.chart?.kind} analysis={answer.analysis} busy={busy} onAsk={onOffer}/>
+        : chart && <QuickChart chart={chart}/>,
       Observations: table && <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
         <div style={{overflowX:"auto"}}><table cellPadding={6}>
@@ -229,6 +247,7 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
           {answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11}/></a> : r.title}</p>)}
         </details>}
         {!!receipts.length && <details className={styles.small}><summary>Monid evidence receipts ({receipts.length})</summary><ReceiptTrail receipts={receipts}/></details>}
+        {!view && <Searched items={layers.searched}/>}
       </>,
       Limitations: <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>,
     }}/>

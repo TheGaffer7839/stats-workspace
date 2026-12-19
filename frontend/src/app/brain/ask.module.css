@@ -91,3 +91,40 @@
 .issueSoft{background:#f5f5f9;color:#535a6d}
 .issueHard{background:#fff6e8;color:#795318}
 .error{background:#fff;border:1px solid #eed7ce;padding:14px;border-radius:12px}
+
+/* ---- Calm, layered answers (owner notes 7-8): nothing looks like an error unless it is one ---- */
+.missing{background:#fff;border-color:#e2e3ec;box-shadow:0 6px 24px #21243808;padding:clamp(16px,2vw,26px)}
+.missing .eyebrow{color:#6d7186}
+.missing .line{font-size:clamp(18px,2vw,24px);line-height:1.3;letter-spacing:-.03em;margin-bottom:4px}
+.facts{list-style:none;margin:10px 0 2px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.facts li{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:999px;padding:4px 11px;animation:rise .4s ease both}
+.factFound{background:#edf7f1;color:#2b6a49}
+.factMissing{background:#f4f4f8;color:#5b6074;border:1px dashed #d3d5e0}
+.factMissing span{font-weight:500;color:#8b90a1}
+.suggest{display:inline-flex;align-items:center;gap:8px;margin-top:14px;border:1px solid #e3e0f5;background:linear-gradient(160deg,#fff,#f7f5ff);color:var(--ink);
+  border-radius:14px;padding:9px 13px;font-size:13px;font-weight:560;text-align:left;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s,border-color .25s}
+.suggest span{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);white-space:nowrap}
+.suggest svg{color:var(--accent);flex:none;transition:transform .25s}
+.suggest:hover:not(:disabled){transform:translateY(-2px);border-color:#c9c1f2;box-shadow:0 10px 22px #4b40b31a}
+.suggest:hover:not(:disabled) svg{transform:translateX(3px)}
+.searched{margin-top:12px;font-size:12px;color:var(--muted)}
+.searched summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;color:#6d7186;list-style:none;padding:4px 0}
+.searched summary::-webkit-details-marker{display:none}
+.searched summary:hover{color:var(--accent)}
+.searched ul{margin:6px 0 0;padding:10px 14px 10px 28px;background:#f8f8fb;border-radius:12px;display:grid;gap:4px;line-height:1.5;animation:rise .3s ease both}
+.searched a{color:var(--accent);font-weight:600}
+.missing .links{margin-top:14px;font-size:12px}
+.missing .links a{color:#6d7186}
+.missing .links a:hover{color:var(--accent)}
+/* Reading: info is just how the question was read; only warnings and blocks get a box. */
+.issueInfo{background:transparent;color:#5f6578;padding:2px 2px!important}
+.issueInfo>svg{color:#9a9fb2}
+.issueSoft{background:#f4f3fb;color:#4c4f6a}
+.issueHard{background:#faf6ee;color:#6d5223;border:1px solid #efe4cf}
+.assume{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;margin:12px 0 0;font-size:13px;color:#4f5468}
+.assume>svg{color:#8f86de;flex:none}
+.assume b{font-weight:650;color:var(--ink)}
+.assume button{border:0;background:transparent;color:var(--accent);font-size:12.5px;font-weight:650;padding:0;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#c9c1f2}
+/* Not found: only the label is red, the card stays calm. Answered: green. */
+.missing .eyebrow{color:#c23b3b}
+.answer .eyebrow{color:#2f7d55}
