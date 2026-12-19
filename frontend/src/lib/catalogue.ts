@@ -161,6 +161,12 @@ export const catalogue = {
     sessionId?: string | null,
     numeric?: string
   ): Promise<CatalogueFetchResponse> {
+    if (entryId === "football-pl-2015-16" && Object.keys(params).length === 0 &&
+        sessionId == null && (numeric == null || numeric === "share")) {
+      return catalogueJson<CatalogueFetchResponse>("/demo/football/open", {
+        method: "POST", body: JSON.stringify({}),
+      });
+    }
     return catalogueJson<CatalogueFetchResponse>("/catalogue/fetch", {
       method: "POST",
       body: JSON.stringify({
@@ -180,8 +186,8 @@ export const catalogue = {
     hi?: number | null;
     filter_column?: string;
     filter_value?: string;
-  }): Promise<CatalogueGrid> {
-    return catalogueJson<CatalogueGrid>("/catalogue/analyze", {
+  }, pinnedFootball = false): Promise<CatalogueGrid> {
+    return catalogueJson<CatalogueGrid>(pinnedFootball ? "/demo/football/analyze" : "/catalogue/analyze", {
       method: "POST",
       body: JSON.stringify(payload),
     });

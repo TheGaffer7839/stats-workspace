@@ -745,3 +745,139 @@ def test_club_goal_ranking_uses_both_venues_and_no_player_table(tmp_path, monkey
     answer = client.post("/brain/answer", json={"source_id":found["source_id"]}).json()
     assert "Red" in answer["line"] and answer["chart"]["value"] == "5"
     assert answer["chart"]["table"]["rows"] == [["Red",5],["Green",3]]
+
+def test_web_comparison_reads_distinct_rows_not_one_cell_for_both():
+    item = Interpretation.model_validate(reading(
+        comparison="versus", measure="annual price",
+        entities=[{"name": "JioHotstar Super", "kind": "product", "status": "real"},
+                  {"name": "Amazon Prime", "kind": "product", "status": "real"},
+                  {"name": "India", "kind": "country", "status": "real"}]))
+    question = "Compare JioHotstar Super and Amazon Prime in India"
+    cand = {"title": "Plans", "url": "https://example.org/plans",
+            "rows": [["Plan", "Published price"],
+                     ["JioHotstar Super", "₹149 per month or ₹1,099 per year"],
+                     ["Amazon Prime", "₹1,499 per year"]]}
+    llm = Scripted(point={"found": "table", "candidate": 0, "row": 1,
+                          "column": "Published price", "sentence": "Both cost {value}."})
+    fact = quick.web_fact(llm, item, question, [cand], [])
+    assert fact["line"] == ("Published price: JioHotstar Super — ₹149 per month or ₹1,099 per year; "
+                            "Amazon Prime — ₹1,499 per year.")
+    assert fact["candidate"] == 0 and fact["evidence"] == fact["line"]
+    assert quick.web_fact(llm, item, question, [{**cand, "rows": cand["rows"][:2]}], []) is None
+    duplicate = {**cand, "rows": cand["rows"] + [["Amazon Prime", "₹2,000 per year"]]}
+    assert quick.web_fact(llm, item, question, [duplicate], []) is None
+    missing = {**cand, "rows": [cand["rows"][0], cand["rows"][1], ["Amazon Prime", ""]]}
+    assert quick.web_fact(llm, item, question, [missing], []) is None
+
+
+def test_web_comparison_requires_all_subjects_and_verbatim_passage():
+    item = Interpretation.model_validate(reading(
+        comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
+                                       {"name": "Beta", "kind": "product", "status": "real"},
+                                       {"name": "Gamma", "kind": "product", "status": "real"}]))
+    cand = {"title": "T", "url": "https://example.org", "rows": [
+        ["Item", "Price"], ["Alpha", "$10"], ["Beta", "$20"]]}
+    llm = Scripted(point={"found": "table", "candidate": 0, "row": 1, "column": "Price",
+                          "sentence": "All cost {value}."})
+    assert quick.web_fact(llm, item, "Compare Alpha, Beta and Gamma", [cand], []) is None
+    quote = "Alpha costs $10 and Beta costs $20; Gamma costs $30."
+    docs = [{"title": "T", "url": "https://example.org", "text": quote}]
+    llm = Scripted(point={"found": "passage", "passage": 0, "quote": quote, "sentence": "All cost {value}."})
+    assert quick.web_fact(llm, item, "Compare Alpha, Beta and Gamma", [], docs)["line"] == quote
+    llm = Scripted(point={"found": "passage", "passage": 0, "quote": "Alpha costs $10", "sentence": "All cost {value}."})
+    assert quick.web_fact(llm, item, "Compare Alpha, Beta and Gamma", [], docs) is None
+
+
+def test_numeric_versus_does_not_return_a_single_matched_subject():
+    item = Interpretation.model_validate(reading(
+        comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
+                                       {"name": "Beta", "kind": "product", "status": "real"}]))
+    frame = pd.DataFrame({"Item": ["Alpha", "Other"], "Price": [10, 20]})
+    assert quick.frame_fact(frame, {}, item, "Price") is None
+
+def test_numeric_versus_requires_all_distinct_subjects():
+    entities = [{"name": name, "kind": "product", "status": "real"} for name in ("Alpha", "Beta", "Gamma")]
+    item = Interpretation.model_validate(reading(comparison="versus", entities=entities))
+    frame = pd.DataFrame({"Item": ["Alpha", "Beta", "Other"], "Price": [10, 20, 30]})
+    assert quick.frame_fact(frame, {}, item, "Price") is None
+    item = Interpretation.model_validate(reading(comparison="versus", entities=entities[:2]))
+    fact = quick.frame_fact(frame, {}, item, "Price")
+    assert fact["kind"] == "versus" and "Alpha" in fact["line"] and "Beta" in fact["line"]
+    aliases = [{"name": name, "kind": "product", "status": "real"} for name in ("Alpha", "Alpha Plan")]
+    item = Interpretation.model_validate(reading(comparison="versus", entities=aliases))
+    frame = pd.DataFrame({"Item": ["Alpha Plan", "Other"], "Price": [10, 20]})
+    assert quick.frame_fact(frame, {}, item, "Price") is None
+
+def test_reader_comparison_requires_each_subject_and_preserves_separate_values(monkeypatch):
+    from brain import reader
+    item = Interpretation.model_validate(reading(
+        comparison="versus", entities=[{"name": "Alpha", "kind": "product", "status": "real"},
+                                       {"name": "Beta", "kind": "product", "status": "real"}]))
+    docs = [{"text": "Alpha costs 10 dollars.", "title": "Alpha", "url": "https://example.org/a"},
+            {"text": "Beta costs 20 dollars.", "title": "Beta", "url": "https://example.org/b"}]
+    rows = reader.verify([reader.Row(item="Alpha", value="10", unit="dollars", quote=docs[0]["text"], page=0),
+                          reader.Row(item="Beta", value="20", unit="dollars", quote=docs[1]["text"], page=1)], docs)
+    assert len(rows) == 2
+    monkeypatch.setattr(reader, "retrieve", lambda *a: (docs, ["Monid"]))
+    monkeypatch.setattr(reader, "read", lambda *a: rows[:1])
+    assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
+    monkeypatch.setattr(reader, "read", lambda *a: rows)
+    monkeypatch.setattr(reader, "structured", lambda *a: pytest.fail("comparison must not be rewritten"))
+    result = reader.answer(None, "Compare Alpha and Beta", item, None)
+    assert result["status"] == "answered"
+    assert result["line"] == "“Alpha costs 10 dollars.” “Beta costs 20 dollars.”"
+    qualified = [{**rows[0], "quote": "Alpha Family costs 10 dollars."}, rows[1]]
+    monkeypatch.setattr(reader, "read", lambda *a: qualified)
+    qualified_result = reader.answer(None, "Compare Alpha and Beta", item, None)
+    assert "Alpha Family costs 10 dollars." in qualified_result["line"]
+    assert qualified_result["table"]["columns"] == ["quote", "source"]
+    assert qualified_result["table"]["rows"][0][0] == "Alpha Family costs 10 dollars."
+    monkeypatch.setattr(reader, "read", lambda *a: rows + [rows[0]])
+    assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
+    mixed = [{**rows[0], "quote": "Alpha costs 10 dollars and Beta costs 20 dollars."}, rows[1]]
+    monkeypatch.setattr(reader, "read", lambda *a: mixed)
+    assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
+
+def test_partial_reader_defers_to_grounded_comparison_table(tmp_path, monkeypatch):
+    import brain.source as src
+    from brain import reader
+    question = "Compare Alpha and Beta prices"
+    readout = reading(restatement=question, comparison="versus", measure="price",
+                      entities=[{"name": "Alpha", "kind": "product", "status": "real"},
+                                {"name": "Beta", "kind": "product", "status": "real"}],
+                      need={"row": "product", "columns": ["item", "price"]})
+    llm = Scripted(readout, choice={"covers": "no"},
+                   point={"found": "table", "candidate": 0, "row": 1, "column": "Price",
+                          "sentence": "Both cost {value}."})
+    llm.script["Select one matching catalogue"] = {"entry_id": "", "columns": []}
+    cand = {"title": "Prices", "url": "https://example.org/prices", "table": "1", "score": 3, "reasons": [],
+            "rows": [["Item", "Price"], ["Alpha", "$10/year"], ["Beta", "$20/year"]]}
+    monkeypatch.setattr(src, "web_candidates", lambda *a, **k: {
+        "query": question, "tried": ["web"], "receipts": [], "candidates": [cand], "documents": []})
+    monkeypatch.setattr(reader, "answer", lambda *a, **k: {"status": "missing", "tried": ["reader"]})
+    client = app(tmp_path, llm)
+    read = client.post("/brain/interpret", json={"question": question}).json()
+    found = client.post("/brain/source", json={"question": question, "reading": read["reading"],
+                                                "decision_id": read["decision_id"]}).json()
+    assert "source_id" in found, found
+    answer = client.post("/brain/answer", json={"source_id": found["source_id"]}).json()
+    assert answer["status"] == "answered"
+    assert answer["line"] == "Price: Alpha — $10/year; Beta — $20/year."
+
+def test_comparison_ignores_only_redundant_inferred_parent():
+    from brain import quick
+    item = Interpretation.model_validate(reading(
+        comparison="versus", entities=[{"name": "Alpha Family", "kind": "product", "status": "real"},
+                                        {"name": "Alpha", "kind": "product", "status": "real"},
+                                        {"name": "Beta", "kind": "product", "status": "real"},
+                                        {"name": "India", "kind": "country", "status": "real"}]))
+    question = "Compare Alpha Family and Beta in India"
+    assert [e.name for e in quick._comparison_entities(item, question)] == ["Alpha Family", "Beta"]
+    cand = {"title": "Prices", "url": "https://example.org", "rows": [
+        ["Item", "Price"], ["Alpha Family", "$10"], ["Beta", "$20"]]}
+    fact = quick._table_comparison(item, question, cand, "Price")
+    assert fact and fact["value"] == "$10; $20"
+    assert "Alpha Family" in fact["line"] and "Beta" in fact["line"]
+    explicit = "Compare Alpha, Alpha Family, and Beta in India"
+    assert [e.name for e in quick._comparison_entities(item, explicit)] == ["Alpha Family", "Alpha", "Beta"]
+    assert quick._table_comparison(item, explicit, cand, "Price") is None

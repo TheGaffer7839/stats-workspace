@@ -37,8 +37,8 @@ class PublicDemoGuard:
     quota. An edge rate limiter and request timeout are still required in production.
     """
 
-    def __init__(self, app, *, quota, read, write):
-        self.app, self.quota, self.read, self.write = app, quota, read, write
+    def __init__(self, app, *, quota, pinned_quota, read, write):
+        self.app, self.quota, self.pinned_quota, self.read, self.write = app, quota, pinned_quota, read, write
 
     async def __call__(self, scope, receive, send):
         from starlette.responses import JSONResponse
@@ -52,7 +52,8 @@ class PublicDemoGuard:
         path, method = scope["path"], scope["method"]
         if method == "GET" and self.read.fullmatch(path):
             return await self.app(scope, receive, send)
-        if method != "POST" or not self.write.fullmatch(path):
+        pinned = path in ("/demo/football/open", "/demo/football/analyze")
+        if method != "POST" or not (pinned or self.write.fullmatch(path)):
             return await reject(403, "This route is disabled in the public demo.")
         limit = 10 * 1024 * 1024 if path == "/datasets" else 16384
         lengths = [value for name, value in scope["headers"] if name.lower() == b"content-length"]
@@ -65,9 +66,11 @@ class PublicDemoGuard:
                 return await reject(400, "Invalid request length.")
             if length > limit:
                 return await reject(413, "Request too large for the demo.")
-        if not self.quota.allow():
-            return await reject(429, "Demo allowance is exhausted for this hour. Try a saved investigation.",
-                                {"Retry-After": "60"})
+        quota = self.pinned_quota if pinned else self.quota
+        if not quota.allow():
+            detail = ("Pinned demo allowance is exhausted for this hour." if pinned else
+                      "Demo allowance is exhausted for this hour. Try a saved investigation.")
+            return await reject(429, detail, {"Retry-After": "60"})
 
         body = bytearray()
         while True:

@@ -206,6 +206,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
 
     if public_demo:
         quota = DemoQuota(positive_limit(os.getenv("BREAKPOINT_EVIDENCE_HOURLY"), 80))
+        pinned_quota = DemoQuota(positive_limit(os.getenv("BREAKPOINT_PINNED_HOURLY"), 120))
         # GETs are local, deterministic reads. POSTs share one hourly allowance
         # across live evidence fetches and LLM steps; paid shopping stays out.
         read = re.compile(
@@ -219,7 +220,7 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             r"|datasets/[^/]+/(answer|followup|view)|datasets/[^/]+/advanced/(suggest|plan)|demo/students|brain/(interpret|source|answer|adjust(/open|/text|/calc)?))$"
         )
 
-        app.add_middleware(PublicDemoGuard, quota=quota, read=read, write=write)
+        app.add_middleware(PublicDemoGuard, quota=quota, pinned_quota=pinned_quota, read=read, write=write)
 
     @app.exception_handler(MonidError)
     def evidence_unavailable(request, exc):
@@ -366,6 +367,11 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             "meta": result.meta,
         }
 
+    @app.post("/demo/football/open")
+    def pinned_football_open():
+        # Fixed local snapshot; no caller-selected source, session, or provider.
+        return catalogue_fetch(CatalogueFetch(entry_id="football-pl-2015-16"))
+
     @app.post("/catalogue/analyze")
     def catalogue_analyze(body: CatalogueAnalyze):
         ds = store.dataset(body.dataset_id)
@@ -391,6 +397,24 @@ def create_app(path=None, llm_client=None, monid_client=None, http_client=None):
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/demo/football/analyze")
+    def pinned_football_analyze(body: CatalogueAnalyze):
+        # This lower-cost path cannot analyze arbitrary uploads or call a provider.
+        if (body.numeric, body.group, body.outcome) != ("share", "opponent_tier", "won"):
+            raise HTTPException(422, "This path only analyzes the pinned football snapshot.")
+        if not ((body.lo is None and body.hi is None) or
+                (body.lo is not None and body.hi is not None and 0 <= body.lo < body.hi <= 100)):
+            raise HTTPException(422, "Invalid pinned football range.")
+        result = fetch_entry("football-pl-2015-16", {}, app.state.http)
+        df = pd.DataFrame(result.rows, columns=result.columns)
+        if store.dataset(body.dataset_id)["file"] != to_csv_bytes(df):
+            raise HTTPException(422, "Dataset does not match the pinned football snapshot.")
+        choices = set(df["opponent_tier"].dropna().astype(str))
+        if not ((body.filter_column is None and body.filter_value is None) or
+                (body.filter_column == "opponent_tier" and body.filter_value in choices)):
+            raise HTTPException(422, "Invalid pinned football filter.")
+        return catalogue_analyze(body)
 
     @app.post("/datasets/{id}/advanced/suggest")
     def advanced_suggest(id: str, body: advanced.SuggestRequest | None = None):

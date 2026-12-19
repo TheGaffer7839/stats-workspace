@@ -334,9 +334,19 @@ def calculate(plan, question, parts=()):
         rows.append([key, step.label, f"{op} {step.a} {step.b}".strip(), str(result)])
     final = values.get(f"s{len(rows)}")
     supplied = [Decimal(n.replace(",", "")) for n in NUMBER.findall(question)]
-    if final is not None and supplied and min(supplied) >= 0:
-        # Positive inputs cannot give a negative or vanishing result in an everyday sum: a step
-        # used the wrong earlier result (e.g. the rate alone where 1 + rate was needed).
+    signed_steps = set()
+    for i, step in enumerate(plan.steps, 1):
+        operands = [step.a] if step.op in ("ceil", "floor", "absolute") else [step.a, step.b]
+        if step.op == "subtract" or any(
+            numeric_text(token.strip("{}")) in signed_steps for token in operands
+        ):
+            signed_steps.add(f"s{i}")
+    signed = f"s{len(rows)}" in signed_steps
+    if final is not None and supplied and min(supplied) >= 0 and not signed:
+        # Without a subtraction feeding this result, positive inputs cannot give a negative or
+        # vanishing result in an everyday sum: a step used the wrong earlier result
+        # (e.g. the rate alone where 1 + rate was needed). An explicit difference may
+        # legitimately be zero or signed in either direction.
         if final < 0 or (final != 0 and abs(final) < Decimal("1e-6")):
             raise ValueError(
                 f"Implausible result {final:.4g} from positive inputs; check every step uses the right "

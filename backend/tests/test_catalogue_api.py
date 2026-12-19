@@ -354,3 +354,35 @@ def test_catalogue_weather_measure_is_selected_and_validated(tmp_path):
     assert response.status_code == 200, response.text
     assert response.json()["analysis"]["numeric"] == "precipitation_sum"
     assert client.post("/catalogue/fetch", json={**request, "numeric": "date"}).status_code == 422
+
+def test_pinned_demo_survives_live_quota_without_opening_general_routes(tmp_path, monkeypatch):
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("BREAKPOINT_EVIDENCE_HOURLY", "1")
+    monkeypatch.setenv("BREAKPOINT_PINNED_HOURLY", "8")
+    app = create_app(tmp_path / "pinned.sqlite3", llm_client=Boom(), http_client=no_net)
+    fake = app.state.store.upload(b"share,won,opponent_tier\n50,1,Top 6\n", None)
+    client = TestClient(app)
+    assert client.post("/catalogue/fetch", json={"entry_id": "football-pl-2015-16"}).status_code == 200
+    assert client.post("/catalogue/fetch", json={"entry_id": "fx-frankfurter"}).status_code == 429
+    opened = client.post("/demo/football/open", json={})
+    assert opened.status_code == 200, opened.text
+    snap = opened.json()
+    body = {"dataset_id": snap["dataset_id"], "numeric": "share", "group": "opponent_tier", "outcome": "won", "filter_column": "opponent_tier", "filter_value": "Top 6", "lo": 40, "hi": 64}
+    filtered = client.post("/demo/football/analyze", json=body)
+    assert filtered.status_code == 200, filtered.text
+    expected = next(g["n"] for g in snap["analysis"]["points"][0]["groups"] if g["label"] == "Top 6")
+    assert filtered.json()["n"] == expected < 760
+    assert client.post("/demo/football/analyze", json={**body, "dataset_id": fake["dataset_id"]}).status_code == 422
+    assert client.post("/demo/football/analyze", json={**body, "numeric": "won"}).status_code == 422
+    assert client.post("/catalogue/analyze", json=body).status_code == 429
+    assert client.post("/evidence/search", json={"claim": "test"}).status_code == 429
+
+def test_pinned_demo_has_its_own_bounded_allowance(tmp_path, monkeypatch):
+    monkeypatch.setenv("BREAKPOINT_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("BREAKPOINT_EVIDENCE_HOURLY", "1")
+    monkeypatch.setenv("BREAKPOINT_PINNED_HOURLY", "2")
+    client = TestClient(create_app(tmp_path / "pinned-limit.sqlite3", llm_client=Boom(), http_client=no_net))
+    assert client.post("/demo/football/open", json={}).status_code == 200
+    assert client.post("/demo/football/open", json={}).status_code == 200
+    assert client.post("/demo/football/open", json={}).status_code == 429
+    assert client.post("/catalogue/fetch", json={"entry_id": "football-pl-2015-16"}).status_code == 200

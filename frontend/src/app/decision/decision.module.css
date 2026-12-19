@@ -21,3 +21,6 @@
 .page .mapBuy,.mapBuy{background:#e3e8fa;color:#3a4a9c}.page .mapRepeat,.mapRepeat{background:#f9eadb;color:#895223}.page .mapTie,.mapTie{background:#eceef2;color:#596272}
 .mapSelection{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;background:#f6f7fa;border-radius:8px;padding:10px 12px;margin-top:8px;font-size:12px;color:var(--muted)}.mapSelection strong{color:var(--ink)}
 .side .routeHint{background:#eeebfa;color:#493f9d;padding:10px;border-radius:8px;font-size:12px;line-height:1.5}
+.mapHint{display:none}
+@media(max-width:700px){.panel .mapHint{display:block;margin:0 0 4px;font-size:12px;color:var(--muted)}}
+.mapTable th:first-child{position:sticky;left:0;z-index:1;background:#fff}

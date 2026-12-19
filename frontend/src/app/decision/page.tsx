@@ -61,7 +61,7 @@ export default function DecisionPage(){
  },[]);
  const currency=currencies[market];
  const refresh=()=>{setSelected(null);setQuotes([]);setSources([]);setReceipts([]);setTool(null);setStatus("")};
- const change=(v:Partial<Inputs>)=>setInputs(x=>({...x,...v}));
+ const change=(v:Partial<Inputs>)=>{setInputs(x=>({...x,...v}));setStatus(s=>s.startsWith("Saved")?"Unsaved changes · save to keep this version":s)};
  function addQuotes(incoming:Quote[]){
    setQuotes(old=>{
      const all=[...incoming.filter(q=>compatible(q,market)&&relevantPrice(query,q)),...old].sort((a,b)=>Number(b.provenance==="shopping")-Number(a.provenance==="shopping"));
@@ -137,7 +137,7 @@ export default function DecisionPage(){
   <a className="bp-skip" href="#decision-content">Skip to decision</a>
   <header className={styles.top}><Brand/><nav><Link href="/"><ArrowLeft size={15}/> New question</Link><Link href="/investigate">Investigations</Link><Link href="/lab">Analysis lab <ExternalLink size={13}/></Link></nav></header>
   <div className={styles.shell}>
-   <aside className={styles.side}><span className={styles.kicker}>Decision workspace</span><h1>Buy it once.<br/>Or keep paying?</h1><p>Find a price or enter your own quote, then see exactly how much you would need to use it.</p>
+   <aside className={styles.side}><span className={styles.kicker}>Decision workspace</span><h1>Buy it once.<br/> Or keep paying?</h1><p>Find a price or enter your own quote, then see exactly how much you would need to use it.</p>
     <form onSubmit={e=>{e.preventDefault();void search()}}>
      <label htmlFor="product">What are you considering?</label>
      <textarea id="product" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} name="product" autoComplete="off" rows={3} maxLength={200} required value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);refresh()}}/>

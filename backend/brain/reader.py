@@ -353,6 +353,25 @@ def _fallback(rows: list[dict]) -> str:
     return "; ".join(f"{r['item']}: {r['value']}" + (f" ({r['date']})" if r["date"] else "") for r in rows[:4]) + "."
 
 
+def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> list[dict]:
+    """Require a separately grounded, unambiguous value for every named subject."""
+    from . import quick
+    entities = quick._comparison_entities(item, question)
+    if len(entities) < 2 or any(not quick._words(e.name) for e in entities):
+        return []
+    found = []
+    for entity in entities:
+        hits = [r for r in rows if quick.exact(entity.name, r["item"])]
+        if len(hits) != 1:
+            return []
+        row = hits[0]
+        words = " " + " ".join(quick._words(row["quote"])) + " "
+        if any((" " + " ".join(quick._words(e.name)) + " " in words) != (e is entity) for e in entities):
+            return []
+        found.append(row)
+    return found
+
+
 def answer(client, question: str, item: Interpretation, http, monid=None) -> dict | None:
     docs, tried = retrieve(client, question, item, http, monid)
     if not docs:
@@ -360,18 +379,30 @@ def answer(client, question: str, item: Interpretation, http, monid=None) -> dic
     rows = read(client, question, item, docs)
     if not rows:
         return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs]}
-    allowed = set().union(*(_numbers(r["value"] + " " + r["quote"] + " " + r["date"]) for r in rows)) | _numbers(question)
-    line = None
-    try:
-        said = structured(client, Say, SAY, {"question": question, "rows": [
-            {k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
-        if said and _numbers(said) <= allowed:
-            line = said
-    except ProviderError:
-        pass
-    line = line or _fallback(rows)
+    if item and item.comparison == "versus":
+        rows = _comparison_rows(item, question, rows)
+        if not rows:
+            return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs]}
+        # Keep source qualifiers and scope; do not reduce a quote to a relabelled value.
+        line = " ".join("“" + r["quote"] + "”" for r in rows)
+    else:
+        allowed = set().union(*(_numbers(r["value"] + " " + r["quote"] + " " + r["date"]) for r in rows)) | _numbers(question)
+        line = None
+        try:
+            said = structured(client, Say, SAY, {"question": question, "rows": [
+                {k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
+            if said and _numbers(said) <= allowed:
+                line = said
+        except ProviderError:
+            pass
+        line = line or _fallback(rows)
     first = rows[0]
-    table_rows = [[r["item"], r["date"], r["value"], r["unit"], r["title"]] for r in rows[:12]]
+    if item and item.comparison == "versus":
+        table_columns = ["quote", "source"]
+        table_rows = [[r["quote"], r["title"]] for r in rows[:12]]
+    else:
+        table_columns = ["item", "date", "value", "unit", "source"]
+        table_rows = [[r["item"], r["date"], r["value"], r["unit"], r["title"]] for r in rows[:12]]
     receipts = []
     for doc in docs:
         for receipt in doc.get("receipts", []):
@@ -382,5 +413,5 @@ def answer(client, question: str, item: Interpretation, http, monid=None) -> dic
             "quotes": [{"quote": r["quote"][:300], "url": r["url"], "title": r["title"]} for r in rows[:8]],
             "source": {"name": first["title"], "url": first["url"]},
             "offers": [], "caveats": [f"Read from {len({r['url'] for r in rows})} page(s); extracted values were checked against source text; check the scope and context."],
-            "table": {"columns": ["item", "date", "value", "unit", "source"], "rows": table_rows},
+            "table": {"columns": table_columns, "rows": table_rows},
             "rows": rows, "tried": tried, "next": None}

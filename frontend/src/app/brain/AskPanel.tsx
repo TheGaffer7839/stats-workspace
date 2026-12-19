@@ -75,7 +75,10 @@ export function useAsk() {
     controller.current = ctl;
     const current = () => isAskCurrent(controller.current, ctl);
     const update = (fn: (s: AskState) => AskState) => {if (current()) setState(fn);};
-    const onStep = (e: StepEvent) => update(s => ({...s, steps: {...s.steps, [e.step]: e}}));
+    const onStep = (e: StepEvent) => {
+      if (e.state === "active") lifetime.startStage(e.step);
+      update(s => ({...s, steps: {...s.steps, [e.step]: e}}));
+    };
     setState({...EMPTY, question: r.question, busy: true});
     const onAbort = () => {
       if (controller.current !== ctl) return;
@@ -251,14 +254,15 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
 }
 
 /** Real progress only: do not imply an answer is complete before it arrives. */
-function Working({steps}:{steps:AskState["steps"]}){
+export function Working({steps}:{steps:AskState["steps"]}){
   const [elapsed,setElapsed]=useState(0);
   useEffect(()=>{const start=Date.now();const timer=setInterval(()=>setElapsed(Math.floor((Date.now()-start)/1000)),1000);return ()=>clearInterval(timer);},[]);
-  const step=Object.values(steps).reverse().find(s=>s.state==="active");
+  const step = Object.values(steps).reverse().find(s => s.state === "active");
+  const completed = Object.values(steps).filter(s => s.state === "done");
   return <div className={styles.working} role="status">
     <span className={styles.workingIcon}><LoaderCircle className={styles.spin} size={18}/></span>
-    <div><strong>{step?.label??"Starting investigation"}</strong><small>{elapsed>=15?"Checking sources can take a little longer. You can stop at any time.":"The answer will appear here as soon as it is ready."}</small></div>
-    <time>{elapsed}s</time>
+    <div><strong>{step?.label ?? "Starting investigation"}</strong><small>{elapsed >= 15 ? "This step can take a little longer. You can stop at any time." : "The answer will appear here as soon as it is ready."}</small>{completed.length > 0 && <small>Completed: {completed.map(s => s.label).join(" · ")}</small>}</div>
+    <time aria-hidden="true">{elapsed}s</time>
   </div>;
 }
 

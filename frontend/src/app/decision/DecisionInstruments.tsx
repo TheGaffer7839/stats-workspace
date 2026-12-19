@@ -11,7 +11,7 @@ function useDecision(){const value=useContext(DecisionContext);if(!value)throw E
 export function OutcomeView(){
  const {inputs,currency}=useDecision(),r=calculate(inputs),f=(n:number)=>currencyText(n,currency);
  return <section className={styles.outcome} aria-live="polite">
-  <span className={styles.kicker}>At {inputs.months} months</span>
+  <span className={styles.kicker}>At {inputs.months} {inputs.months===1?"month":"months"}</span>
   <h2>{r.leader==="buy"?"Buying costs less":r.leader==="repeat"?"Paying per use costs less":"Both cost the same"}</h2>
   <div className={styles.big}>{f(Math.abs(r.gap))}</div><p>{r.leader==="tie"?"Difference":"Potential cost difference"}</p>
   <div className={styles.outcomeRow}><span>Buy & operate</span><strong>{f(r.buy)}</strong></div>
@@ -40,7 +40,7 @@ export function CostLinesView(){
  const X=(m:number)=>55+m/horizon*460,Y=(n:number)=>156-n/max*132;
  const path=(key:"buy"|"repeat")=>values.map((v,i)=>(i?"L":"M")+X(i)+" "+Y(v[key])).join(" ");
  return <section className={styles.panel}>
-  <div className={styles.panelHeader}><div><span className={styles.kicker}>Sensitivity</span><h2>When do the costs cross?</h2></div><strong>{result.firstWin===null?"Never":result.firstWin+" mo"}</strong></div>
+  <div className={styles.panelHeader}><div><span className={styles.kicker}>Sensitivity</span><h2>When does buying first cost less?</h2></div><strong>{result.firstWin===null?"Never":result.firstWin+" mo"}</strong></div>
   <div className={styles.legend}><span><i style={{background:"#5b4fe9"}}/>Buy & operate</span><span><i style={{background:"#d28b38"}}/>Pay per use</span></div>
   <svg viewBox="0 0 545 183" className={styles.chart} role="img" aria-label="Total projected costs by month, including purchase cost">
    {[0,.25,.5,.75,1].map(t=><g key={t}><path d={`M55 ${Y(max*t)}H515`} stroke="#e6e7ed"/><text x="48" y={Y(max*t)+3} textAnchor="end" fontSize="9" fill="#6b7280">{currencyText(Math.round(max*t),currency)}</text></g>)}
@@ -63,7 +63,8 @@ export function ScenarioMapView(){
   <div className={styles.panelHeader}><div><span className={styles.kicker}>Usage × duration</span><h2>Where does buying make sense?</h2></div><Grid3X3 size={21}/></div>
   <p>Select any scenario to update the entire decision. Each cell shows the cheaper option and the projected cost difference.</p>
   <div className={styles.mapLegend}><span><i className={styles.mapBuy}/> Buy</span><span><i className={styles.mapRepeat}/> Pay per use</span><span><i className={styles.mapTie}/> Tie</span></div>
-  <div className={styles.mapScroll} tabIndex={0} role="region" aria-label="Scrollable decision scenario map">
+    <p className={styles.mapHint}>Scroll horizontally if needed →</p>
+   <div className={styles.mapScroll} tabIndex={0} role="region" aria-label="Scrollable decision scenario map">
    <table className={styles.mapTable}><caption className="sr-only">Projected cost differences by monthly usage and months of ownership</caption>
     <thead><tr><th scope="col">Uses / mo</th>{months.map(m=><th key={m} scope="col">{m} mo</th>)}</tr></thead>
     <tbody>{rows.map(row=><tr key={row.uses}><th scope="row">{row.uses}</th>{row.cells.map(cell=>{
@@ -73,12 +74,12 @@ export function ScenarioMapView(){
     })}</tr>)}</tbody>
    </table>
   </div>
-  <div className={styles.mapSelection}><span>Selected scenario</span><strong>{inputs.uses} uses/mo · {inputs.months} months</strong></div>
+  <div className={styles.mapSelection}><span>Selected scenario</span><strong>{inputs.uses} uses/mo · {inputs.months} {inputs.months===1?"month":"months"}</strong></div>
  </section>
 }
 export function LimitsView(){
  const {inputs,currency,change}=useDecision(),result=calculate(inputs);
- return <section className={styles.panel}><span className={styles.kicker}>Break-even usage</span><h2>How often would you need to use it?</h2><div className={styles.limit}>{result.minimumUses===null?"No switch":result.minimumUses+" uses/mo"}</div><p>Minimum usage for the purchase to cost strictly less within {inputs.months} months. {currencyText(result.saving,currency)} monthly savings at your current usage.</p>{result.minimumUses!==null&&result.minimumUses<=120&&<button onClick={()=>change({uses:result.minimumUses!})}>Try that usage</button>}</section>
+ return <section className={styles.panel}><span className={styles.kicker}>Break-even usage</span><h2>How often would you need to use it?</h2><div className={styles.limit}>{result.minimumUses===null?"No switch":result.minimumUses+" uses/mo"}</div><p>Minimum usage for the purchase to cost strictly less within {inputs.months} {inputs.months===1?"month":"months"}. {currencyText(result.saving,currency)} monthly savings at your current usage.</p>{result.minimumUses!==null&&result.minimumUses<=120&&<button onClick={()=>change({uses:result.minimumUses!})}>Try that usage</button>}</section>
 }
 export function SourcesView(){
  const {quote,receipts,currency}=useDecision();

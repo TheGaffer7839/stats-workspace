@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {readFileSync,existsSync} from "node:fs";
+import {readFileSync,existsSync,statSync} from "node:fs";
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
@@ -19,7 +19,7 @@ function load(file){
     if(name==="@/lib/api")return {API_BASE_URL:"/api/backend"};
     if(name.startsWith("@/")||name.startsWith(".")){
       const base=name.startsWith("@/")?path.join(root,name.slice(2)):path.resolve(path.dirname(abs),name);
-      const resolved=[base,base+".ts",base+".tsx"].find(p=>existsSync(p));
+      const resolved=[base,base+".ts",base+".tsx",path.join(base,"index.ts"),path.join(base,"index.tsx")].find(p=>existsSync(p)&&statSync(p).isFile());
       if(!resolved)throw Error("Missing "+name);
       return load(resolved);
     }
@@ -66,3 +66,26 @@ assert.match(entityMarkup,/Amazon Prime has the lower effective monthly price/);
 assert.match(entityMarkup,/124.92/);
 assert.doesNotMatch(entityMarkup,/chi.square|p-value/i);
 console.log("PASS named entity OpenUI comparison and explicit billing equivalents");
+const {DecisionContext,OutcomeView,CostLinesView}=load("app/decision/DecisionInstruments.tsx");
+const tieInputs={upfront:6499,outside:6574,own:75,maintenance:0,uses:1,months:1};
+const renderDecision=(component,inputs=tieInputs)=>renderToStaticMarkup(React.createElement(DecisionContext.Provider,{value:{inputs,change:()=>{},currency:"USD",quote:null,receipts:[]}},React.createElement(component))).replace(/<[^>]*>/g,"");
+const tieOutcome=renderDecision(OutcomeView), tieChart=renderDecision(CostLinesView);
+assert.match(tieOutcome,/At 1 month/);
+assert.match(tieOutcome,/Both cost the same/);
+assert.match(tieOutcome,/Buying first wins in month 2/);
+assert.match(tieChart,/When does buying first cost less\?/);
+assert.match(tieChart,/2 mo/);
+assert.doesNotMatch(tieChart,/When do the costs cross/);
+assert.match(renderDecision(CostLinesView,{...tieInputs,outside:75}),/Never/);
+console.log("PASS decision tie labels describe first strict win");
+const {Working}=load("app/brain/AskPanel.tsx");
+const renderWorking=steps=>renderToStaticMarkup(React.createElement(Working,{steps}));
+const initialProgress=renderWorking({interpret:{step:"interpret",state:"active",label:"Understanding the question",at:0}});
+assert.match(initialProgress,/Understanding the question/);
+assert.doesNotMatch(initialProgress,/Completed:/);
+assert.match(initialProgress,/<time aria-hidden="true">0s<\/time>/);
+const laterProgress=renderWorking({interpret:{step:"interpret",state:"done",label:"Understanding the question",at:1},source:{step:"source",state:"active",label:"Finding the data",at:2}});
+assert.match(laterProgress,/Completed: Understanding the question/);
+assert.match(laterProgress,/Finding the data/);
+assert.doesNotMatch(laterProgress,/Completed:.*Finding the data/);
+console.log("PASS progress shows only completed stages and hides the ticking timer");

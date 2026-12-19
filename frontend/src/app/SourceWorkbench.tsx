@@ -21,9 +21,10 @@ export function SourceWorkbench({snap,grid}:{snap:SourceSnapshot;grid:CatalogueG
   async function apply(){
     setBusy(true);setError("");
     try{
-      const next=await catalogue.analyze({dataset_id:snap.dataset_id,numeric:metric,group:grid.group,outcome:grid.outcome,
+      const pinnedFootball=snap.entry?.id==="football-pl-2015-16"&&metric==="share"&&grid.group==="opponent_tier"&&grid.outcome==="won";
+    const next=await catalogue.analyze({dataset_id:snap.dataset_id,numeric:metric,group:grid.group,outcome:grid.outcome,
         ...(filter&&grid.group?{filter_column:grid.group,filter_value:filter}:{}),
-        ...(metric===grid.numeric?{lo:grid.min,hi:grid.max}:{})});
+        ...(metric===grid.numeric?{lo:grid.min,hi:grid.max}:{})},pinnedFootball);
       setCurrent(next);setApplied({metric,filter});setRevision(n=>n+1);
     }catch(e){setError(e instanceof Error?e.message:"Could not apply the filter.");}
     finally{setBusy(false);}

@@ -111,7 +111,7 @@ export default function Start({initial=""}:{initial?:string}) {
      <div className={styles.trust}><span>Evidence via Monid & public sources</span><span>Calculated, not guessed</span><span>OpenUI answer layouts</span></div>
     </section>
 
-    {active&&<section className={styles.answerPane} aria-label="Investigation workspace"><AskPanel flow={flow}/></section>}
+    {active&&<section className={styles.answerPane} aria-label="Investigation workspace"><AskPanel flow={{...flow,run:(r)=>{setQuestion(r.question);return flow.run(r);}}}/></section>}
     </div>
     {!active&&<>
     <section className={styles.liveExamples} aria-label="Live evidence examples">

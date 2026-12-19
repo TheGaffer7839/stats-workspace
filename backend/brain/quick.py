@@ -218,6 +218,11 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
                     return None
                 named.append((entity.name, col, hit))
                 break
+    if item.comparison == "versus":
+        required = _comparison_entities(item, item.restatement)
+        if len(named) < 2 or (len(required) >= 2 and
+                              {e.name for e in required} != {name for name, _, _ in named}):
+            return None
     key = labels[0] if labels else None
     clean = df[df[column].notna()]
     if clean.empty:
@@ -245,6 +250,9 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
             row = _latest(rows, tcol)
             values.append((name_of(row), float(row[column]), row))
         if len(values) >= 2:
+            if item.comparison == "versus" and (len(values) != len(named) or
+                    len({row.name for _, _, row in values}) != len(values)):
+                return None
             values.sort(key=lambda v: -v[1])
             (a, va, ra), (b, vb, _) = values[0], values[1]
             gap = va - vb
@@ -252,7 +260,7 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
             line += f" {a} is higher by {fmt(gap)}{unit_text}" + (f" ({fmt(100 * gap / abs(vb))}%)." if vb else ".")
             return {"line": f"{measure.capitalize()}{when(ra)} — {line}", "value": va, "kind": "versus",
                     "rows": [v[2] for v in values], "column": column}
-    if len(named) == 1 and item.comparison not in ("rank",):
+    if len(named) == 1 and item.comparison not in ("rank", "versus"):
         rows = named[0][2]
         rows = rows[rows[column].notna()]
         if rows.empty:
@@ -399,6 +407,56 @@ def _sentence(template: str, value: str, item: Interpretation, question: str, ro
     return template.replace("{value}", value).replace("{row}", row).replace("..", ".")
 
 
+def _comparison_entities(item: Interpretation, question: str):
+    named = [e for e in item.entities if e.named and e.status != "nonexistent"]
+    # An explicitly named location after "in" can scope two non-location subjects.
+    if sum(e.kind not in ("country", "region", "city") for e in named) >= 2:
+        named = [e for e in named if not (
+            e.kind in ("country", "region", "city")
+            and re.search(r"\bin\s+" + re.escape(e.name) + r"\b", question, re.I)
+        )]
+    # Ignore an inferred parent only if all mentions are inside a more specific name.
+    # A parent named separately remains a comparison subject.
+    words = [_words(e.name) for e in named]
+    question_words = _words(question)
+    spans = [[(i, i + len(w)) for i in range(len(question_words) - len(w) + 1)
+              if w and question_words[i:i + len(w)] == w] for w in words]
+    return [e for j, e in enumerate(named) if not (
+        spans[j] and any(len(words[j]) < len(words[k]) and spans[k]
+            and all(any(a <= x and y <= b for a, b in spans[k]) for x, y in spans[j])
+            for k in range(len(named)) if k != j))]
+
+def _table_comparison(item: Interpretation, question: str, cand: dict, column: str) -> dict | None:
+    """Read all named subjects from distinct, unambiguous rows, never one cell for both."""
+    entities = _comparison_entities(item, question)
+    rows = cand["rows"]
+    header = rows[0]
+    if len(entities) < 2 or any(not _words(e.name) for e in entities) or header.count(column) != 1:
+        return None
+    value_col = header.index(column)
+    for label_col in range(len(header)):
+        if label_col == value_col:
+            continue
+        found = []
+        for entity in entities:
+            hits = [(i, row) for i, row in enumerate(rows[1:41], 1)
+                    if len(row) > max(label_col, value_col) and exact(entity.name, row[label_col])]
+            if len(hits) != 1 or hits[0][0] in [i for i, _ in found]:
+                break
+            found.append(hits[0])
+        if len(found) != len(entities):
+            continue
+        pairs = [(str(row[label_col]).strip(), str(row[value_col]).strip()) for _, row in found]
+        if any(not label or not value or value.lower() in ("n/a", "na", "null", "none", "-")
+               for label, value in pairs):
+            return None
+        line = column + ": " + "; ".join(f"{label} — {value}" for label, value in pairs) + "."
+        return {"line": line, "value": "; ".join(value for _, value in pairs),
+                "evidence": line, "source": {"title": cand["title"], "url": cand["url"]},
+                "kind": "table"}
+    return None
+
+
 def web_fact(client, item: Interpretation, question: str, candidates: list[dict], documents: list[dict]) -> dict | None:
     tables = [{"candidate": i, "title": c["title"], "header": c["rows"][0],
                "rows": {str(n): r for n, r in enumerate(c["rows"][1:41], 1)}}
@@ -417,6 +475,11 @@ def web_fact(client, item: Interpretation, question: str, candidates: list[dict]
         cand = candidates[index]
         header = cand["rows"][0]
         if point.column in header and row_n is not None and 1 <= row_n < min(len(cand["rows"]), 41):
+            if item.comparison == "versus":
+                fact = _table_comparison(item, question, cand, point.column)
+                if fact:
+                    fact["candidate"] = index
+                return fact
             row = cand["rows"][row_n]
             value = row[header.index(point.column)].strip()
             if value:
@@ -430,6 +493,13 @@ def web_fact(client, item: Interpretation, question: str, candidates: list[dict]
         text = texts[passage_n]
         quote = (point.quote or "").strip()
         if quote and quote in text["text"] and re.search(r"\w", quote):
+            if item.comparison == "versus":
+                entities = _comparison_entities(item, question)
+                words = " " + " ".join(_words(quote)) + " "
+                if len(entities) < 2 or any(not _words(e.name) or " " + " ".join(_words(e.name)) + " " not in words for e in entities):
+                    return None
+                return {"line": quote, "value": quote, "evidence": quote,
+                        "source": {"title": text["title"], "url": text["url"]}, "kind": "passage"}
             # A long quote is the source's own sentence: show it as written, not inside ours.
             line = (quote[0].upper() + quote[1:]).rstrip(".") + "." if len(quote.split()) > 7 \
                 else _sentence(point.sentence, quote, item, question)
