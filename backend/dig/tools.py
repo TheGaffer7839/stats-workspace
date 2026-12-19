@@ -340,3 +340,16 @@ def fetch(result: dict, budget: Budget, timeout: float = 30) -> tuple[dict | Non
     except Exception as exc:  # noqa: BLE001
         tried.append(f"free fetch: {type(exc).__name__}")
     return None, tried
+
+
+def warm() -> None:
+    """Load the big catalogues (World Bank indicator list, OWID chart list) before the first question."""
+    for fn in (lambda: worldbank("population total"), lambda: owid("life expectancy")):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - warming is best effort
+            pass
+
+
+if os.getenv("DIG_WARM", "").lower() in ("1", "true", "yes"):
+    threading.Thread(target=warm, daemon=True).start()

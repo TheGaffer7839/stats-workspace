@@ -18,6 +18,7 @@ Success is measured by needs resolved, not by results collected.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -134,6 +135,7 @@ class Dig:
         self.opened: set[str] = set()
         self.errors: list[str] = []
         self.rounds_run = 0
+        self.lock = threading.Lock()          # late searches land from background threads
         self.docs: list[dict] = []            # pages read, kept for the brain's own table reading
         self.timings: dict[str, float] = {}
 
@@ -164,7 +166,7 @@ class Dig:
                  "would_break_if": n["would_break_if"], "where": n["where"], "when": n["when"],
                  "status": n["status"], "gap": n["gap"]} for n in self.needs]
 
-    def run_searches(self, queue: list[dict], round_no: int, cap: int = 16) -> None:
+    def run_searches(self, queue: list[dict], round_no: int, cap: int = 16, wait_s: float = 12.0) -> None:
         tried = {(s["tool"], s["query"].lower()) for s in self.searches}
         todo = []
         for s in queue:
@@ -181,25 +183,30 @@ class Dig:
             found, err = tools.search(s["tool"], s["query"], self.budget, s["countries"])
             return s, found, err
         pool = ThreadPoolExecutor(12)
+
+        def land(s, found, err):
+            with self.lock:
+                s.update({"results": len(found), "error": err})
+                for f in found:
+                    if f.get("url") and f["url"] not in self.results:
+                        self.results[f["url"]] = {**f, "need": s["need"], "query": s["query"]}
         try:
             jobs = [pool.submit(one, s) for s in todo]
-            done, _ = wait(jobs, timeout=max(5, min(25, self._time_left() - 20)))
+            # Wait for most searches, not the slowest: a late search still lands and is used next round.
+            done, _ = wait(jobs, timeout=max(4.0, min(12.0, wait_s)))
         finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+            pool.shutdown(wait=False, cancel_futures=False)
         for s, j in zip(todo, jobs):
-            if j not in done:
-                s.update({"results": 0, "error": "out of time"})
-                self.searches.append(s)
-                continue
-            s, found, err = j.result()
-            s.update({"results": len(found), "error": err})
             self.searches.append(s)
-            for f in found:
-                if f.get("url") and f["url"] not in self.results:
-                    self.results[f["url"]] = {**f, "need": s["need"], "query": s["query"]}
+            if j in done:
+                land(*j.result())
+            else:
+                s.update({"results": 0, "error": "still running"})
+                j.add_done_callback(lambda f: f.exception() is None and land(*f.result()))
 
     def pick(self, n: int) -> list[dict]:
-        fresh = [r for u, r in self.results.items() if u not in self.opened]
+        with self.lock:
+            fresh = [r for u, r in self.results.items() if u not in self.opened]
         if not fresh:
             return []
         shown = fresh[:70]
@@ -325,7 +332,8 @@ class Dig:
             if box_end - time.monotonic() < 15:
                 break
             self.rounds_run = round_no
-            self.run_searches(queue, round_no, cap=18 if round_no == 1 else 10)
+            self.run_searches(queue, round_no, cap=18 if round_no == 1 else 10,
+                              wait_s=0.3 * (box_end - time.monotonic()))
             t = self._tick(f"r{round_no}_search", t)
             chosen = self.pick(16 if round_no == 1 else 10)
             t = self._tick(f"r{round_no}_pick", t)

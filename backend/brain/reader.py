@@ -24,6 +24,7 @@ from .tables import number_of, series_tables, tables as html_tables, year_of
 from evidence.monid import public_url
 from llm.client import ProviderError, structured
 
+from . import findings
 from .interpret import Interpretation
 from .source import _patient
 
@@ -1092,7 +1093,6 @@ def _first_answer(client, question: str, item: Interpretation, http, monid=None,
                     if receipt not in result["receipts"]:
                         result["receipts"].append(receipt)
                 return result
-    from . import findings
     if item and findings.enabled():
         # The research dig replaces the one-search retrieve: it pulls everything pertinent, then the
         # brain tries its NUMBERS path on the pages read and falls back to FINDINGS from the evidence.
@@ -1106,7 +1106,8 @@ def _first_answer(client, question: str, item: Interpretation, http, monid=None,
             complete = bool(result and result.get("status") == "answered"
                             and all(f.get("found") for f in result.get("facts") or []))
             if not complete:
-                result = findings.answer(client, question, item, pile) or result or findings.inconclusive(question, item, pile)
+                partial = result if result and result.get("status") == "answered" else None
+                result = findings.answer(client, question, item, pile) or partial or findings.inconclusive(question, item, pile)
             result["dig"] = findings.view(pile)
             result["_docs"] = docs
             return result

@@ -589,6 +589,8 @@ def register(app, *, store, discovery, parse):
                     pass
         if answer["status"] == "missing":
             read_result = reader_state.get("result") or {}
+            if read_result.get("dig"):
+                answer["dig"] = read_result["dig"]      # what the research dig searched, read and found
             from .facts import facts as _facts, describe as _describe
             answer["line"] = read_result.get("line") or (
                 "I couldn’t find " + "; ".join(_describe(f) for f in _facts(item)) + ".")

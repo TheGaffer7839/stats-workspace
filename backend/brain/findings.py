@@ -22,6 +22,10 @@ def enabled() -> bool:
     return os.getenv("BREAKPOINT_DIG", "0").lower() in ("1", "true", "yes", "on")
 
 
+if enabled() and os.getenv("DIG_WARM", "").lower() in ("1", "true", "yes"):
+    import dig.tools  # noqa: F401,E402 - starts loading the big catalogues when the server starts
+
+
 def reading(item) -> dict:
     data = item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item or {})
     return {k: data.get(k) for k in READING_KEYS}
