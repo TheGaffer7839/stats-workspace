@@ -119,3 +119,34 @@ def test_named_sources_can_be_fetched_through_monid(monkeypatch):
     retrieved, _ = reader.retrieve(None, question, item, None, Monid())
     assert len(reader.literal_count_rows(item, question, retrieved)) == 2
     assert all(d["receipts"] == [{"run_id": "named-fetch"}] for d in retrieved)
+
+
+@pytest.mark.parametrize("measure", ["number of employees of the company", "total number of employees of each organization"])
+def test_generic_count_accepts_redundant_subject_label(measure):
+    item, question, docs = _count_case()
+    item = item.model_copy(update={"measure": measure})
+    assert len(reader.literal_count_rows(item, question, docs)) == 2
+
+
+def test_generic_count_rejects_measure_qualifiers():
+    item, question, docs = _count_case()
+    item = item.model_copy(update={"measure": "number of full-time employees of the company"})
+    assert reader.literal_count_rows(item, question, docs) == []
+
+
+def test_retrieval_deadline_does_not_start_another_wikipedia_search(monkeypatch):
+    from threading import Event
+    from time import monotonic
+
+    item, question, _ = _count_case()
+    release = Event()
+    monkeypatch.setattr(reader, "structured", lambda *a: reader.Where())
+    monkeypatch.setattr(reader, "_wiki_page", lambda *a: release.wait(3) and None)
+    monkeypatch.setattr(reader, "_wiki_search", lambda *a: pytest.fail("deadline expired"))
+    start = monotonic()
+    try:
+        docs, _ = reader.retrieve(None, question, item, None, deadline=0.05)
+        assert docs == []
+        assert monotonic() - start < 1
+    finally:
+        release.set()

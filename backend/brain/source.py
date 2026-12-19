@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from threading import Lock
 from datetime import date, timedelta
 from typing import Literal
@@ -231,6 +231,12 @@ def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: da
         params, notes = _clean_params(entry, choice.params, today, item)
     except ValueError:
         return None
+    # This entry's entity scope returns facts for exactly one Wikidata item.
+    # A model calling that a full two-subject comparison cannot make it so.
+    if entry.id == "wikidata" and params.get("scope", "entity") == "entity" and item.comparison == "versus":
+        from .quick import _comparison_entities
+        if len(_comparison_entities(item, question)) > 1:
+            return None
     labels = [c["name"] for c in entry.schema if c["kind"] != "quantity"]
     group = choice.group_column if choice.group_column in labels else None
     if choice.covers == "partly":
@@ -409,7 +415,7 @@ def wikipedia(http, query: str, *, pages: int = 2, seen: set | None = None) -> l
 
 
 def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, http=None,
-                   playbooks: dict | None = None, limit: int = 4) -> dict:
+                   playbooks: dict | None = None, limit: int = 4, deadline: float = 25.0) -> dict:
     """Search with the playbook's query patterns, fetch, score every table against the need."""
     playbooks = playbooks or load_all()
     doc = playbooks.get(item.category) or playbooks["_generic"]
@@ -421,14 +427,15 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
 
     def monid():
         if discovery is None:
-            return []
+            return [], []
+        receipts = []
         found = discovery.search(" ".join(filter(None, [item.topic, item.restatement, query])), research=False)
         if found.get("status") != "sources":
-            return []
+            return [], []
         receipts.extend(found.get("receipts") or [found["receipt"]])
         urls = [s["url"] for s in found["sources"] if public_url(s["url"])][:3]
         if not urls:
-            return []
+            return [], receipts
         fetched = discovery.monid.fetch(urls, dataset=True)
         receipts.append(fetched["receipt"])
         out = []
@@ -438,7 +445,7 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
                 out.append({"url": url, "title": str(d.get("title") or url)[:300],
                             "tables": [{"rows": rows, "simple": True} for _, rows, _ in tables_for(d)],
                             "text": str(d.get("text") or "")[:20000]})
-        return out
+        return out, receipts
 
     row = row_head(item.need.row)
     plural = row[:-1] + "ies" if row.endswith("y") and row[-2:-1] not in "aeiou" else row + "s"
@@ -449,24 +456,42 @@ def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, htt
     listing = f"list of {plural} by {measure}" if row and measure else ""
     core = f"list of {plural} by {measure.split()[-1]}" if row and len(measure.split()) > 1 else ""
 
+    end = time.monotonic() + deadline
+
     def wiki():
         if http is None:
             return []
         docs, seen = [], set()
         # The plain search reads two pages; a list search wants only its top hit.
         for q, pages in [(plain, 2), (listing, 1), (core, 1)]:
-            if q:
+            if q and time.monotonic() < end:
                 docs.extend(wikipedia(http, q, pages=pages, seen=seen))
         return docs
 
-    with ThreadPoolExecutor(2) as pool:
+    # One wall-clock budget, not a timeout per provider followed by an
+    # implicit wait in the executor context manager. Return partial evidence
+    # only from completed workers; late workers cannot mutate this result.
+    pool = ThreadPoolExecutor(2)
+    try:
         jobs = {"web search": pool.submit(monid), "Wikipedia": pool.submit(wiki)}
+        done, _ = wait(jobs.values(), timeout=max(0, end - time.monotonic()))
         for name, job in jobs.items():
+            if job not in done:
+                tried.append(f"{name} (deadline reached)")
+                continue
             try:
-                docs.extend(job.result(timeout=90))
+                value = job.result()
+                if name == "web search":
+                    pages, completed_receipts = value
+                    docs.extend(pages)
+                    receipts.extend(completed_receipts)
+                else:
+                    docs.extend(value)
                 tried.append(name)
             except Exception as exc:  # one source failing must not sink the other
                 tried.append(f"{name} (unavailable: {type(exc).__name__})")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     scored = []
     for d in docs:

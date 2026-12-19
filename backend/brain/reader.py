@@ -183,6 +183,7 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
     names = [e.name.strip() for e in item.entities if e.named and e.name.strip()][:3]
     titles = list(dict.fromkeys(names + [t.strip() for t in where.wikipedia if t.strip()]))[:5]
     searches = where.searches[:1 if names and item.depth == "quick fact" and item.comparison == "versus" else 2]
+    end = time.monotonic() + deadline
     pool = ThreadPoolExecutor(8)
     try:
         jobs = []
@@ -212,7 +213,7 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
             for q in searches:
                 jobs.append(pool.submit(searched, q))
         # Go with whatever has arrived by the deadline; slow sites are left behind, not waited for.
-        done, _ = wait(jobs, timeout=deadline)
+        done, _ = wait(jobs, timeout=max(0, end - time.monotonic()))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     for j in jobs:
@@ -226,12 +227,27 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
             docs.append(got)
         elif got:
             docs += got
-    if not docs:
-        # The named articles did not exist: one Wikipedia search on the reading instead.
-        for t in _wiki_search(http, item.restatement)[:2]:
-            d = _wiki_page(http, t)
-            if d:
-                docs.append(d)
+    if not docs and time.monotonic() < end:
+        # A fallback search must share the original retrieval budget, rather
+        # than silently adding several synchronous network timeouts.
+        def wiki_fallback():
+            pages = []
+            for title in _wiki_search(http, item.restatement)[:2]:
+                if time.monotonic() >= end:
+                    break
+                page = _wiki_page(http, title)
+                if page:
+                    pages.append(page)
+            return pages
+
+        fallback_pool = ThreadPoolExecutor(1)
+        try:
+            job = fallback_pool.submit(wiki_fallback)
+            done, _ = wait([job], timeout=max(0, end - time.monotonic()))
+            if job in done:
+                docs.extend(job.result())
+        finally:
+            fallback_pool.shutdown(wait=False, cancel_futures=True)
     tried = ([f"Wikipedia: {', '.join(titles)}"] if titles else []) + \
             ([f"Pages: {', '.join(where.urls)}"] if where.urls else []) + \
             ([f"Web search: {'; '.join(searches)}"] if where.searches else [])
@@ -361,6 +377,11 @@ _FIELD = re.compile(r"^\s*\|?\s*([^|:\n]+?)\s*(?:\||:)\s*([0-9]+(?:,[0-9]{3})*)\
 
 
 def _count_terms(text):
+    # A model may append a redundant subject label, e.g. "number of
+    # employees of the company". Only strip an explicit generic subject
+    # suffix; retain all measurement qualifiers such as regular, active,
+    # annual, former, and paid.
+    text = re.sub(r"\s+of\s+(?:the|each)\s+(?:tv series|television series|series|shows?|compan(?:y|ies)|organizations?|countries|country|cities|city|teams?)\s*$", "", text, flags=re.I)
     return {w.rstrip("s") for w in WORD.findall(text.lower()) if w not in _COUNT_WORDS}
 
 

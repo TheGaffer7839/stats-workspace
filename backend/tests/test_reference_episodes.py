@@ -50,8 +50,10 @@ def provider(variant=None):
     return get
 
 
-def test_episode_route_counts_and_charts_actual_rows(tmp_path):
-    llm = Scripted(reading_data())
+@pytest.mark.parametrize("measure", ["total number of episodes", "total number of episodes of the series",
+                                     "total episode count of the television shows"])
+def test_episode_route_counts_and_charts_actual_rows(tmp_path, measure):
+    llm = Scripted(reading_data(measure=measure))
     client = app(tmp_path, llm, http=provider())
     read = client.post("/brain/interpret", json={"question": QUESTION}).json()
     result = client.post("/brain/source", json={"question": QUESTION, "reading": read["reading"],
@@ -83,3 +85,40 @@ def test_reference_deadline_returns_to_research(monkeypatch):
     item = Interpretation.model_validate(reading_data())
     monkeypatch.setattr(reference, "wait", lambda jobs, timeout: (set(), set(jobs)))
     assert reference.episode_answer(QUESTION, item, provider(), TODAY) is None
+
+@pytest.mark.parametrize("measure", ["number of seasons", "number of episodes per season", "number of missing episodes",
+                                     "total number of specials", "total runtime of episodes"])
+def test_reference_rejects_measure_changes(measure):
+    item = Interpretation.model_validate(reading_data(measure=measure))
+    assert reference.episode_answer(QUESTION, item, lambda _: pytest.fail("wrong metric"), TODAY) is None
+
+
+@pytest.mark.parametrize("params", [{"entity": "Q1", "properties": "P1"},
+                                    {"entity": "Q1", "properties": "P1", "scope": "entity"}])
+def test_single_wikidata_subject_cannot_cover_comparison(params):
+    from brain.source import choose_catalogue, need
+    item = Interpretation.model_validate(reading_data())
+    llm = Scripted(choice={"entry_id": "wikidata", "measure_column": "number",
+                           "params": params, "covers": "fully"})
+    assert choose_catalogue(llm, item, need(item), question=QUESTION) is None
+
+
+def test_web_candidates_returns_without_waiting_for_slow_worker(monkeypatch):
+    from threading import Event
+    from time import monotonic
+    from brain import source
+
+    release = Event()
+    def stalled(*args, **kwargs):
+        release.wait(3)
+        return []
+    monkeypatch.setattr(source, "wikipedia", stalled)
+    item = Interpretation.model_validate(reading_data())
+    start = monotonic()
+    try:
+        result = source.web_candidates(item, source.need(item), http=provider(), deadline=0.05)
+        assert monotonic() - start < 1
+        assert "Wikipedia (deadline reached)" in result["tried"]
+        assert result["documents"] == []
+    finally:
+        release.set()

@@ -24,8 +24,14 @@ def _eligible(question, item):
             or item.comparison not in ("lookup", "versus") or item.time.asked
             or item.time.start or item.time.end or item.issues):
         return []
-    if not re.fullmatch(r"(?:(?:total|number|count|of|aired|regular|tv|series|episode|episodes)\s*)+",
-                        item.measure.strip(), re.I):
+    # Interpretations are natural language: harmless articles and subject
+    # labels must not disqualify an otherwise exact count request. Require
+    # an episode term and reject qualifiers that change what is counted.
+    measure_words = set(_name(item.measure).split())
+    if (not measure_words & {"episode", "episodes"} or
+            measure_words - {"total", "number", "count", "of", "the", "aired",
+                             "regular", "tv", "television", "series", "show", "shows",
+                             "episode", "episodes"}):
         return []
     entities = [e for e in item.entities if e.named]
     n = 2 if item.comparison == "versus" else 1
