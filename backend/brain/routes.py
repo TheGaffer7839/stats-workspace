@@ -517,7 +517,10 @@ def register(app, *, store, discovery, parse):
                             and " " + " ".join(whole[0]) + " " not in line_words)
             # Wikidata property ids are guessed by the model; its values are not trusted on their own.
             guessed = (answer.get("next") or {}).get("entry_id") == "wikidata"
-            off_subject = (partial_name or guessed
+            # A sum or average of percentages / rates across rows is not the rate asked for ("852% home wins").
+            pooled_rate = (answer.get("kind") in ("sum", "mean") and
+                           re.search(r"percent|%|per game|per cent|rate|average", line_now.lower()) is not None)
+            off_subject = (partial_name or guessed or pooled_rate
                            or (len(item.entities) <= 1 and item.comparison not in ("rank", "versus", "list")
                             and answer.get("kind") in ("versus", "rank"))
                            or bool(asked_year and years_shown and str(asked_year) not in years_shown))
@@ -571,7 +574,8 @@ def register(app, *, store, discovery, parse):
                         candidate = resolve(plan.proxy,alt,other,plan,evidence,{})
                         about = not named or any(re.search(rf"\b{re.escape(w)}\b", str(candidate.get("line", "")).lower())
                                                  for w in named)
-                        about = about and (candidate.get("next") or {}).get("entry_id") != "wikidata"
+                        about = (about and (candidate.get("next") or {}).get("entry_id") != "wikidata"
+                                 and candidate.get("kind") not in ("sum", "mean", "count"))
                         if candidate["status"]=="answered" and about:
                             if not str(candidate.get("line", "")).startswith("Closest available measure"):
                                 candidate["line"]="Closest available measure — "+candidate["line"]

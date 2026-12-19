@@ -119,7 +119,9 @@ INSTRUCTION = (
     "impossible (the thing cannot exist or cannot be measured even in principle; data that is merely hard "
     "to find is NOT impossible, finding it is a later step), forecast (asks about the future; data cannot exist yet), "
     "ambiguous (only when two real readings would give materially different answers; give options; "
-    "a missing time window is not ambiguous, choose a default instead), premise (the question assumes "
+    "a missing time window is not ambiguous, choose a default instead; a missing place or scope is not ambiguous "
+    "either: choose the widest sensible default, the world, or the United States for a national statistic, and say "
+    "which in the message with stop false), premise (the question assumes "
     "something false). Nicknames and short forms are not typos. stop: true only when the question is "
     "broken and cannot be answered until the person chooses: the asked thing does not exist or cannot "
     "be measured, or a word looks like a slip for a different name or word (an unknown acronym, a "
@@ -339,7 +341,7 @@ def blocking(item: Interpretation) -> list[Issue]:
     # A slip or ambiguity that has a likely reading is answered with that reading and stated as an
     # assumption (054); only a question with no reasonable default stops.
     return [i for i in item.issues if i.kind in ("nonexistent", "impossible", "forecast")
-            or (i.stop and not (i.kind == "ambiguous" and i.options and all(e.named for e in item.entities)))]
+            or (i.stop and not (i.kind == "ambiguous" and all(e.named for e in item.entities)))]
 
 
 def seasons_in_progress(today: date) -> dict:

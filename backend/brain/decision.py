@@ -443,9 +443,13 @@ def decide(client, body):
     context = " ".join(str(x or "") for x in (body.question, prior, body.correction))
     for _ in range(3):
         plan = structured(client, Decision, PROMPT, data, 1100)
+        asked = body.question.strip()
+        claim = not asked.endswith("?") and not re.match(
+            r"(?i)(explain|define|describe|what|how|why|who|when|where|which|tell|list|show|give|is|are|does|do|can)\b", asked)
         if plan.path == "fact" and (
-            not plan.reference.strip() or re.search(r"\d", plan.answer)
+            not plan.reference.strip() or re.search(r"\d", plan.answer) or claim
         ):
+            # A claim ("gold holds its value when stocks crash") is checked against data, not answered in prose.
             # A numeric assertion or a reference-free recollection needs evidence.
             return plan.model_copy(update={"path": "external", "answer": ""}), None
         if plan.path == "external":
