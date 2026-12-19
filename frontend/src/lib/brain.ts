@@ -13,7 +13,13 @@ import {API_BASE_URL} from "./api";
 export type Depth = "quick fact" | "analysis";
 export type IssueKind = "typo" | "nonexistent" | "impossible" | "forecast" | "ambiguous" | "premise";
 /** stop = the question cannot be answered until the person picks; otherwise the most common reading was used. */
-export interface Issue {kind: IssueKind; message: string; options: string[]; stop: boolean; source: "model" | "rule"}
+export interface Issue {kind: IssueKind; message: string; options: string[]; stop: boolean; source: "model" | "rule";
+  /** facts-first: only "warning" and "block" are problems; "info" is just how the question was read. */
+  severity?: "block" | "warning" | "info"}
+/** facts-first: a sensible default the brain answered with, plus at most one alternative. */
+export interface Assumption {text: string; alternative?: string | null}
+/** facts-first: an answer in layers instead of one long line. */
+export interface Layers {headline: string; found?: string[]; not_found?: string[]; searched?: string[]; suggestion?: string | null}
 /** named = the question itself names it; false = the model inferred it (never shown as a chip). */
 export interface ReadEntity {name: string; kind: string; status: "real" | "unknown" | "nonexistent"; named: boolean; note: string}
 export interface Reading {
@@ -31,6 +37,7 @@ export interface Reading {
   issues: Issue[];
   need: {row: string; columns: string[]};
   blocking: boolean;
+  assumption?: Assumption | null;
 }
 export interface DataNeed {
   area: string; label: string; depth: Depth; row: string; rows: string; columns: string[];
@@ -60,9 +67,10 @@ export type BrainAnswer =
   | {status: "answered"; chart?: import("@/app/brain/QuickChart").ChartData | null; line: string; kind: string; source: {name: string; url?: string | null} | null;
       offers: Offer[]; caveats: string[]; evidence?: string;
       receipts?: import("@/app/EvidenceInstruments").Receipt[]; quotes?: {quote: string; title: string; url: string}[];
-      references?: {name:string; url?:string}[]; table?: {columns: string[]; rows: unknown[][]} | null; next?: Next | null}
+      references?: {name:string; url?:string}[]; table?: {columns: string[]; rows: unknown[][]} | null; next?: Next | null;
+      layers?: Layers | null}
   | {status: "analysis"; next: Next}
-  | {status: "missing"; line: string; options: string[]; tried: string[]; need: string; caveats: string[]};
+  | {status: "missing"; line: string; options: string[]; tried: string[]; need: string; caveats: string[]; layers?: Layers | null};
 
 export type StepName = "interpret" | "source" | "answer" | "open";
 export type StepState = "active" | "done" | "error" | "stopped";
