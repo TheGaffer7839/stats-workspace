@@ -68,6 +68,13 @@ class Need(Model):
     columns: list[str] = Field(min_length=2, max_length=10)
 
 
+class Fact(Model):
+    thing: str = Field("", max_length=120, description="the one thing this fact is about; '' when the measure has no single subject")
+    measure: str = Field(min_length=1, max_length=120)
+    period: str = Field("", max_length=80)
+    unit: str = Field("", max_length=40)
+
+
 class Interpretation(Model):
     restatement: str = Field(min_length=5, max_length=300)
     category: str = Field(min_length=1, max_length=40)
@@ -81,6 +88,8 @@ class Interpretation(Model):
     shape: Shape
     issues: list[Issue] = Field(default_factory=list, max_length=6)
     need: Need
+    facts: list[Fact] = Field(default_factory=list, max_length=6,
+                              description="the separate facts the answer needs: one per thing per measure")
     topic: str = Field("", max_length=120, description="likely title of a reference article or dataset holding the answer")
 
 
@@ -118,8 +127,10 @@ INSTRUCTION = (
     "silently replace such a word in the restatement: flag it as typo with stop true and the likely "
     "intended words as options. For mild ambiguity set stop false: pick the most common meaning, say "
     "which in the message, and list the other readings as options. Usually there are no issues. Give up to 3 real "
-    "options people most likely meant. need: the smallest table that answers it: row = one row per what, "
-    "columns = the columns it needs (measure included). topic: the likely title of an encyclopedia article "
+    "options people most likely meant. facts: the separate facts the answer needs, each a thing, a "
+    "measure, a period and a unit: a comparison of two things is two facts, a trend is one fact per thing over "
+    "the window, a relationship is one fact per measure. need: only for matching a stored dataset: row = one "
+    "row per what, columns = the columns it needs (measure included). topic: the likely title of an encyclopedia article "
     "or dataset that holds the answer (a plain search phrase). If 'previous' is given, the question is a "
     "follow-up: read it in that context and restate the full combined question. Never invent numbers."
 )
@@ -179,6 +190,14 @@ def _singular(word: str) -> str:
     return word
 
 
+TIME_WORDS = set(
+    "january february march april june july august september october november december sept "
+    "monday tuesday wednesday thursday friday saturday sunday today yesterday tomorrow tonight week weeks "
+    "weekend weekends month months year years decade decades century season seasons quarter quarters "
+    "annual annually daily weekly monthly yearly since last past next recent recently current currently "
+    "latest previous summer winter spring autumn morning evening night half fiscal".split())
+
+
 def no_silent_repair(data: dict, question: str, *, corrected: bool = False) -> list[dict]:
     """Two checks that the reading did not quietly change the question:
     - its time words must be the question's own: a time word that only looks like one the
@@ -189,7 +208,7 @@ def no_silent_repair(data: dict, question: str, *, corrected: bool = False) -> l
     asked_words = set(_words(question))
     swapped = []
     for word in _words(data["time"]["asked"] or ""):
-        if word in asked_words or word.isdigit() or len(word) < 4:
+        if word in asked_words or word.isdigit() or len(word) < 4 or word not in TIME_WORDS:
             continue
         near = sorted(((difflib.SequenceMatcher(None, a, word).ratio(), a) for a in asked_words if len(a) >= 4),
                       reverse=True)

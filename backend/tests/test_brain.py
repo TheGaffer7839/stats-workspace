@@ -820,7 +820,10 @@ def test_reader_comparison_requires_each_subject_and_preserves_separate_values(m
     assert len(rows) == 2
     monkeypatch.setattr(reader, "retrieve", lambda *a: (docs, ["Monid"]))
     monkeypatch.setattr(reader, "read", lambda *a: rows[:1])
-    assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
+    partial = reader.answer(None, "Compare Alpha and Beta", item, None)
+    assert partial["status"] == "answered"          # what was verified is shown...
+    assert "Not found: Beta" in partial["line"]      # ...and the missing side is named, never invented
+    assert [f["found"] for f in partial["facts"]] == [True, False]
     monkeypatch.setattr(reader, "read", lambda *a: rows)
     # A plain sentence is used only when every number in it comes from the grounded rows.
     monkeypatch.setattr(reader, "structured", lambda *a: reader.Say(line="Beta costs more: 20 dollars against 10 dollars."))
@@ -844,9 +847,12 @@ def test_reader_comparison_requires_each_subject_and_preserves_separate_values(m
     # A repeated value for one subject is the same evidence, not an ambiguity.
     monkeypatch.setattr(reader, "read", lambda *a: rows + [rows[0]])
     assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "answered"
+    # A quote naming both subjects grounds neither: Alpha's value is not used, and Alpha is reported missing.
     mixed = [{**rows[0], "quote": "Alpha costs 10 dollars and Beta costs 20 dollars."}, rows[1]]
     monkeypatch.setattr(reader, "read", lambda *a: mixed)
-    assert reader.answer(None, "Compare Alpha and Beta", item, None)["status"] == "missing"
+    result = reader.answer(None, "Compare Alpha and Beta", item, None)
+    assert [f["thing"] for f in result["facts"] if not f["found"]] == ["Alpha"]
+    assert "Not found: Alpha" in result["line"]
 
 def test_partial_reader_defers_to_grounded_comparison_table(tmp_path, monkeypatch):
     import brain.source as src
@@ -927,7 +933,8 @@ def test_reader_reuses_verified_comparison_documents_and_receipts(monkeypatch):
     result = reader.answer(None, "Compare Alpha and Beta", item, None,
                            prefetched={"documents": docs})
     assert calls == [True]
-    assert result["status"] == "missing"
+    assert "Not found: Beta" in result["line"]
+    assert [f["found"] for f in result["facts"]] == [True, False]
 
 
 def test_reader_comparison_accepts_fact_box_values_on_each_subjects_own_page(monkeypatch):

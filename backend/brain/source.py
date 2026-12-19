@@ -51,7 +51,10 @@ def need(item: Interpretation, playbooks: dict | None = None) -> dict:
     doc = playbooks.get(item.category) or playbooks["_generic"]
     expected = doc.get("good_table", {}).get("expected_columns", [])
     rows = "one row per " + item.need.row
+    from .facts import facts as _facts, summary as _summary
+    needed = _facts(item)
     return {
+        "facts": needed,
         "area": doc["area"],
         "label": doc["label"],
         "depth": item.depth,
@@ -70,8 +73,7 @@ def need(item: Interpretation, playbooks: dict | None = None) -> dict:
         "comparison": item.comparison,
         "expected_columns": expected,
         "source_types": [s["type"] for s in sorted(doc["source_types"], key=lambda s: s["rank"])],
-        "summary": (f"{rows}: " + ", ".join(item.need.columns)
-                    + (f" · {item.time.chosen}" if item.time.chosen else "")),
+        "summary": _summary(needed),
     }
 
 

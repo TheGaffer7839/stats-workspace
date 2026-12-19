@@ -467,6 +467,7 @@ def register(app, *, store, discovery, parse):
                     found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))
                 except (ProviderError, SourceFetchError, ValueError, LookupError):
                     found = None
+                reader_state["result"] = found
             if found and found["status"]=="answered":
                 return found
             if answer["status"]=="answered" and not off_subject and not str(answer.get("line","")).startswith("Closest available measure"):
@@ -497,8 +498,13 @@ def register(app, *, store, discovery, parse):
                             return candidate
                 except (ProviderError, SourceFetchError, ValueError, LookupError):
                     pass
-            answer["options"] = [o["question"] for o in decision.offers(plan)]
-            answer["line"]=f"I couldn’t verify {item.measure or item.restatement}. A reliable answer needs {result['need']['summary']}."
+        if answer["status"] == "missing":
+            read_result = reader_state.get("result") or {}
+            from .facts import facts as _facts, describe as _describe
+            answer["line"] = read_result.get("line") or (
+                "I couldn’t find " + "; ".join(_describe(f) for f in _facts(item)) + ".")
+            # One suggestion at most, and only when nothing at all was found.
+            answer["options"] = [o["question"] for o in decision.offers(plan)][:1] if plan else []
         return answer
 
     def read_first(question, item, reader_state, web=None):

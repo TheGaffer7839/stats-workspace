@@ -13,10 +13,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from urllib.parse import quote as urlquote, unquote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from pydantic import Field
 
 from contract import Model
+from .facts import describe as describe_fact, facts as facts_of
 from evidence.monid import public_url
 from llm.client import ProviderError, structured
 
@@ -32,7 +34,7 @@ class Where(Model):
     searches: list[str] = Field(default_factory=list, max_length=3)
 
 
-WHERE = ("You are a research librarian. Name WHERE the facts that answer this question are published, "
+WHERE = ("You are a research librarian. Name WHERE each of the facts_needed is published, "
          "not the answer itself. wikipedia: up to 4 exact English Wikipedia article titles most likely to "
          "contain the needed values in their text, lists or tables (the topic's own article, a 'List of ...' "
          "article, a history or timeline article). urls: up to 3 exact public URLs of official or authoritative "
@@ -59,6 +61,7 @@ READ = ("Read the numbered passages and extract every value that answers the que
         "passage, e.g. '$10.99', '30.9', '1.2 million'), unit, quote (an exact, contiguous, copy of the words "
         "in the passage that state the value — copy character for character), page (the passage's page "
         "number). Copy item, date and unit as written in the quote or page title; leave date and unit empty when not explicit. "
+        "Set item to just the name of the thing the value is about, as written in facts_needed or the page title (a name only, no measure or unit). "
         "For a simple comparison of total quantities, extract exactly one matching measure per named subject if available, not other quantities or per-period figures. A labelled fact on its own named article can use that page title as item. "
         "Only values literally present in the passages; never add, convert or estimate a value; never "
         "use outside knowledge. For a time window, also include the latest value set BEFORE the window if it still applied during it (and its date), so the answer can say it was unchanged. If the passages hold nothing relevant return no rows.")
@@ -72,6 +75,7 @@ class Say(Model):
 
 
 SAY = ("Write the plain one- or two-sentence answer to the question using ONLY the verified rows given; ignore rows that do not answer it. "
+       "Do not mention the facts listed under missing; they are reported separately. "
        "Compare the figures before writing; state the result once, never correct yourself mid-answer. "
        "If the question compares several things, give each one's figure. "
        "Lead with the figure(s). Copy each number exactly as it appears in the rows; write no other number "
@@ -163,19 +167,81 @@ def _monid_pages(monid, urls: list[str]) -> list[dict]:
     return out
 
 
-def _pages(monid, urls: list[str]) -> list[dict]:
-    """Untrusted URLs must never be fetched from the application host.
+# Hosts the app may fetch itself: official, statistics, reference and established news sites.
+# Anything else goes through Monid's gateway, never from the application host.
+TRUSTED_HOSTS = {
+    "wikipedia.org", "britannica.com", "worldbank.org", "imf.org", "oecd.org", "un.org", "who.int",
+    "ourworldindata.org", "eurostat.ec.europa.eu", "europa.eu", "destatis.de", "insee.fr", "istat.it",
+    "ine.es", "cbs.nl", "scb.se", "ssb.no", "stat.fi", "dst.dk", "statistik.at", "bfs.admin.ch",
+    "reuters.com", "apnews.com", "bbc.co.uk", "bbc.com", "theguardian.com", "nytimes.com", "ft.com",
+    "bloomberg.com", "cnbc.com", "economist.com", "npr.org", "aljazeera.com", "theverge.com",
+    "techcrunch.com", "wsj.com", "washingtonpost.com", "cnn.com", "forbes.com", "nature.com",
+    "sciencedirect.com", "nasa.gov", "noaa.gov", "esa.int", "fifa.com", "uefa.com", "olympics.com",
+    "nba.com", "premierleague.com", "imdb.com", "boxofficemojo.com", "the-numbers.com",
+}
+TRUSTED_SUFFIX = re.compile(r"\.(gov|mil|edu|int)$|\.(gov|gob|go|govt|gouv|ac|edu)\.[a-z]{2}$|\.gc\.ca$|\.europa\.eu$")
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
 
-    Use the existing free-only Monid gateway; fixed-host Wikipedia requests
-    remain available even when the Monid key is disabled.
-    """
-    urls = [u for u in dict.fromkeys(urls) if public_url(u)][:3]
-    return _monid_pages(monid, urls) if monid is not None and urls else []
+
+def trusted(url: str) -> bool:
+    if not public_url(url) or urlsplit(url).scheme != "https":
+        return False
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    return bool(TRUSTED_SUFFIX.search(host)) or any(host == h or host.endswith("." + h) for h in TRUSTED_HOSTS)
+
+
+class _TrustedRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not trusted(newurl):
+            return None          # never follow a trusted page to an untrusted or private host
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = build_opener(_TrustedRedirects)
+
+
+def _direct(url: str) -> dict | None:
+    """Fetch an allow-listed public page from the app host. None on any failure."""
+    if not trusted(url):
+        return None
+    try:
+        with _OPENER.open(Request(url, headers={"User-Agent": UA, "Accept-Language": "en"}), timeout=6) as r:
+            if r.status != 200 or "html" not in (r.headers.get("Content-Type") or "html"):
+                return None
+            raw = r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "ignore")
+            final = r.geturl()
+    except Exception:
+        return None
+    if not trusted(final):
+        return None
+    title = re.search(r"<title[^>]*>(.*?)</title>", raw, flags=re.S | re.I)
+    text = _strip(raw)
+    if len(text) < 300:
+        return None
+    return {"url": final, "title": htmllib.unescape(title.group(1).strip())[:200] if title else final,
+            "text": text[:150000]}
+
+
+def _pages(monid, urls: list[str]) -> list[dict]:
+    """Allow-listed hosts are fetched directly; every other URL only through Monid's free gateway."""
+    urls = [u for u in dict.fromkeys(urls) if public_url(u)][:4]
+    mine = [u for u in urls if trusted(u)]
+    docs = []
+    if mine:
+        with ThreadPoolExecutor(len(mine)) as pool:
+            got = list(pool.map(_direct, mine))
+        docs = [d for d in got if d]
+        urls = [u for u, d in zip(mine, got) if not d] + [u for u in urls if u not in mine]
+    if urls and monid is not None:
+        docs += _monid_pages(monid, urls[:3])
+    return docs
 
 
 def retrieve(client, question: str, item: Interpretation, http, monid=None, deadline: float = 12.0) -> tuple[list[dict], list[str]]:
+    needed = facts_of(item)
     payload = {"question": question, "reading": item.restatement, "measure": item.measure,
-               "things": [e.name for e in item.entities], "time": item.time.chosen or item.time.asked}
+               "things": [e.name for e in item.entities], "time": item.time.chosen or item.time.asked,
+               "facts_needed": [describe_fact(f) + (f" · {f['period']}" if f["period"] else "") for f in needed]}
     try:
         where = structured(client, Where, WHERE, payload, 500)
     except ProviderError:
@@ -184,7 +250,8 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
     docs: list[dict] = []
     # Prefer exact named subjects; a list article containing the name is not
     # a substitute for the subject's own source.
-    names = [e.name.strip() for e in item.entities if e.named and e.name.strip()][:3]
+    names = [e.name.strip() for e in item.entities if e.named and e.name.strip()]
+    names = list(dict.fromkeys(names + [f["thing"] for f in needed if f["thing"]]))[:4]
     titles = list(dict.fromkeys(names + [t.strip() for t in where.wikipedia if t.strip()]))[:5]
     searches = where.searches[:1 if names and item.depth == "quick fact" and item.comparison == "versus" else 2]
     end = time.monotonic() + deadline
@@ -193,6 +260,10 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
         jobs = []
         for t in titles:
             jobs.append(pool.submit(_wiki_page, http, t))
+        if monid is None:
+            urls = [u for u in where.urls if trusted(u)][:3]
+            if urls:
+                jobs.append(pool.submit(_pages, None, urls))
         if monid is not None:
             # Wikipedia's direct API can be blocked or rate limited. Ask Monid
             # to fetch the same named public articles, not just unrelated tables.
@@ -207,7 +278,8 @@ def retrieve(client, question: str, item: Interpretation, http, monid=None, dead
                 try:
                     res = monid.search(q, purpose="research")
                 except Exception:
-                    return []
+                    # Search is down: the same query on Wikipedia keeps the answer reachable.
+                    return [p for p in (_wiki_page(http, t) for t in _wiki_search(http, q)[:1]) if p]
                 found = list(dict.fromkeys(s["url"] for s in res.get("sources", []) if s.get("url")))[:3]
                 pages = _pages(monid, found) if found else []
                 if res.get("receipt"):
@@ -323,7 +395,7 @@ def _digits(value: str) -> str:
     return re.sub(r"[^\d.]", "", value).strip(".")
 
 
-def verify(rows: list[Row], docs: list[dict]) -> list[dict]:
+def verify(rows: list[Row], docs: list[dict], things: list[str] | None = None) -> list[dict]:
     """Keep a row only if its quote is on the page it names and its value is inside the quote."""
     pages = [_norm(d["text"]) for d in docs]
     kept, seen = [], set()
@@ -351,7 +423,11 @@ def verify(rows: list[Row], docs: list[dict]) -> list[dict]:
         # maximum depth" on the Lake Superior page saying "a maximum depth of" is grounded; an invented
         # name is not.
         words_here = set(re.findall(r"\w+", context))
-        item_ok = grounded(r.item) or own or set(re.findall(r"\w+", _norm(r.item))) <= words_here
+        label = set(re.findall(r"\w+", _norm(r.item)))
+        # The subject named in the label must be on the page; measure words in a label only describe.
+        named_here = any(t and set(re.findall(r"\w+", _norm(t))) <= label and set(re.findall(r"\w+", _norm(t))) <= words_here
+                         for t in (things or []))
+        item_ok = grounded(r.item) or own or label <= words_here or named_here
         if not item_ok or not grounded(r.date):
             continue
         key = (r.item.lower(), r.date, literal)
@@ -368,12 +444,13 @@ def read(client, question: str, item: Interpretation, docs: list[dict]) -> list[
     if not texts:
         return []
     payload = {"question": question, "reading": item.restatement, "time": item.time.chosen or "",
+               "facts_needed": [describe_fact(f) for f in facts_of(item)],
                "passages": [{"page": p["page"], "title": docs[p["page"]]["title"], "text": p["text"]} for p in texts]}
     try:
         got = structured(client, Read, READ, payload, 1800)
     except ProviderError:
         return []
-    return verify(got.rows, docs)
+    return verify(got.rows, docs, [f["thing"] for f in facts_of(item) if f["thing"]])
 
 
 # ---------------------------------------------------------------- answer
@@ -488,6 +565,45 @@ def _own_article(entity, title, url):
     return bool(page) and page == shown and page <= words(entity) and len(page) >= max(1, len(words(entity)) - 1)
 
 
+def _grounded(thing: str, things: list[str], rows: list[dict]) -> list[dict]:
+    """Rows that belong to this thing: the quote names only this thing among those asked about, or the row
+    is labelled with it and sits on its own article (or on no other asked thing's article)."""
+    from . import quick
+    want = set(quick._words(thing))
+    out = []
+    for r in rows:
+        words = " " + " ".join(quick._words(r["quote"])) + " "
+        mentions = [t for t in things if " " + " ".join(quick._words(t)) + " " in words]
+        labelled = bool(want) and want <= set(quick._words(r["item"]))
+        others_page = any(_own_article(o, r["title"], r["url"]) for o in things if o != thing)
+        if mentions == [thing] or (not mentions and labelled and not others_page):
+            out.append(r)
+    out.sort(key=lambda r: not _own_article(thing, r["title"], r["url"]))
+    return out[:3]
+
+
+def by_fact(item, rows: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
+    """(found facts, missing facts, rows kept). A single-subject question keeps every verified row."""
+    needed = facts_of(item)
+    things = list(dict.fromkeys(f["thing"] for f in needed if f["thing"]))
+    if len(things) <= 1:
+        return (needed, [], rows) if rows else ([], needed, [])
+    found, missing, kept = [], [], []
+    for f in needed:
+        mine = _grounded(f["thing"], things, rows) if f["thing"] else []
+        (found if mine else missing).append(f)
+        kept += [r for r in mine if r not in kept]
+    return found, missing, kept
+
+
+def not_found_line(missing: list[dict], docs: list[dict], partial: bool) -> str:
+    what = "; ".join(describe_fact(f) for f in missing) or "the value asked about"
+    read_from = ", ".join(list(dict.fromkeys(str(d.get("title") or d["url"])[:60] for d in docs))[:4])
+    if partial:
+        return f"Not found: {what}" + (f" (read {read_from})." if read_from else ".")
+    return f"I couldn’t find {what}" + (f" in the pages I read: {read_from}." if read_from else ": no page could be read.")
+
+
 def _comparison_rows(item: Interpretation, question: str, rows: list[dict]) -> list[dict]:
     """Every named subject needs at least one value grounded to it: its quote names only that
     subject, or the quote sits on the subject's own article and names no other subject.
@@ -526,7 +642,7 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
         docs = prefetched.get("documents", [])
         if docs:
             result = answer_from_documents(client, question, item, docs, ["Previously fetched source documents"])
-            if result and result["status"] == "answered":
+            if result and result["status"] == "answered" and all(f["found"] for f in result.get("facts", [])):
                 for receipt in prefetched.get("receipts", []):
                     if receipt not in result["receipts"]:
                         result["receipts"].append(receipt)
@@ -540,43 +656,37 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
         return None
     direct = literal_count_rows(item, question, docs)
     rows = direct or read(client, question, item, docs)
+    found, missing, rows = by_fact(item, rows)
+    facts_state = [{**f, "found": f in found} for f in found + missing]
     if not rows:
-        return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs]}
-    if item and item.comparison == "versus":
-        rows = _comparison_rows(item, question, rows)
-        if not rows:
-            return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs]}
-        # Keep source qualifiers and scope; do not reduce a quote to a relabelled value.
-        line = " ".join((r["item"] + ": " if _labelled_count(item, r["quote"]) == r["value"] and _named_article(r["item"], r["title"], r["url"]) else "")
-                        + "“" + r["quote"] + "”" for r in rows)
-        if not direct:
-            # A plain answer from the grounded rows only; every number must come from them.
-            allowed = set().union(*(_numbers(r["value"] + " " + r["quote"] + " " + r["date"]) for r in rows)) | _numbers(question)
-            try:
-                said = structured(client, Say, SAY, {"question": question, "rows": [
-                    {k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
-                if said and _numbers(said) <= allowed and not SELF_CORRECT.search(said):
-                    line = said
-            except Exception:  # the quoted line stands when no checked sentence is available
-                pass
-        if direct and len(rows) == 2:
-            a, b = sorted(rows, key=lambda r: int(r["value"].replace(",", "")), reverse=True)
-            gap = int(a["value"].replace(",", "")) - int(b["value"].replace(",", ""))
-            line = "; ".join(f"{r['item']}: {r['value']}" for r in rows) + "."
-            line += f" {a['item']} has {gap:,} more in these published counts." if gap else " The published counts are equal."
+        return {"status": "missing", "tried": tried, "pages": [d["title"] for d in docs], "facts": facts_state,
+                "line": not_found_line(missing, docs, partial=False), "options": []}
+    versus = bool(item and item.comparison == "versus")
+    # Keep source qualifiers and scope; a plain sentence is used only when every number in it comes from the rows.
+    line = " ".join((r["item"] + ": " if versus and _labelled_count(item, r["quote"]) == r["value"] and _named_article(r["item"], r["title"], r["url"]) else "")
+                    + "“" + r["quote"] + "”" for r in rows) if versus else None
+    if direct and len(rows) == 2:
+        a, b = sorted(rows, key=lambda r: int(r["value"].replace(",", "")), reverse=True)
+        gap = int(a["value"].replace(",", "")) - int(b["value"].replace(",", ""))
+        line = "; ".join(f"{r['item']}: {r['value']}" for r in rows) + "."
+        line += f" {a['item']} has {gap:,} more in these published counts." if gap else " The published counts are equal."
     else:
         allowed = set().union(*(_numbers(r["value"] + " " + r["quote"] + " " + r["date"]) for r in rows)) | _numbers(question)
-        line = None
         try:
-            said = structured(client, Say, SAY, {"question": question, "rows": [
-                {k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
+            said = structured(client, Say, SAY, {"question": question, "missing": [describe_fact(f) for f in missing],
+                                                 "rows": [{k: r[k] for k in ("item", "date", "value", "unit", "quote")} for r in rows]}, 400).line.strip()
             if said and _numbers(said) <= allowed and not SELF_CORRECT.search(said):
                 line = said
-        except ProviderError:
+        except Exception:  # the quoted line or the plain list stands when no checked sentence is available
             pass
         line = line or _fallback(rows)
+    caveats = [f"Read from {len({r['url'] for r in rows})} page(s); extracted values were checked against source text; check the scope and context."]
+    if missing:
+        gap = not_found_line(missing, docs, partial=True)
+        line = line.rstrip() + " " + gap
+        caveats.insert(0, gap)
     first = rows[0]
-    if item and item.comparison == "versus":
+    if versus:
         table_columns = ["quote", "source"]
         table_rows = [[r["quote"], r["title"]] for r in rows[:12]]
     else:
@@ -587,10 +697,10 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
         for receipt in doc.get("receipts", []):
             if receipt not in receipts:
                 receipts.append(receipt)
-    return {"status": "answered", "line": line, "kind": "read", "receipts": receipts,
+    return {"status": "answered", "line": line, "kind": "read", "receipts": receipts, "facts": facts_state,
             "evidence": "“" + first["quote"][:300] + "”",
             "quotes": [{"quote": r["quote"][:300], "url": r["url"], "title": r["title"]} for r in rows[:8]],
             "source": {"name": first["title"], "url": first["url"]},
-            "offers": [], "caveats": [f"Read from {len({r['url'] for r in rows})} page(s); extracted values were checked against source text; check the scope and context."],
+            "offers": [], "caveats": caveats,
             "table": {"columns": table_columns, "rows": table_rows},
             "rows": rows, "tried": tried, "next": None}
