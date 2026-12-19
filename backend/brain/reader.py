@@ -720,13 +720,16 @@ class Group(Model):
 
 class Second(Model):
     wikipedia: list[str] = Field(default_factory=list, max_length=4)
+    searches: list[str] = Field(default_factory=list, max_length=3)
     groups: list[Group] = Field(default_factory=list, max_length=3)
 
 
 SECOND = ("A first search did not find these facts. Name up to 4 exact English Wikipedia article titles whose TABLES "
           "hold them: ranking tables ('List of countries by ...', 'Average human height by country'), price or value "
           "by year tables ('History of ...', '... by year'), statistics articles ('Inflation in the United States'). "
-          "Prefer one article whose table covers several of the facts. If a thing is a group (a region, union or bloc "
+          "Prefer one article whose table covers several of the facts. searches: up to 3 web searches that would find "
+          "any page (statistics office, data site, news, report) with a TABLE of these numbers, e.g. '<measure> by "
+          "year', '<measure> by country table'. If a thing is a group (a region, union or bloc "
           "such as 'the EU', 'the Nordic countries', 'G7', 'Europe'), put it in groups: thing = that fact's thing "
           "copied exactly, group = its usual name, members = its member names, so the figure can be computed.")
 
@@ -802,7 +805,8 @@ def entity_rows(client, fact: dict, names: list[str], docs: list[dict], group: s
 
 COLPICK = ("These tables come from pages already fetched. Pick the ONE table that lists many countries (or other "
            "units) with exactly the fact's measure, and two columns: label_column holds the country/unit names, "
-           "value_column holds that measure (not a rank or change). Copy column names exactly. unit only if the "
+           "value_column holds that measure (not a rank or change). If the fact names a subgroup (e.g. women, men, urban, "
+           "a year), value_column must be the column for that subgroup. Copy column names exactly. unit only if the "
            "column or caption states it. If no table has it, return doc -1.")
 
 
@@ -841,7 +845,8 @@ def column_of(client, fact: dict, docs: list[dict]) -> tuple[dict, dict] | None:
                 out[k] = (cells[li].strip(), v)
     if len(out) < 10:
         return None
-    return out, {"title": docs[i]["title"], "url": docs[i]["url"], "column": pick.value_column, "unit": pick.unit}
+    return out, {"title": docs[i]["title"], "url": docs[i]["url"], "column": pick.value_column, "unit": pick.unit,
+                 "table": (i, j)}
 
 
 def cross_section(client, item, docs: list[dict]) -> dict | None:
@@ -853,19 +858,36 @@ def cross_section(client, item, docs: list[dict]) -> dict | None:
     if len(fs) < 2:
         return None
     a, b = column_of(client, fs[0], docs), column_of(client, fs[1], docs)
-    if not a or not b:
+    if not a or not b or (a[1]["table"] == b[1]["table"] and a[1]["column"] == b[1]["column"]):
         return None
     keys = [k for k in a[0] if k in b[0]]
     if len(keys) < 10:
         return None
     df = pd.DataFrame({"name": [a[0][k][0] for k in keys], "x": [a[0][k][1] for k in keys], "y": [b[0][k][1] for k in keys]})
     labels = [fs[0]["measure"], fs[1]["measure"]]
+    if labels[0] == labels[1] or item.comparison != "relationship":
+        labels = [f"{fs[0]['thing']} {fs[0]['measure']}".strip(), f"{fs[1]['thing']} {fs[1]['measure']}".strip()]
     try:
         out = charts.statistics(df, ["x", "y"], labels, "name", f"{labels[0]} vs {labels[1]}")
     except ValueError:
         return None
+    if item.comparison != "relationship":
+        # Same measure for two sides across many units: where is A above B, and by how much.
+        gap = df["x"] - df["y"]
+        above = int((gap > 0).sum())
+        n = len(df)
+        side = labels[0] if fs[0]["thing"] == fs[1]["thing"] else fs[0]["thing"]
+        line = (f"{side} {'higher' if above > n / 2 else 'not higher'} than {labels[1] if side == labels[0] else fs[1]['thing']} in {above} of {n} "
+                f"({100 * above / n:.0f}%); average gap {gap.mean():+,.1f}, median {gap.median():+,.1f}.")
+        df = df.assign(gap=gap.round(2))
+        low = df.sort_values("gap")
+        out["line"] = line
+        out["findings_override"] = [
+            line,
+            "Smallest gaps: " + ", ".join(f"{r.name} ({r.gap:+,.1f})" for r in low.head(3).itertuples()) + ".",
+            "Largest gaps: " + ", ".join(f"{r.name} ({r.gap:+,.1f})" for r in low.tail(3).itertuples()) + "."]
     top = df.sort_values("x", ascending=False)
-    findings = [out["line"],
+    findings = out.pop("findings_override", None) or [out["line"],
                 "Highest " + labels[0] + ": " + ", ".join(f"{r.name} ({charts.number(r.x)}; {labels[1]} {charts.number(r.y)})" for r in top.head(3).itertuples()) + ".",
                 "Lowest " + labels[0] + ": " + ", ".join(f"{r.name} ({charts.number(r.x)}; {labels[1]} {charts.number(r.y)})" for r in top.tail(3).itertuples()) + "."]
     sources = [a[1], b[1]]
@@ -874,7 +896,7 @@ def cross_section(client, item, docs: list[dict]) -> dict | None:
         "source": {"name": " + ".join(s["title"] for s in sources), "url": sources[0]["url"]},
         "quotes": [{"quote": f"Table column '{s['column']}'", "url": s["url"], "title": s["title"]} for s in sources],
         "facts": [{**f, "found": True} for f in fs],
-        "data": {"columns": ["thing", labels[0], labels[1]], "rows": df.values.tolist()},
+        "data": {"columns": ["thing", labels[0], labels[1]] + (["gap"] if "gap" in df else []), "rows": df.values.tolist()},
         "analysis": {"findings": findings, "offers": [
             {"kind": "chart", "types": ["scatter"]},
             {"kind": "analysis", "name": "rank", "label": "Rank correlation (Spearman)"},
@@ -898,13 +920,32 @@ def second_pass(client, item, missing: list[dict], http, monid=None) -> tuple[li
     except Exception:
         return [], [], {}
     titles = [t.strip() for t in plan.wikipedia if t.strip()][:4]
-    pool = ThreadPoolExecutor(4)
+    searches = [q.strip() for q in plan.searches if q.strip()][:2]
+
+    def web(q):
+        # Any site with the numbers: Monid's free search, then its free fetch of the top results.
+        try:
+            res = monid.search(q, purpose="tables")
+        except Exception:
+            return []
+        urls = list(dict.fromkeys(s["url"] for s in res.get("sources", []) if s.get("url")))[:3]
+        return _pages(monid, urls) if urls else []
+
+    pool = ThreadPoolExecutor(6)
     try:
         jobs = [pool.submit(_wiki_page, http, t) for t in titles]
-        done, _ = wait(jobs, timeout=12)
+        searched = [pool.submit(web, q) for q in searches] if monid is not None else []
+        done, _ = wait(jobs + searched, timeout=20)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     docs = [j.result() for j in jobs if j in done and j.result()]
+    for j in searched:
+        if j in done:
+            try:
+                docs += [d for d in j.result() if d]
+            except Exception:
+                pass
+    titles = titles + [f"web: {q}" for q in searches]
     lost = [t for t, j in zip(titles, jobs) if not (j in done and j.result())]
     if lost and monid is not None:
         # Wikipedia refused (rate limit): fetch the same articles through Monid's free page fetch.
@@ -999,8 +1040,9 @@ def answer(client, question: str, item: Interpretation, http, monid=None, *, pre
     fred: list[dict] = []
     docs, titles, groups = second_pass(client, item, missing, http, monid)
     stage = "choosing what to fetch" if not titles else ("fetching" if not docs else "reading the numbers")
-    if item.comparison == "relationship" and len({f["thing"] for f in facts_of(item)}) <= 1:
-        # "Richer countries are happier": two measures across many countries, our own joined table.
+    if len(missing) >= 2 and (item.comparison == "relationship" and len({f["thing"] for f in facts_of(item)}) <= 1
+                              or item.comparison in ("versus", "lookup", "rank")):
+        # Two measures (or one measure for two sides) across many countries/units: our own joined table.
         joined = cross_section(client, item, prior + docs)
         if joined:
             joined["tried"] = ((result or {}).get("tried") or []) + [f"Second look: {', '.join(titles)}"]

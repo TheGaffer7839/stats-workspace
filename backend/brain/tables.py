@@ -20,19 +20,26 @@ class _Tables(HTMLParser):
             self.skip += 1
         elif tag == "table":
             self.stack.append({"rows": [], "caption": "", "row": None, "in_caption": False,
-                               "cls": a.get("class") or ""})
+                               "cls": a.get("class") or "", "carry": {}, "heads": []})
         elif not self.stack:
             return
         elif tag == "caption":
             self.stack[-1]["in_caption"] = True
         elif tag == "tr":
             self.stack[-1]["row"] = []
+            self.stack[-1]["all_th"] = True
         elif tag in ("td", "th"):
             self.cell = []
             try:
                 self.span = max(1, min(int(a.get("colspan") or 1), 20))
             except ValueError:
                 self.span = 1
+            try:
+                self.rspan = max(1, min(int(a.get("rowspan") or 1), 50))
+            except ValueError:
+                self.rspan = 1
+            if tag == "td":
+                self.stack[-1]["all_th"] = False
         elif tag == "br" and self.cell is not None:
             self.cell.append(" ")
 
@@ -48,17 +55,40 @@ class _Tables(HTMLParser):
             text = re.sub(r"\s+", " ", "".join(self.cell)).strip()
             text = re.sub(r"\[\s*(\d+|[a-z]|note \d+|citation needed)\s*\]", "", text, flags=re.I).strip()
             if t["row"] is not None:
+                self._fill(t)
+                start = len(t["row"])
                 t["row"] += [text] * self.span
+                if self.rspan > 1:   # a cell spanning rows below fills the same columns there
+                    for c in range(start, start + self.span):
+                        t["carry"][c] = (text, self.rspan - 1)
             self.cell = None
         elif tag == "tr":
             t = self.stack[-1]
+            if t["row"] is not None:
+                self._fill(t, end=True)
             if t["row"]:
                 t["rows"].append(t["row"])
+                t["heads"].append(bool(t.get("all_th")))
             t["row"] = None
         elif tag == "table":
             t = self.stack.pop()
             if "navbox" not in t["cls"] and "metadata" not in t["cls"] and len(t["rows"]) >= 3:
-                self.tables.append({"caption": t["caption"].strip(), "rows": t["rows"]})
+                self.tables.append({"caption": t["caption"].strip(), "rows": t["rows"], "heads": t["heads"]})
+
+    @staticmethod
+    def _fill(t, end: bool = False):
+        """Put in the cells that a rowspan above carries into this row."""
+        while True:
+            c = len(t["row"])
+            if c in t["carry"]:
+                text, left = t["carry"].pop(c)
+                t["row"].append(text)
+                if left > 1:
+                    t["carry"][c] = (text, left - 1)
+            elif end and t["carry"] and max(t["carry"]) > c:
+                t["row"].append("")
+            else:
+                return
 
     def handle_data(self, data):
         if self.skip or not self.stack:
@@ -81,7 +111,19 @@ def tables(html: str, limit: int = 15) -> list[dict]:
         rows = t["rows"]
         width = max(len(r) for r in rows)
         rows = [r + [""] * (width - len(r)) for r in rows]
-        header, body = rows[0], rows[1:]
+        heads = t.get("heads") or []
+        n = 1
+        while n < min(len(heads), 3) and heads[n] and heads[n - 1]:
+            n += 1   # header rows stacked on top of each other ("Life expectancy" over "Female", "Male")
+        header, body = rows[0], rows[n:]
+        if n > 1:
+            header = []
+            for i in range(width):
+                parts = []
+                for r in rows[:n]:
+                    if r[i] and r[i] not in parts:
+                        parts.append(r[i])
+                header.append(" · ".join(parts))
         if len(body) < 2:
             continue
         cols = [c or f"col{i + 1}" for i, c in enumerate(header)]
