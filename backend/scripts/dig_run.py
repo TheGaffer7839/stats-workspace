@@ -78,6 +78,11 @@ def main() -> None:
     if a.out:
         Path(a.out).write_text(json.dumps(result, indent=1, ensure_ascii=False, default=str))
     print(report(result))
+    from brain import workbench
+    bench = workbench.build(a.question, None, result)
+    print("\nCOMPUTED:", "nothing computable" if not bench else "")
+    for name, o in ([("main", bench["main"])] + [("explore", e) for e in bench["explore"]]) if bench else []:
+        print(f"  {name:8} {o['name']:12} {o['chart'].get('kind'):10} rows {len(o['data']['rows']):4}  {o['label']}\n           {o['line']}")
 
 
 if __name__ == "__main__":

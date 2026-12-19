@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html as htmllib
 import json
+import logging
 import re
 import threading
 import time
@@ -1099,15 +1100,24 @@ def _first_answer(client, question: str, item: Interpretation, http, monid=None,
         try:
             pile = findings.run(question, item)
         except Exception:  # noqa: BLE001 - a broken dig must not sink the question; the old retrieve still runs
+            logging.getLogger(__name__).exception("dig failed")
             pile = None
         if pile is not None:
             docs, tried = pile.get("docs") or [], findings.tried(pile)
-            result = answer_from_documents(client, question, item, docs, tried) if docs else None
+            from . import workbench
+            try:
+                bench = workbench.build(question, item, pile)
+            except Exception:  # noqa: BLE001 - no usable data plan; the evidence still answers
+                logging.getLogger(__name__).exception("workbench failed")
+                bench = None
+            result = None
+            if not bench and docs:
+                result = answer_from_documents(client, question, item, docs, tried)
             complete = bool(result and result.get("status") == "answered"
                             and all(f.get("found") for f in result.get("facts") or []))
             if not complete:
                 partial = result if result and result.get("status") == "answered" else None
-                result = findings.answer(client, question, item, pile) or partial or findings.inconclusive(question, item, pile)
+                result = findings.answer(client, question, item, pile, bench) or partial or findings.inconclusive(question, item, pile)
             result["dig"] = findings.view(pile)
             result["_docs"] = docs
             return result
