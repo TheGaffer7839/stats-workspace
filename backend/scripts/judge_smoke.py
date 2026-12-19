@@ -43,7 +43,8 @@ def origin(value):
 
 def request(path, payload=None, *, base=BASE):
     req = Request(base + path, data=json.dumps(payload).encode() if payload is not None else None,
-                  headers={"Content-Type": "application/json"})
+                  headers={"Content-Type": "application/json",
+                           "User-Agent": "breakpoint-release-smoke/1.0"})
     start = perf_counter()
     with urlopen(req, timeout=150) as response:
         data = json.load(response)
