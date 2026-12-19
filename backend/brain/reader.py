@@ -826,6 +826,8 @@ def answer_from_documents(client, question, item, docs, tried) -> dict | None:
     layers = {"headline": headline, "found": [describe_fact(f) for f in found],
               "not_found": [describe_fact(f) for f in missing], "searched": tried + [d["title"] for d in docs],
               "suggestion": None}
+    # A phrase the model wrote twice in a row ("above sea level above sea level") is said once.
+    line = re.sub(r"\b((?:\w+\s+){1,4}\w+)\s+\1\b", r"\1", line)
     return {"status": "answered", "line": line, "kind": "read", "receipts": receipts, "facts": facts_state, "layers": layers,
             "evidence": "“" + first["quote"][:300] + "”",
             "quotes": [{"quote": r["quote"][:300], "url": r["url"], "title": r["title"]} for r in rows[:8]],

@@ -305,7 +305,7 @@ class Wiki(Params):
     "One subject/property/value per row, for an item or direct instances of a class. Capped at 200 facts.",
     "entities",
     "item label property value",
-    {"number": "raw numeric value"},
+    {"number": ""},
     "number",
     "Wikidata Q30 P1082,P2046",
     Wiki,

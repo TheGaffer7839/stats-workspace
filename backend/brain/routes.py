@@ -502,7 +502,16 @@ def register(app, *, store, discovery, parse):
         # and misses all go through the reader (retrieve -> read anything -> verify).
         # A catalogue answer that names none of the things asked about answered a different question.
         named = [w for e in item.entities for w in re.findall(r"[a-z]{4,}", e.name.lower())]
-        off_subject = bool(named) and answer["status"]=="answered" and answer.get("kind") in ("rank","lookup") and not any(w in str(answer.get("line","")).lower() for w in named)
+        off_subject = bool(named) and answer["status"]=="answered" and answer.get("kind") in ("rank","lookup") and not any(re.search(rf"\b{re.escape(w)}\b", str(answer.get("line","")).lower()) for w in named)
+        if answer["status"] == "answered" and not off_subject:
+            line_now = str(answer.get("line", ""))
+            t = item.time
+            asked_year = t.start.year if (t.start and t.end and t.start.year == t.end.year and not t.default_used) else None
+            years_shown = set(re.findall(r"\b(?:19|20)\d\d\b", line_now))
+            # One thing asked, but the catalogue ranked or compared other rows; or the year asked is not the one shown.
+            off_subject = ((len(item.entities) <= 1 and item.comparison not in ("rank", "versus", "list")
+                            and answer.get("kind") in ("versus", "rank"))
+                           or bool(asked_year and years_shown and str(asked_year) not in years_shown))
         weak = answer["status"]=="answered" and (off_subject or str(answer.get("line","")).startswith("Closest available measure")
                                                  or answer.get("kind") in ("passage","table") or not (answer.get("next") or {}).get("kind")=="catalogue")
         if (answer["status"]=="missing" or weak) and not blocking(item):
@@ -521,6 +530,9 @@ def register(app, *, store, discovery, parse):
                 return answer
             if found:
                 answer.setdefault("tried", []).extend(found.get("tried", []))
+            if off_subject:
+                # A value about something else is never shown as the answer: report what was not found.
+                answer = {"status": "missing", "tried": answer.get("tried", []), "line": "", "options": []}
         # A complete match takes precedence over optional component ideas.
         partial = result.get("catalogue", {}).get("covers") == "partly"
         if plan and (answer["status"]=="missing" or partial) and not blocking(item):
@@ -539,7 +551,9 @@ def register(app, *, store, discovery, parse):
                     if not blocking(alt):
                         other = source(client(),alt,question=plan.proxy,discovery=research.Search(discovery,alt),http=app.state.http)
                         candidate = resolve(plan.proxy,alt,other,plan,evidence,{})
-                        if candidate["status"]=="answered":
+                        about = not named or any(re.search(rf"\b{re.escape(w)}\b", str(candidate.get("line", "")).lower())
+                                                 for w in named)
+                        if candidate["status"]=="answered" and about:
                             candidate["line"]="Closest available measure — "+candidate["line"]
                             candidate["caveats"].insert(0,f"This answers “{plan.proxy}” instead of measuring {item.measure} directly.")
                             return candidate

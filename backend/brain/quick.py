@@ -234,8 +234,10 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         # The row's name, plus one short context label (a league, a continent) when there is one.
         if not labels:
             return ""
-        parts = [str(row[labels[0]])] + [str(row[c]) for c in labels[1:2] if len(str(row[c])) <= 30]
-        return " · ".join(parts)
+        parts = [str(row[c]) for c in labels[:2] if len(str(row[c])) <= 30 or c == labels[0]]
+        # Ids ("Q20") and empty cells ("nan") are not names.
+        parts = [p for p in parts if p not in ("", "nan", "None") and not re.fullmatch(r"Q\d+", p)]
+        return " · ".join(parts[:2])
 
     def when(row):
         return f" ({row[tcol]})" if tcol and str(row.get(tcol, "")) not in ("", "nan") else ""
