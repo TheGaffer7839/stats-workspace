@@ -22,7 +22,7 @@
 .inputFoot{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:12px;flex-wrap:wrap}
 .hint{font-size:12px;color:var(--muted);max-width:46ch}
 .hint code{font-size:11px;background:var(--bp-panel);border:1px solid var(--bp-edge);border-radius:4px;padding:0 4px}
-.primary{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:9px;background:var(--bp-ink);color:#fff;font:600 13px var(--font-geist-sans),system-ui,sans-serif;padding:10px 16px;cursor:pointer}
+.primary{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:9px;background:var(--bp-solid);color:#fff;font:600 13px var(--font-geist-sans),system-ui,sans-serif;padding:10px 16px;cursor:pointer}
 .primary:disabled{opacity:.45;cursor:not-allowed}
 
 .status{display:flex;align-items:center;gap:8px;margin-top:16px;font-size:13px;min-height:19px}

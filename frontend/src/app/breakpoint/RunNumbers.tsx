@@ -7,7 +7,7 @@ import styles from "./runNumbers.module.css";
 export interface DataTable {columns: string[]; rows: (string | number | null)[][]; records?: boolean}
 type Trust = "solid" | "thin" | "too_few";
 interface Offer {id: string; kind: string; label: string; why: string; n: number; data: Trust; data_note: string}
-interface Result {ok?: boolean; steps?: string[]; sentence: string; data?: Trust; data_note?: string}
+interface Result {ok?: boolean; steps?: string[]; sentence: string; data?: Trust; data_note?: string; thin?: boolean; retry?: boolean}
 interface Pick {key: string; label: string; source: string; run: () => Promise<Result>}
 
 // Offer ids describe the operation and its real arguments in this table.
@@ -89,7 +89,13 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
   const go = async (p: Pick) => {
     setActive(p.key); setResult(null); setShown(0); setBusy(true);
     try {setResult(await p.run());}
-    catch {setResult({ok: false, sentence: "Breakpoint's analysis is not reachable right now."});}
+    catch (e) {
+      // 503 = the analysis service did not answer in time; anything else = this test could not run on this data.
+      const unreachable = e instanceof Error && (e.message === "503" || e.message === "Failed to fetch");
+      setResult(unreachable
+        ? {ok: false, retry: true, sentence: "Breakpoint's analysis is busy right now. Tap the test again in a moment."}
+        : {ok: false, thin: true, sentence: "Not much data on this one yet, so this test can't run. Read the figures above with care."});
+    }
     finally {setBusy(false);}
   };
   const done = result && (!result.steps || shown >= result.steps.length);
@@ -106,7 +112,9 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
     {active && <div className={styles.work} aria-live="polite">
       {busy && <p className={styles.thinking}><span className={styles.beads} aria-hidden><i/><i/><i/></span>Calculating</p>}
       {result?.steps && <ol>{result.steps.slice(0, shown).map((s, i) => <li key={i}>{s}</li>)}</ol>}
-      {done && <div className={styles.answer} data-trust={result.data}>
+      {done && (result.thin || (result.ok !== false && picks.find(p => p.key === active)?.trust === "thin")) &&
+        <p className={styles.thinNote} role="note">Not much data on this one yet, so read this with care.</p>}
+      {done && <div className={styles.answer} data-trust={result.thin ? "thin" : result.data}>
         <p><Sparkles size={14}/> {result.sentence}</p>
         {result.data && <small>{TRUST[result.data]}{result.data_note ? `: ${result.data_note}` : ""}</small>}
       </div>}

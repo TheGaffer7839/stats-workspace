@@ -64,13 +64,13 @@ export default function Start({initial=""}:{initial?:string}) {
      </form>
      {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr} {ask.length>=3&&<Link href={monidHref}>Search via Monid instead <ArrowUpRight size={12}/></Link>}</p>}
      <div className={styles.trust}><span>Evidence via Monid & public sources</span><span>Calculated, not guessed</span><span>OpenUI answer layouts</span></div>
-     {!active&&<HeroTicker/>}
      {active&&<DigConsole state={flow.state}/>}
     </section>
 
     {active&&<section className={styles.answerPane} aria-label="Investigation workspace"><AskPanel flow={{...flow,run:(r)=>{setQuestion("");return flow.run(r);}}}/></section>}
     </div>
     {!active&&<>
+    <HeroTicker/>
     <ClaimStrip onAsk={askClaim} disabled={busy!=="idle"}/>
     <LiveInvestigation/>
     <section className={styles.cases} aria-label="More ways in">

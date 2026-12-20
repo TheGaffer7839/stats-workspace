@@ -19,22 +19,26 @@ export default function HeroTicker() {
     return () => { alive = false; };
   }, []);
   const topics = feed?.topics.filter(t => t.n > 0).slice(0, 3) ?? [];
-  return <div className={styles.panel} aria-label="Live investigation readings">
+  return <section className={styles.panel} aria-label="Live investigations">
     <div className={styles.head}><span className="bp-live-dot" aria-hidden/> <b>LIVE</b> What people are arguing about right now
       {feed?.updated && <span className={styles.time}>{new Date(feed.updated).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</span>}</div>
-    <div className={styles.rows}>
-      {topics.length === 0 ? [0, 1].map(i => <div key={i} className={styles.row + " " + styles.loading + " bp-scan"}><span/><span/></div>)
-        : topics.map(t => {
+    <div className={styles.blocks}>
+      {topics.length === 0 ? [0, 1].map(i => <div key={i} className={styles.block + " " + styles.loading + " bp-scan"}><span/><span/><span/></div>)
+        : topics.map((t, i) => {
           const share = Math.round(t.agree / t.n * 100);
           const v = t.finding?.verdict;
-          return <Link key={t.claim} prefetch={false} href={{pathname: "/live", query: {claim: t.claim}}} className={styles.row} data-verdict={v ?? "checking"}>
+          return <Link key={t.claim} prefetch={false} href={{pathname: "/live", query: {claim: t.claim}}} className={styles.block}
+            data-verdict={v ?? "checking"} style={{"--i": i} as React.CSSProperties}>
             <span className={styles.topic}>{t.topic}</span>
-            <span className={styles.bar} aria-hidden><i style={{width: share + "%"}}/></span>
-            <span className={styles.num}>{share}<small>%</small></span>
-            <span className={styles.n}>n={t.n}</span>
-            <span className={styles.verdict}>{v ? VERDICT[v] : "Checking"} <ArrowUpRight size={13}/></span>
+            <span className={styles.claim}>“{t.claim}”</span>
+            <span className={styles.figures}>
+              <span className={styles.num}>{share}<small>%</small></span>
+              <span className={styles.of}>agree<br/><b>{t.agree}</b> of <b>{t.n}</b> people</span>
+            </span>
+            <span className={styles.split} aria-hidden><i style={{width: share + "%"}}/></span>
+            <span className={styles.verdict}>{v ? VERDICT[v] : "Checking the evidence"} <ArrowUpRight size={14}/></span>
           </Link>;
         })}
     </div>
-  </div>;
+  </section>;
 }

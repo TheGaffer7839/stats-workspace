@@ -38,3 +38,5 @@
 .chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
 .chip{justify-content:space-between;padding:14px;border-color:var(--bp-edge);box-shadow:none;gap:8px}
 .chip:hover,.chip[data-active]{border-color:var(--bp-accent)}
+.thinNote{margin:8px 0 0;padding:9px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 9%,transparent);color:var(--bp-ink);font-size:12.5px;animation:thin-in .35s ease both}
+@keyframes thin-in{from{opacity:0;transform:translateY(4px)}}

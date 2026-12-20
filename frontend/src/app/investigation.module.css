@@ -63,7 +63,7 @@
 /* Product-first visual hierarchy: one question, one primary action, one report. */
 .page{--ink:var(--bp-bright);--muted:var(--bp-muted);--line:var(--bp-edge);--accent:var(--bp-accent);--canvas:var(--bp-panel);--paper:var(--bp-panel)}
 .topbar{background:var(--bp-panel);height:60px}
-.logo{background:var(--bp-ink)}
+.logo{background:var(--bp-solid)}
 .shell{grid-template-columns:236px minmax(0,1fr)}
 .sidebar{background:var(--bp-panel);padding-top:26px}
 .sideHeading{letter-spacing:.08em;text-transform:none;font-size:12px}
@@ -78,14 +78,14 @@
 .composer{border-color:var(--bp-edge);border-radius:13px;padding:11px 13px 7px;box-shadow:0 4px 16px rgba(0,0,0,0.25)}
 .composer:focus-within{border-color:var(--bp-bright);box-shadow:0 0 0 3px color-mix(in srgb,var(--bp-accent) 6%,transparent)}
 .claimForm textarea{min-height:54px;padding:10px 5px;resize:none;font-weight:500}
-.page .primary{background:var(--bp-ink);border-color:var(--bp-ink);border-radius:8px;padding:12px 15px}
+.page .primary{background:var(--bp-solid);border-color:var(--bp-solid);border-radius:8px;padding:12px 15px}
 .page .primary:hover:not(:disabled){background:var(--bp-deep);border-color:var(--bp-deep)}
 .composerFoot{margin-top:7px;border-top:1px solid var(--bp-edge);padding-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .composerFoot>span{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
 .page .composerFoot button{border:0;background:none;font-size:11px;padding:5px 3px;color:var(--accent)}
 .pair{display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);gap:14px;margin-bottom:14px;align-items:stretch;min-width:0}
 .pair section{margin:0}
-.page .verdict{background:var(--bp-ink);border-color:var(--bp-ink);min-height:260px}
+.page .verdict{background:var(--bp-solid);border-color:var(--bp-solid);min-height:260px}
 .page .verdict h2{font-size:clamp(27px,4vw,42px);letter-spacing:-.055em}
 .sourceState{color:var(--bp-muted)}
 .reportHeader{border-top:0;padding-top:13px;margin-top:4px}
