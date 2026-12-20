@@ -59,7 +59,7 @@ export default function ChartAdjust({measures, children}: {measures: Measure[]; 
         {rows.map(m => <motion.button layout="position" transition={{duration:.35}} key={m.label} type="button"
           aria-pressed={pick === m.label} title={m.label + " · " + m.display} onClick={() => choose(m.label)}>
           <span>{m.label}</span><i><i style={{left:scale(Math.min(0,m.value))+"%",width:Math.abs(scale(m.value)-scale(0))+"%"}}/></i>
-          <output>{m.display}</output>
+          <output>{m.display === String(m.value) ? m.value.toLocaleString("en-US",{maximumSignificantDigits:7}) : m.display}</output>
         </motion.button>)}
       </div>
     </>}

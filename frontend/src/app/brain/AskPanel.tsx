@@ -236,7 +236,10 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
   const explore = ex ? answer.data : null;
   const data = view ? table : answer.data ?? table;
   const chartRows = tableMeasures(chart?.table);
-  const measures = ex ? observations(ex) : answer.kind === "compute" ? [] : chartRows.length ? chartRows : tableMeasures(data);
+  const answerRows = tableMeasures(data);
+  const rows = (chartRows[0]?.marks.length ?? 0) > (answerRows[0]?.marks.length ?? 0) ? chartRows : answerRows;
+  const measures = ex ? observations(ex) : answer.kind === "compute" ? [] : rows;
+  const figureWithSeries = chart?.kind === "figure" && (measures[0]?.marks.length ?? 0) > 1;
   const visual = explore
     ? <Explorer data={explore} chartKind={chart?.kind} analysis={answer.analysis}/>
     : chart && <QuickChart chart={chart}/>;
@@ -260,7 +263,8 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
         {view?.note && <p className={styles.small}>{view.note}</p>}
       </>,
       Visualization: <>
-        <ChartAdjust key={view?.line ?? "original"} measures={measures}>{visual}</ChartAdjust>
+        {figureWithSeries && visual}
+        <ChartAdjust key={view?.line ?? "original"} measures={measures}>{figureWithSeries ? null : visual}</ChartAdjust>
         {!view && (answer.data || table) && <RunNumbers sources={[{name: "this answer's data", table: answer.data ?? (table as DataTable | null)}]}/>}
       </>,
       Observations: table && <details className={styles.small}>
