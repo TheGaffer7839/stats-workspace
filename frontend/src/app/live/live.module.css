@@ -26,15 +26,15 @@
 
 .people{display:flex;align-items:center;gap:18px}
 .people p{flex:none;margin:0;font-size:13px;color:var(--muted)}
-.people b{display:block;font-size:42px;line-height:1.05;font-weight:690;letter-spacing:-.06em;color:var(--ink)}
+.people b{display:block;font:700 44px/1.05 var(--bp-digits);letter-spacing:-.07em;color:var(--ink);text-shadow:0 0 24px rgba(var(--bp-glow-rgb),.35)}
 .crowd{flex:1;min-width:0;max-width:330px;height:auto;overflow:visible}
 .crowd text{font-size:11px;fill:var(--muted)}
 .seat{transform:translate(var(--sx),var(--sy));transition:transform 1.9s cubic-bezier(.3,.9,.25,1);transition-delay:var(--delay)}
 .topic[data-seen] .seat{transform:translate(var(--x),var(--y))}
 .seat circle{animation:sway var(--pace) ease-in-out infinite alternate}
 @keyframes sway{from{transform:translate(-1px,.8px)}to{transform:translate(1.1px,-1.2px)}}
-.yes{fill:var(--accent)}
-.no{fill:var(--bp-panel-2)}
+.yes{fill:var(--accent);filter:drop-shadow(0 0 3px rgba(var(--bp-glow-rgb),.7))}
+.no{fill:#3a4c61}
 
 .verdict{display:flex;flex-direction:column;align-items:start;gap:11px;padding-top:2px}
 .pill{display:inline-flex;align-items:center;gap:7px;padding:7px 13px 7px 11px;border-radius:99px;background:var(--bp-glass);color:var(--deep);
