@@ -50,7 +50,7 @@ export function FootballVerdictView() {
         <strong>{formatPct(view.above)}</strong>
       </div>
       <div className={styles.score}>
-        <span><i style={{ background: "#ed9b67" }} /><b>&lt; {formatCutoff(point.threshold)} pass share<small>{point.below.n} team-matches</small></b></span>
+        <span><i style={{ background: "var(--warn)" }} /><b>&lt; {formatCutoff(point.threshold)} pass share<small>{point.below.n} team-matches</small></b></span>
         <strong>{formatPct(view.below)}</strong>
       </div>
     </div>
@@ -90,24 +90,24 @@ export function CutoffCurveView() {
     <div className={styles.legend}>
       <span><i style={{ background: RAW }} />Raw gap</span>
       <span><i style={{ background: ABOVE }} />Tier-adjusted gap</span>
-      <span><i style={{ background: "#20283b" }} />Your setting · {weightLabel(view.weight)}</span>
+      <span><i style={{ background: "var(--bp-accent)" }} />Your setting · {weightLabel(view.weight)}</span>
     </div>
     <span className={styles.swipeHint}>Swipe the chart sideways to see the full 40–64% cutoff range</span>
     <svg className={styles.wideChart} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Win-rate gap from ${formatCutoff(grid.min)} to ${formatCutoff(grid.max)} completed-pass share. At cutoff ${formatCutoff(point.threshold)}, the raw gap is ${formatPp(point.raw_gap, 2)} and the tier-adjusted gap is ${formatPp(equalGap(point), 2)}.`}>
       {gapTicks(limit).map(value => <g key={value}>
         <path d={`M${L} ${y(value)}H${R}`} stroke={Math.abs(value) < 1e-12 ? "#c8cedb" : "#eef0f5"} strokeDasharray={Math.abs(value) < 1e-12 ? "4 4" : undefined} />
-        <text x={L - 8} y={y(value) + 3.5} textAnchor="end" fontSize="11" fill="#677386">{tickPct(value)}</text>
+        <text x={L - 8} y={y(value) + 3.5} textAnchor="end" fontSize="11" fill="var(--bp-muted)">{tickPct(value)}</text>
       </g>)}
       {xTicks.map(value => <g key={value}>
-        <path d={`M${x(value)} ${T}V${B}`} stroke="#f1f2f6" />
-        <text x={x(value)} y={B + 19} textAnchor="middle" fontSize="11" fill="#677386">{value.toFixed(0)}%</text>
+        <path d={`M${x(value)} ${T}V${B}`} stroke="var(--bp-edge)" />
+        <text x={x(value)} y={B + 19} textAnchor="middle" fontSize="11" fill="var(--bp-muted)">{value.toFixed(0)}%</text>
       </g>)}
       <path d={path(p => p.raw_gap)} fill="none" stroke={RAW} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
       <path d={path(equalGap)} fill="none" stroke={ABOVE} strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
       <path d={`M${x(point.threshold)} ${T}V${B}`} stroke="var(--bp-ink)" strokeWidth="1.2" opacity=".32" />
-      <circle cx={x(point.threshold)} cy={y(point.raw_gap)} r="3.6" fill="white" stroke={RAW} strokeWidth="2" />
-      <circle cx={x(point.threshold)} cy={y(equalGap(point))} r="3.8" fill="white" stroke={ABOVE} strokeWidth="2.2" />
-      <circle cx={x(point.threshold)} cy={y(view.gap)} r="5.4" fill="#20283b" stroke="white" strokeWidth="2" />
+      <circle cx={x(point.threshold)} cy={y(point.raw_gap)} r="3.6" fill="var(--bp-panel)" stroke={RAW} strokeWidth="2" />
+      <circle cx={x(point.threshold)} cy={y(equalGap(point))} r="3.8" fill="var(--bp-panel)" stroke={ABOVE} strokeWidth="2.2" />
+      <circle cx={x(point.threshold)} cy={y(view.gap)} r="5.4" fill="var(--bp-accent)" stroke="var(--bp-edge)" strokeWidth="2" />
     </svg>
     <label className={styles.rangeLabel}>Completed-pass-share cutoff
       <input aria-label="Completed-pass-share cutoff" type="range" min={grid.min} max={grid.max} step={grid.step} value={point.threshold} onChange={e => changeThreshold(e.target.valueAsNumber)} />
@@ -137,28 +137,28 @@ export function AdjustmentControlView() {
     <p>0% uses every team-match as played. 100% gives each opponent tier equal weight (Top 6, Middle 8, Bottom 6).</p>
     <div className={styles.legend}>
       <span><i style={{ background: "var(--bp-accent)" }} />≥ {formatCutoff(point.threshold)} pass share</span>
-      <span><i style={{ background: "#cf672e" }} />&lt; {formatCutoff(point.threshold)} pass share</span>
+      <span><i style={{ background: "var(--warn)" }} />&lt; {formatCutoff(point.threshold)} pass share</span>
     </div>
     <svg className={styles.chart} viewBox="0 0 500 190" role="img" aria-label="Win rates above and below the cutoff as the opponent-tier adjustment moves from matches as played to equal tier weights.">
       {ticks.map((value, i) => <g key={i}>
-        <text x="48" y={y(value) + 4} textAnchor="end" fill="#677386" fontSize="10">{formatPct(value)}</text>
-        <path d={`M59 ${y(value)}H475`} stroke="#e4e6ee" />
+        <text x="48" y={y(value) + 4} textAnchor="end" fill="var(--bp-muted)" fontSize="10">{formatPct(value)}</text>
+        <path d={`M59 ${y(value)}H475`} stroke="var(--bp-edge)" />
       </g>)}
       {crossing !== null && <g>
-        <path d={`M${x(crossing)} 17V151`} stroke="#9ea6b8" strokeDasharray="4 4" />
-        <text x={Math.min(448, x(crossing) + 7)} y="13" fontSize="10" fill="#606a7c">Tie</text>
+        <path d={`M${x(crossing)} 17V151`} stroke="var(--bp-edge)" strokeDasharray="4 4" />
+        <text x={Math.min(448, x(crossing) + 7)} y="13" fontSize="10" fill="var(--bp-muted)">Tie</text>
       </g>}
       <path d={`M${x(view.weight)} 19V151`} stroke="var(--bp-ink)" opacity=".45" />
-      <g stroke="#cf672e" strokeWidth="3.2" strokeLinecap="round" fill="none">
+      <g stroke="var(--warn)" strokeWidth="3.2" strokeLinecap="round" fill="none">
         <path d={`M59 ${y(point.below.rate)} L475 ${y(equal.below)}`} />
       </g>
       <g stroke="var(--bp-accent)" strokeWidth="3.2" strokeLinecap="round" fill="none">
         <path d={`M59 ${y(point.above.rate)} L475 ${y(equal.above)}`} />
       </g>
-      <circle cx={x(view.weight)} cy={y(view.above)} r="5.6" fill="white" stroke="var(--bp-accent)" strokeWidth="3.2" />
-      <circle cx={x(view.weight)} cy={y(view.below)} r="5.6" fill="white" stroke="#cf672e" strokeWidth="3.2" />
-      <text x="59" y="173" fontSize="11" fill="#6b7280">As played</text>
-      <text x="475" y="173" fontSize="11" textAnchor="end" fill="#6b7280">Equal opponent tiers</text>
+      <circle cx={x(view.weight)} cy={y(view.above)} r="5.6" fill="var(--bp-panel)" stroke="var(--bp-accent)" strokeWidth="3.2" />
+      <circle cx={x(view.weight)} cy={y(view.below)} r="5.6" fill="var(--bp-panel)" stroke="var(--warn)" strokeWidth="3.2" />
+      <text x="59" y="173" fontSize="11" fill="var(--bp-muted)">As played</text>
+      <text x="475" y="173" fontSize="11" textAnchor="end" fill="var(--bp-muted)">Equal opponent tiers</text>
     </svg>
     <label className={styles.rangeLabel}>Adjustment toward equal opponent tiers
       <input aria-label="Opponent-tier adjustment" type="range" min="0" max="1" step="0.001" value={view.weight} onChange={e => changeWeight(e.target.valueAsNumber)} />

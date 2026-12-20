@@ -1,29 +1,38 @@
 @import "tailwindcss";
 
 :root {
-  --bp-rgb: 0, 102, 195;
+  /* Breakpoint instrument theme: dark ink, one glowing electric-blue accent, no purple. */
+  --bp-rgb: 47, 125, 246;
   --bp-accent: rgb(var(--bp-rgb));
-  --bp-deep: #064477;
-  --bp-bright: #54a9ed;
-  --bp-ink: #182532;
-  --bp-muted: #536474;
-  --bp-edge: #c8ddf0;
-  --bp-wash: #edf6ff;
-  --bp-paper: #f8fafc;
+  --bp-glow-rgb: 92, 200, 255;
+  --bp-bright: rgb(var(--bp-glow-rgb));
+  --bp-deep: #a9d6ff;
+  --bp-ink: #e6eef7;
+  --bp-muted: #8da0b5;
+  --bp-faint: #5d6e80;
+  --bp-edge: #1c2836;
+  --bp-edge-hi: #2b3b4e;
+  --bp-wash: rgba(var(--bp-glow-rgb), .08);
+  --bp-paper: #05080c;
+  --bp-panel: #0b1118;
+  --bp-panel-2: #101822;
+  --bp-panel-3: #17212d;
+  --bp-glass: rgba(11, 17, 24, .78);
+  --bp-glow: 0 0 0 1px rgba(var(--bp-glow-rgb), .28), 0 0 22px -6px rgba(var(--bp-glow-rgb), .45);
   --bp-digits: var(--font-geist-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   accent-color: var(--bp-accent);
-  --bg-0: #07090c;
-  --bg-grid: #151b23;
-  --bg-1: #0d1117;
-  --bg-2: #141a22;
-  --line: #1f2833;
-  --text-hi: #e6edf3;
-  --text-mid: #8b98a8;
-  --text-lo: #55606e;
+  --bg-0: #05080c;
+  --bg-grid: #122030;
+  --bg-1: #0b1118;
+  --bg-2: #101822;
+  --line: #1c2836;
+  --text-hi: #e6eef7;
+  --text-mid: #8da0b5;
+  --text-lo: #5d6e80;
   --accent: var(--bp-bright);
   --run-a: var(--bp-bright);
-  --run-b: var(--bp-edge);
+  --run-b: #3d5a78;
   --ok: #4ade80;
   --warn: #fbbf24;
   --fail: #fb7185;
@@ -52,6 +61,12 @@
 html,
 body {
   background-color: var(--bg-0);
+  background-image:
+    linear-gradient(rgba(var(--bp-glow-rgb), .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--bp-glow-rgb), .035) 1px, transparent 1px),
+    radial-gradient(1200px 600px at 70% -10%, rgba(var(--bp-rgb), .16), transparent 60%);
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+  background-attachment: fixed;
   color: var(--text-hi);
   font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
   color-scheme: dark;
@@ -150,12 +165,12 @@ input[type="range"].lab-slider::-moz-range-thumb {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1f2833;
+  background: var(--bp-edge-hi);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #2f3b4b;
+  background: var(--bp-faint);
 }
 
 /* Keyboard entry points across the light Breakpoint workspaces. */
@@ -169,3 +184,18 @@ main :is(input[type=number],output,td,[data-testid=run-numbers] ol,[data-testid=
 main :is([data-testid=run-numbers] h4,[data-control]>span:first-child,[data-testid=near] h3){
   font-size:11px;font-weight:740;text-transform:uppercase;letter-spacing:.095em
 }
+
+/* Instrument feel, applied everywhere through tokens. */
+main :is(section,article,aside,details)[class]{transition:border-color .35s ease,box-shadow .35s ease,background-color .35s ease}
+main :is(section,article,aside)[class]:hover{border-color:rgba(var(--bp-glow-rgb),.32)}
+main button{transition:background-color .2s ease,border-color .2s ease,box-shadow .25s ease,transform .15s ease,color .2s ease}
+main button:not(:disabled):hover{box-shadow:var(--bp-glow)}
+main button:not(:disabled):active{transform:translateY(1px)}
+:focus-visible{outline:2px solid var(--bp-bright);outline-offset:2px}
+::selection{background:rgba(var(--bp-glow-rgb),.3);color:#fff}
+@keyframes bp-pulse{0%,100%{opacity:.55;box-shadow:0 0 0 0 rgba(var(--bp-glow-rgb),.5)}50%{opacity:1;box-shadow:0 0 0 5px rgba(var(--bp-glow-rgb),0)}}
+.bp-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--bp-bright);animation:bp-pulse 2.2s ease-in-out infinite}
+@keyframes bp-scan{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+.bp-scan{position:relative;overflow:hidden}
+.bp-scan::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(var(--bp-glow-rgb),.08),transparent);animation:bp-scan 3.6s ease-in-out infinite;pointer-events:none}
+@media (prefers-reduced-motion: reduce){.bp-live-dot,.bp-scan::after{animation:none}}

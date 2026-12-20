@@ -228,7 +228,7 @@ export function ThinkingMaze({ step, status, label, message, size = "md", classN
         <svg viewBox="0 0 200 200" className={styles.svg}>
           <defs>
             <radialGradient id={`floor-${gid}`} cx="45%" cy="40%" r="70%">
-              <stop offset="0" stopColor="#ffffff" />
+              <stop offset="0" stopColor="var(--bp-panel)" />
               <stop offset="1" stopColor="var(--bp-wash)" />
             </radialGradient>
             <radialGradient id={`ball-${gid}`} cx="35%" cy="32%" r="75%">
@@ -258,7 +258,7 @@ export function ThinkingMaze({ step, status, label, message, size = "md", classN
           <g ref={ballRef} transform={`translate(${C} ${C - 99})`}>
             <ellipse cx={1.6} cy={2.4} rx={BALL} ry={BALL * 0.8} className={styles.shadow} filter={`url(#soft-${gid})`} />
             <circle r={BALL} fill={`url(#ball-${gid})`} className={styles.ball} />
-            <circle cx={-1.5} cy={-1.7} r={1.25} fill="#fff" opacity=".85" />
+            <circle cx={-1.5} cy={-1.7} r={1.25} fill="var(--bp-panel)" opacity=".85" />
           </g>
         </svg>
       </div>

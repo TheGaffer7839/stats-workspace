@@ -40,7 +40,7 @@ export function CostCurveView(){
   const highest=Math.max(...costs,monthly?fixedCost(monthly,horizon):0);
   return <section className={styles.planCurve}>
     <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Cost over time</span><h2>When does a longer plan pay off?</h2></div><span className={styles.number}>{money(costs[months-1])}</span></div>
-    <div className={styles.legend}><span><i style={{background:"var(--bp-accent)"}}/>Cheapest schedule</span>{monthly&&<span><i style={{background:"#cbd0dc"}}/>Monthly only</span>}</div>
+    <div className={styles.legend}><span><i style={{background:"var(--bp-accent)"}}/>Cheapest schedule</span>{monthly&&<span><i style={{background:"var(--bp-panel-2)"}}/>Monthly only</span>}</div>
     <div className={styles.costBars}>{costs.map((v,i)=><button key={i} className={i===months-1?styles.costSelected:""} aria-label={`${i+1} ${i===0?"month":"months"}, ${money(v)}`} title={`${i+1} ${i===0?"month":"months"} · ${money(v)}`} onClick={()=>change(i+1)}>
       <span className={styles.costBarTrack}>{monthly&&<i style={{height:100*fixedCost(monthly,i+1)/highest+"%"}}/>}<b style={{height:100*v/highest+"%"}}/></span><small>{i+1}</small>
     </button>)}</div><p>Click a month to compare the actual purchase costs, including any unused prepaid time.</p>

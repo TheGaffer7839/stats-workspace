@@ -1,26 +1,26 @@
-.run{display:flex;flex-direction:column;gap:12px;width:100%;padding:16px;border-radius:20px;background:#ffffffb8;box-shadow:0 1px 3px color-mix(in srgb,var(--bp-ink) 6%,transparent);
+.run{display:flex;flex-direction:column;gap:12px;width:100%;padding:16px;border-radius:20px;background:var(--bp-glass);box-shadow:0 1px 3px color-mix(in srgb,var(--bp-ink) 6%,transparent);
   animation:rise .5s cubic-bezier(.2,.8,.2,1)}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .run header{display:flex;flex-wrap:wrap;align-items:center;gap:7px;color:var(--deep,var(--accent))}
 .run h4{margin:0;font-size:14px;font-weight:680;letter-spacing:-.02em;color:var(--ink)}
 .run header span{flex-basis:100%;font-size:12px;color:var(--muted)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{display:flex;flex-direction:column;align-items:start;gap:2px;max-width:100%;padding:8px 13px;border:1px solid #ffffff;border-radius:16px;
-  background:linear-gradient(155deg,#fff,var(--bp-wash));color:var(--ink);font-size:12.5px;font-weight:620;text-align:left;cursor:pointer;
+.chip{display:flex;flex-direction:column;align-items:start;gap:2px;max-width:100%;padding:8px 13px;border:1px solid var(--bp-edge);border-radius:16px;
+  background:linear-gradient(155deg,var(--bp-panel),var(--bp-wash));color:var(--ink);font-size:12.5px;font-weight:620;text-align:left;cursor:pointer;
   box-shadow:0 1px 3px color-mix(in srgb,var(--bp-ink) 10%,transparent);animation:pop .6s calc(var(--i) * 60ms) cubic-bezier(.25,1.3,.45,1) both;
   transition:transform .2s,box-shadow .2s,background .3s}
 .chip span{overflow-wrap:anywhere}
 .chip small{font-size:10.5px;font-weight:560;color:var(--muted)}
-.chip[data-trust=solid] small::first-letter,.answer[data-trust=solid] small::first-letter{color:#1f7a50}
+.chip[data-trust=solid] small::first-letter,.answer[data-trust=solid] small::first-letter{color:var(--ok)}
 .chip[data-trust=too_few]{opacity:.72}
 .chip:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 8px 18px color-mix(in srgb,var(--bp-accent) 15%,transparent)}
 .chip[data-active]{background:linear-gradient(155deg,var(--bp-wash),var(--bp-edge));box-shadow:0 0 0 2px color-mix(in srgb,var(--bp-bright) 67%,transparent)}
 .chip:disabled{cursor:progress}
 @keyframes pop{from{opacity:0;transform:translateY(10px) scale(.95)}to{opacity:1;transform:none}}
 .more{align-self:center;min-height:34px;padding:6px 13px;border:0;border-radius:99px;background:transparent;color:var(--deep,var(--accent));font-size:12.5px;font-weight:650;cursor:pointer}
-.more:hover{background:#ffffffc0}
+.more:hover{background:var(--bp-glass)}
 .work{display:flex;flex-direction:column;gap:10px}
-.work ol{margin:0;padding:0;list-style:none;display:grid;gap:5px;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#4a5163}
+.work ol{margin:0;padding:0;list-style:none;display:grid;gap:5px;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bp-muted)}
 .work li{padding:5px 10px;border-radius:10px;background:var(--bp-wash);animation:step .45s cubic-bezier(.2,.8,.2,1) both;overflow-wrap:anywhere}
 @keyframes step{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
 .thinking{display:flex;align-items:center;gap:8px;margin:0;font-size:12.5px;color:var(--muted)}
@@ -28,7 +28,7 @@
 .beads i{width:5px;height:5px;border-radius:50%;background:var(--bp-bright);animation:hop 1.1s ease-in-out infinite}
 .beads i:nth-child(2){animation-delay:.14s}.beads i:nth-child(3){animation-delay:.28s}
 @keyframes hop{0%,60%,100%{transform:none;opacity:.45}30%{transform:translateY(-4px);opacity:1}}
-.answer{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:16px;background:linear-gradient(155deg,#fff,var(--bp-wash));
+.answer{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:16px;background:linear-gradient(155deg,var(--bp-panel),var(--bp-wash));
   animation:pop .6s cubic-bezier(.25,1.3,.45,1) both}
 .answer p{margin:0;font-size:14px;line-height:1.5;font-weight:600;color:var(--ink)}
 .answer p svg{display:inline;vertical-align:-2px;color:var(--bp-bright)}

@@ -41,16 +41,16 @@ export function CostLinesView(){
  const path=(key:"buy"|"repeat")=>values.map((v,i)=>(i?"L":"M")+X(i)+" "+Y(v[key])).join(" ");
  return <section className={styles.panel}>
   <div className={styles.panelHeader}><div><span className={styles.kicker}>Sensitivity</span><h2>When does buying first cost less?</h2></div><strong>{result.firstWin===null?"Never":result.firstWin+" mo"}</strong></div>
-  <div className={styles.legend}><span><i style={{background:"var(--bp-accent)"}}/>Buy & operate</span><span><i style={{background:"#d28b38"}}/>Pay per use</span></div>
+  <div className={styles.legend}><span><i style={{background:"var(--bp-accent)"}}/>Buy & operate</span><span><i style={{background:"var(--warn)"}}/>Pay per use</span></div>
   <svg viewBox="0 0 545 183" className={styles.chart} role="img" aria-label="Total projected costs by month, including purchase cost">
-   {[0,.25,.5,.75,1].map(t=><g key={t}><path d={`M55 ${Y(max*t)}H515`} stroke="var(--bp-edge)"/><text x="48" y={Y(max*t)+3} textAnchor="end" fontSize="9" fill="#6b7280">{currencyText(Math.round(max*t),currency)}</text></g>)}
+   {[0,.25,.5,.75,1].map(t=><g key={t}><path d={`M55 ${Y(max*t)}H515`} stroke="var(--bp-edge)"/><text x="48" y={Y(max*t)+3} textAnchor="end" fontSize="9" fill="var(--bp-muted)">{currencyText(Math.round(max*t),currency)}</text></g>)}
    {result.firstWin!==null&&result.firstWin<=horizon&&<path d={`M${X(result.firstWin)} 16V156`} stroke="var(--bp-accent)" strokeDasharray="3 4"/>}
    <path d={path("buy")} fill="none" stroke="var(--bp-accent)" strokeWidth="3"/>
-   <path d={path("repeat")} fill="none" stroke="#d28b38" strokeWidth="3"/>
-   <path d={`M${X(inputs.months)} 15V156`} stroke="#4b5563" opacity=".4"/>
-   <circle cx={X(inputs.months)} cy={Y(result.buy)} r="5" fill="var(--bp-accent)" stroke="white"/>
-   <circle cx={X(inputs.months)} cy={Y(result.repeat)} r="5" fill="#d28b38" stroke="white"/>
-   <text x="55" y="177" fontSize="10" fill="#6b7280">Today</text><text x="515" y="177" fontSize="10" textAnchor="end" fill="#6b7280">{horizon} months</text>
+   <path d={path("repeat")} fill="none" stroke="var(--warn)" strokeWidth="3"/>
+   <path d={`M${X(inputs.months)} 15V156`} stroke="var(--bp-edge-hi)" opacity=".4"/>
+   <circle cx={X(inputs.months)} cy={Y(result.buy)} r="5" fill="var(--bp-accent)" stroke="var(--bp-edge)"/>
+   <circle cx={X(inputs.months)} cy={Y(result.repeat)} r="5" fill="var(--warn)" stroke="var(--bp-edge)"/>
+   <text x="55" y="177" fontSize="10" fill="var(--bp-muted)">Today</text><text x="515" y="177" fontSize="10" textAnchor="end" fill="var(--bp-muted)">{horizon} months</text>
   </svg>
   <div className={styles.quick}>{[3,6,12,24,36].map(n=><button className={n===inputs.months?styles.active:""} key={n} onClick={()=>change({months:n})}>{n} mo</button>)}</div>
  </section>

@@ -63,14 +63,14 @@ function WeightView(){
     <p>0% uses all recorded attempts. 100% gives every {segment(c).toLowerCase()} equal weight.</p>
     <div className={styles.legend}>{c.groups.map((g,i)=><span key={g}><i style={{background:i?"#cf672e":"var(--bp-accent)"}}/>{g}</span>)}</div>
     <svg className={styles.chart} viewBox="0 0 500 190" role="img" aria-label="Rates from pooled attempts to equally weighted segments">
-      {ticks.map((v,i)=><g key={i}><text x="48" y={y(v)+4} textAnchor="end" fill="#677386" fontSize="10">{(v*100).toFixed(2)}%</text><path d={`M59 ${y(v)}H475`} stroke="#e4e6ee"/></g>)}
-      {c.crossing!==null&&<g><path d={`M${x(c.crossing)} 17V151`} stroke="#9ea6b8" strokeDasharray="4 4"/><text x={Math.min(448,x(c.crossing)+7)} y="13" fontSize="10" fill="#606a7c">Tie</text></g>}
+      {ticks.map((v,i)=><g key={i}><text x="48" y={y(v)+4} textAnchor="end" fill="var(--bp-muted)" fontSize="10">{(v*100).toFixed(2)}%</text><path d={`M59 ${y(v)}H475`} stroke="var(--bp-edge)"/></g>)}
+      {c.crossing!==null&&<g><path d={`M${x(c.crossing)} 17V151`} stroke="var(--bp-edge)" strokeDasharray="4 4"/><text x={Math.min(448,x(c.crossing)+7)} y="13" fontSize="10" fill="var(--bp-muted)">Tie</text></g>}
       <path d={`M${x(t)} 19V151`} stroke="var(--bp-ink)" opacity=".5"/>
       {c.pooled.map((v,i)=><g key={i} stroke={i?"#cf672e":"var(--bp-accent)"} strokeWidth="3.5" strokeLinecap="round">
         <path d={`M59 ${y(v)} L475 ${y(c.equal[i])}`}/>
-        <circle cx={x(t)} cy={y(v+(c.equal[i]-v)*t)} r="5.5" fill="white"/>
+        <circle cx={x(t)} cy={y(v+(c.equal[i]-v)*t)} r="5.5" fill="var(--bp-panel)"/>
       </g>)}
-      <text x="59" y="175" fontSize="11" fill="#6b7280">Original mix</text><text x="475" y="175" fontSize="11" textAnchor="end" fill="#6b7280">Equal {segments(c)}</text>
+      <text x="59" y="175" fontSize="11" fill="var(--bp-muted)">Original mix</text><text x="475" y="175" fontSize="11" textAnchor="end" fill="var(--bp-muted)">Equal {segments(c)}</text>
     </svg>
     <label className={styles.rangeLabel}>Progress toward equal weights
       <input type="range" min="0" max="1" step="any" value={t} onChange={e=>change(e.target.valueAsNumber)}/>

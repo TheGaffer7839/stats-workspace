@@ -116,7 +116,7 @@ function TimeExplorer({ex, analysis}: {ex: Explorable; analysis?: Analysis | nul
           {s.points.map(p => p.low !== undefined && <line key={`range-${p.x}`} x1={sx(p.x)} x2={sx(p.x)} y1={sy(p.low)} y2={sy(p.high!)} stroke={s.color} strokeWidth={3}/>)}
           {s.points.map(p => <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} style={{cursor:"pointer"}} onClick={e=>{e.stopPropagation();select(s.thing,p);}}
             r={picked?.p.x === p.x && picked.thing === s.thing ? 7 : hoverX === p.x ? 5.5 : 3}
-            fill="#fff" stroke={s.color} strokeWidth={2} className={styles.dot}><title>{s.thing} · {p.label} · {p.y} {ex.unit}</title></circle>)}
+            fill="var(--bp-panel)" stroke={s.color} strokeWidth={2} className={styles.dot}><title>{s.thing} · {p.label} · {p.y} {ex.unit}</title></circle>)}
         </g>)}
         {fit && <line x1={sx(xMin)} x2={sx(xMax)} y1={sy(fit.at(xMin))} y2={sy(fit.at(xMax))} className={styles.trend}/>}
         {hoverX !== null && <line x1={sx(hoverX)} x2={sx(hoverX)} y1={PAD.t} y2={H - PAD.b} className={styles.cross}/>}

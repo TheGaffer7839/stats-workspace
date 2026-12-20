@@ -8,15 +8,15 @@
 .topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:18px;align-items:start}
 
 .topic{--tint:var(--bp-wash);--deep:var(--bp-accent);position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;gap:16px;
-  min-width:0;padding:24px;border-radius:26px;border:1px solid #ffffffb0;background:linear-gradient(155deg,#fff 0%,var(--tint) 100%);
+  min-width:0;padding:24px;border-radius:26px;border:1px solid var(--bp-edge);background:linear-gradient(155deg,var(--bp-panel) 0%,var(--tint) 100%);
   box-shadow:0 1px 2px color-mix(in srgb,var(--bp-ink) 4%,transparent),0 18px 40px -16px color-mix(in srgb,var(--bp-ink) 18%,transparent);
   opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .9s cubic-bezier(.2,.8,.2,1)}
 .topic[data-seen]{opacity:1;transform:none}
 .topic:nth-child(2){transition-delay:.12s}
-.topic[data-verdict=supported]{--tint:#e7f6ee;--deep:#1f7a50}
-.topic[data-verdict=contradicted]{--tint:#fbecf0;--deep:#b03a5e}
-.topic[data-verdict=mixed]{--tint:#fdf3e2;--deep:#94600f}
-.topic[data-verdict=inconclusive]{--tint:#e8f1f8;--deep:#37698f}
+.topic[data-verdict=supported]{--tint:rgba(74,222,128,.12);--deep:var(--ok)}
+.topic[data-verdict=contradicted]{--tint:rgba(251,113,133,.12);--deep:var(--fail)}
+.topic[data-verdict=mixed]{--tint:rgba(251,191,36,.12);--deep:var(--warn)}
+.topic[data-verdict=inconclusive]{--tint:rgba(92,200,255,.10);--deep:var(--bp-bright)}
 .glow{position:absolute;z-index:-1;width:62%;aspect-ratio:1;right:-16%;top:-24%;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle,color-mix(in srgb,var(--deep) 18%,transparent) 0%,transparent 70%);animation:glow 11s ease-in-out infinite alternate}
 @keyframes glow{from{transform:translate(0,0) scale(1)}to{transform:translate(-46%,50%) scale(1.25)}}
@@ -34,12 +34,12 @@
 .seat circle{animation:sway var(--pace) ease-in-out infinite alternate}
 @keyframes sway{from{transform:translate(-1px,.8px)}to{transform:translate(1.1px,-1.2px)}}
 .yes{fill:var(--accent)}
-.no{fill:#b9bed0}
+.no{fill:var(--bp-panel-2)}
 
 .verdict{display:flex;flex-direction:column;align-items:start;gap:11px;padding-top:2px}
-.pill{display:inline-flex;align-items:center;gap:7px;padding:7px 13px 7px 11px;border-radius:99px;background:#ffffffd0;color:var(--deep);
+.pill{display:inline-flex;align-items:center;gap:7px;padding:7px 13px 7px 11px;border-radius:99px;background:var(--bp-glass);color:var(--deep);
   font-size:13px;font-weight:660;box-shadow:0 1px 3px color-mix(in srgb,var(--bp-ink) 10%,transparent)}
-.finding{margin:0;font-size:14px;line-height:1.58;color:#3b4254;overflow-wrap:anywhere}
+.finding{margin:0;font-size:14px;line-height:1.58;color:var(--bp-muted);overflow-wrap:anywhere}
 .finding:not([data-open]){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 .more{font-size:12.5px;line-height:1.5;color:var(--muted);animation:rise .4s cubic-bezier(.2,.8,.2,1)}
 @keyframes rise{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
@@ -61,14 +61,14 @@
 
 @media(max-width:480px){.topic{padding:20px}.people{flex-direction:column-reverse;align-items:start;gap:8px}.crowd{width:100%}.people b{display:inline;font-size:34px}}
 @media(prefers-reduced-motion:reduce){.topic{opacity:1;transform:none}.seat{transform:translate(var(--x),var(--y))}}
-.held{margin:0;padding:7px 11px;border-radius:12px;background:#ffffffa8;font-size:12px;line-height:1.45;color:var(--muted)}
+.held{margin:0;padding:7px 11px;border-radius:12px;background:var(--bp-glass);font-size:12px;line-height:1.45;color:var(--muted)}
 
 .topics .topic h3 a::after{content:"";position:absolute;inset:0;z-index:2}
 .topics .topic h3 svg{display:inline;color:var(--accent)}
 .topics .topic:hover,.topics .topic:focus-within{border-color:var(--accent);transform:translateY(-3px)}
 .back{display:flex;align-items:center;gap:6px;font-weight:600}
 .detail{max-width:880px;padding:clamp(14px,4vw,42px) 14px;margin:auto}
-.detail .topic{background:white;gap:22px;animation:arrive .4s ease}
+.detail .topic{background:var(--bp-panel);gap:22px;animation:arrive .4s ease}
 .detail h1{font-weight:680;font-size:clamp(24px,4vw,38px);line-height:1.14;letter-spacing:-.045em;text-wrap:balance}
 .detail .people{border-block:1px solid var(--line);padding:16px 0;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-evenly}
 .detail .people p{text-align:left;line-height:2}
