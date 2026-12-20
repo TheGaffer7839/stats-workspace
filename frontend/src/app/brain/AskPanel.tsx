@@ -14,7 +14,7 @@ import QuickChart from "./QuickChart";
 import Explorer from "./Explorer";
 import {explorable} from "./explore";
 import ChartAdjust from "./ChartAdjust";
-import {observations, tableMeasures, plotMeasures} from "./observations";
+import {analysisTable, observations, tableMeasures, plotMeasures} from "./observations";
 import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
@@ -302,7 +302,7 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
         {figureWithSeries && visual}
         <ChartAdjust key={view?.line ?? "original"} measures={plotMeasures(chart, labeled)}>{figureWithSeries ? null : visual}</ChartAdjust></>}
         {!view && (sample || pairSource) && <RunNumbers sources={[...(pairSource ? [pairSource] : []),
-          ...(sample && !pairSource ? [{name: "this answer's data", table: sample as DataTable}] : [])]}/>}
+          ...(sample && !pairSource ? [{name: "this answer's data", table: analysisTable(sample, answer.data, reading?.unit, col(table, "finding")) as DataTable}] : [])]}/>}
       </>,
       Observations: table && (isFindingsTable(table) ? <FindingCards table={table} quotes={answer.quotes}/> : <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>

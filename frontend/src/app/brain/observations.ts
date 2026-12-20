@@ -65,3 +65,36 @@ export function plotMeasures(chart: import("./QuickChart").ChartData | null | un
   }
   return result.filter(m => m.marks.length);
 }
+
+// A longer chart projection may omit the source table's indicator and unit.
+// Relabel only a single measure. Never use a requested unit on its own.
+export function analysisTable(sample: TableView, source: TableView | null | undefined,
+  requested: string | null | undefined, findings: string[]): TableView {
+  const measures = tableMeasures(sample);
+  if (measures.length !== 1 || sample.columns.includes("unit")) return sample;
+  const {name, marks} = measures[0];
+  if (name.includes("[") || name.includes("(")) return sample;
+  const shared = source?.columns.includes(name);
+  const unique = (key: string) => {
+    if (!source || !shared || !source.columns.includes(key)) return "";
+    const i = source.columns.indexOf(key);
+    const labels = new Set(source.rows.map(row => String(row[i] ?? "").trim()));
+    return labels.size === 1 ? [...labels][0] : "";
+  };
+  let unit = unique("unit");
+  const label = name === "value" ? unique("indicator") || name : name;
+  if (!unit && shared && !source?.columns.includes("unit") && requested && name !== "value") {
+    const normalize = (s: string) => s.toLowerCase().replace(/\s+per\s+|\s*\/\s*/g, "/");
+    // Require a finding that actually states a plotted figure with this unit.
+    const evidence = findings.map(normalize);
+    const target = normalize(requested);
+    const figures = new Set(marks.map(m => m.display));
+    for (const line of evidence) {
+      for (const m of line.matchAll(/(?<![\d.,+-])\d+(?:\.\d+)?\s+([^\s,;.]+)/g)) {
+        if (m[1] === target && figures.has(m[0].split(/\s/)[0])) unit = requested;
+      }
+    }
+  }
+  if (!unit || /[|\n]/.test(label + unit)) return sample;
+  return {...sample, columns: sample.columns.map(c => c === name ? label + " (" + unit + ")" : c)};
+}

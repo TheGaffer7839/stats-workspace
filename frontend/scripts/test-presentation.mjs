@@ -26,3 +26,10 @@ assert.deepEqual(tableMeasures({columns:["finding","figures"],rows:[["A","1"],["
 const {plotMeasures} = await import("../src/app/brain/observations.ts");
 const bins = plotMeasures({kind:"histogram",bins:[{label:"0–2",count:4},{label:"2–4",count:9}]},[]);
 assert.equal(bins[0].marks[1].value,9);
+const {analysisTable} = await import("../src/app/brain/observations.ts");
+const projection = {columns:["country","value"],rows:[["A",4],["B",5]]};
+assert.deepEqual(analysisTable(projection,{columns:["value","indicator","unit"],rows:[[4,"height","m"]]},null,[]).columns,["country","height (m)"]);
+const series = {columns:["year","price"],rows:[[2020,1.2],[2021,1.3]]};
+assert.equal(analysisTable(series,series,"cents per item",["11.2 cents/item"]),series);
+assert.equal(analysisTable(series,series,"cents per item",[]),series);
+assert.deepEqual(analysisTable(series,series,"cents per item",["1.2 cents/item"]).columns,["year","price (cents per item)"]);

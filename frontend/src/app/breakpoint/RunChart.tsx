@@ -124,9 +124,9 @@ function Histogram({c}: {c: Hist}) {
   return <div className={styles.hist}>
     <div className={styles.histBars}>
       {bins.map((b, i) => <i key={i} style={{height: Math.max(2, b[2] / top * 100) + "%", "--i": i} as React.CSSProperties} title={`${fmt(b[0])}–${fmt(b[1])}: ${b[2]}`}/>)}
-      {c.median !== undefined && <u className={styles.median} style={{left: (c.median - lo) / (hi - lo || 1) * 100 + "%"}} title={`Middle value ${fmt(c.median)}`}/>}
+      {c.median !== undefined && <u className={styles.median} style={{left: (c.median - lo) / (hi - lo || 1) * 100 + "%"}} title={`Median ${fmt(c.median)}`}/>}
     </div>
-    <div className={styles.histAxis}><span>{fmt(lo)}</span>{c.median !== undefined && <b>middle {fmt(c.median)}</b>}<span>{fmt(hi)}</span></div>
+    <div className={styles.histAxis}><span>{fmt(lo)}</span>{c.median !== undefined && <b>Median {fmt(c.median)}</b>}<span>{fmt(hi)}</span></div>
   </div>;
 }
 

@@ -622,7 +622,7 @@ def r_shape(t, v):
     if 3 <= n <= 5000 and np.ptp(x) > 0:
         sp = stats.shapiro(x).pvalue
         steps.append(f"We checked how closely the readings follow a bell curve (Shapiro-Wilk, {pv(sp)}).")
-    sentence = f"Half the {label} readings fall between {amount(q1,unit)} and {amount(q3,unit)}, with a median of {amount(np.median(x),unit)}."
+    sentence = f"For {label}, the median is {amount(np.median(x),unit)} and the central half spans {amount(q1,unit)} to {amount(q3,unit)}."
     return _result("shape", n, steps, sentence, numbers={"median": float(np.median(x)), "skew": sk, "outliers": out},
                    chart={"kind": "histogram", "values": x.tolist(), "median": float(np.median(x)),
                           "bins": [[float(lo), float(hi), int(c)] for c, lo, hi in zip(*_bins(x))]})
@@ -712,9 +712,10 @@ def r_paired(t, a, b):
     if first:
         high, low = (a,b) if first["lead"] == a else (b,a)
         gap = amount(abs(first["a"] - first["b"]), first["unit"], True)
-        summary = f"{high} is higher than {low} by {gap} for {first['measure']}"
+        metric = first["measure"]
+        summary = f"{metric[:1].upper() + metric[1:]} is {gap} higher for {high} than for {low}"
         pattern = ("neither leads overall" if na == nb else
-                   f"{a if na > nb else b} leads on {max(na,nb)} of {k} measures")
+                   f"{max(na,nb)} of {k} measures are higher for {a if na > nb else b}")
         limit = "a consistent pattern" if p is not None and p < .05 else "only an observed gap"
         sentence = (f"{summary}, but one measure can only show the gap." if k == 1 else
                     f"{summary}, and {pattern} ({limit}).")

@@ -34,3 +34,4 @@
 @keyframes rise{from{opacity:0;transform:translateY(5px)}}
 @media(max-width:560px){.rows li,.legend{grid-template-columns:1fr 78px 1fr;gap:6px}.side{display:grid;gap:4px}.side[data-side=a]{justify-items:end}.side[data-side=b]{justify-items:start}.side[data-side=b] i{order:2}.side b{font-size:11px}.score b{font-size:28px}}
 @media(prefers-reduced-motion:reduce){.rows li,.side i,.scoreBar em{animation:none}}
+@media(max-width:560px){.rows li,.legend{grid-template-columns:minmax(0,1fr) 86px minmax(0,1fr)}.measure{font-size:11px}.side b{white-space:normal;overflow-wrap:anywhere}}
