@@ -6,7 +6,7 @@ import {ArrowRight, ArrowUpRight, Check, CircleAlert, Info, LoaderCircle, Pencil
 import {API_BASE_URL} from "@/lib/api";
 import {catalogue, saveSourceSnapshot, type SourceSnapshot} from "@/lib/catalogue";
 import {
-  ask, depthLabel, emitStep,
+  ask, brain, depthLabel, emitStep,
   type BrainAnswer, type DataNeed, type Depth, type Issue, type Next, type Reading, type SourceResult,
   type StepEvent, type StepName,
 } from "@/lib/brain";
@@ -17,7 +17,8 @@ import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
 import AdjustAnswer, {hasAdjust, type AdjustedView} from "./AdjustAnswer";
 import adjustStyles from "./adjust.module.css";
-import {FactChips, Searched, Suggestion, layersOf} from "./Layered";
+import {FactChips, Notes, Searched, Suggestion, Told, layersOf} from "./Layered";
+import Choice, {TypeIt} from "./Choice";
 import styles from "./ask.module.css";
 
 export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
@@ -91,14 +92,27 @@ export function useAsk() {
     };
     ctl.signal.addEventListener("abort", onAbort, {once: true});
     try {
-      const out = await ask(r.question, {
-        previous: r.previous, correction: r.correction, depth: r.depth, signal: ctl.signal, onStep,
+      let question = r.question;
+      if (r.correction) {
+        // What the person chose becomes the question itself, so the search, the title and any follow-up all use it.
+        onStep({step: "interpret", state: "active", label: "Understanding your change", at: Date.now()});
+        const fixed = await brain.interpret(r.question, {previous: r.previous, correction: r.correction, depth: r.depth}, ctl.signal);
+        if (!current()) return;
+        if ("reading" in fixed && fixed.reading.blocking) {
+          update(s => ({...s, reading: fixed.reading, need: fixed.need}));
+          return;
+        }
+        if ("reading" in fixed) question = fixed.reading.restatement;
+        update(s => ({...s, question}));
+      }
+      const out = await ask(question, {
+        previous: r.correction ? null : r.previous, depth: r.depth, signal: ctl.signal, onStep,
         onReading: (reading, need) => update(s => ({...s, reading, need})),
         onSource: source => update(s => ({...s, source})),
       });
       if (!current()) return;
       update(s => ({...s, answer: out.answer}));
-      if (out.answer?.status === "analysis") await open(out.answer.next, r.question, onStep, ctl.signal);
+      if (out.answer?.status === "analysis") await open(out.answer.next, question, onStep, ctl.signal);
     } catch (e) {
       update(s => ({...s, error: e instanceof Error ? e.message : "Something went wrong."}));
     } finally {
@@ -133,13 +147,9 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
   const [text, setText] = useState("");
   return <section className={styles.reading} aria-label="How the question was read" data-testid="reading"
     data-blocking={reading.blocking ? "yes" : "no"}>
-    {reading.issues.some(i => i.stop && (i.kind === "typo" || i.kind === "ambiguous" || i.kind === "premise")) ? <>
-      <div className={styles.eyebrow}><Sparkles size={13}/> Before I look anything up</div>
-      <p className={styles.restatement}>“{reading.question}”: which did you mean?</p>
-    </> : <>
+    {reading.blocking ? <div className={styles.eyebrow}><Sparkles size={13}/> Before I look anything up</div> : <>
       <div className={styles.eyebrow}><Sparkles size={13}/> I read this as</div>
       <p className={styles.restatement}>{reading.restatement}</p>
-    </>}
     <div className={styles.chips}>
       {need && <span className={styles.chip}>{need.label}</span>}
       <span className={styles.chip}>{reading.time.chosen}{reading.time.default_used ? " · my default" : ""}</span>
@@ -150,6 +160,7 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
           aria-pressed={reading.depth === d} onClick={() => reading.depth !== d && onDepth(d)}>{depthLabel(d)}</button>)}
       </span>
     </div>
+    </>}
     {reading.assumption && <p className={styles.assume}><Info size={14}/><span><b>Assumed:</b> {reading.assumption.text}</span>
       {reading.assumption.alternative && <button type="button" disabled={busy} onClick={() => onPick(reading.assumption!.alternative!)}>
         Use “{reading.assumption.alternative}” instead</button>}</p>}
@@ -159,19 +170,20 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
         return <li key={n} className={TONE[sev]} data-severity={sev}>
           {sev === "info" ? <Info size={14}/> : <CircleAlert size={14}/>}<div><span>{i.message}</span>
             {sev === "block" && i.options.length > 0 && <div className={styles.options}>{i.options.slice(0, 3).map(o =>
-              <button key={o} type="button" disabled={busy} onClick={() => onPick(o)}>{o} <ArrowRight size={12}/></button>)}</div>}
+              <Choice key={o} option={o} busy={busy} onPick={onPick}/>)}</div>}
           </div>
         </li>;
       })}
     </ul>}
-    {need && !reading.blocking && <p className={styles.need}>Data needed: {need.summary}</p>}
+    {reading.blocking && <TypeIt busy={busy} onPick={onPick}/>}
+    {need && !reading.blocking && <details className={styles.need}><summary>What data this needs</summary><p>{need.summary}</p></details>}
     {editing ? <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (text.trim().length >= 3) {onCorrect(text.trim()); setEditing(false); setText("");}}}>
       <label htmlFor="reading-fix" className="sr-only">What did you mean?</label>
       <input id="reading-fix" autoFocus value={text} onChange={e => setText(e.target.value)} maxLength={300}
         placeholder="What did you mean? e.g. a different year, place or measure"/>
       <button type="submit" disabled={text.trim().length < 3 || busy}>Re-read <ArrowRight size={13}/></button>
       <button type="button" className={styles.ghost} onClick={() => setEditing(false)}>Cancel</button>
-    </form> : <button type="button" className={styles.fix} disabled={busy} onClick={() => setEditing(true)}>
+    </form> : !reading.blocking && <button type="button" className={styles.fix} disabled={busy} onClick={() => setEditing(true)}>
       <Pencil size={12}/> Not quite? Correct it</button>}
   </section>;
 }
@@ -218,10 +230,11 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
   return <section className={styles.answer} aria-label="Answer" data-testid="answer">
     <AnswerLayout question={question} shape={shape} compose={!view && answer.kind !== "clarify"} slots={{
       Headline: <>
-        <div className={styles.eyebrow}>{answer.kind === "clarify" ? <CircleAlert size={13}/> : <Check size={13}/>}
+        {(view || !answer.verdict) && <div className={styles.eyebrow}>{answer.kind === "clarify" ? <CircleAlert size={13}/> : <Check size={13}/>}
           {answer.kind === "clarify" ? "Clarification needed" : "Quick answer"}
-          {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>
-        <p className={`${styles.line} ${adjustStyles.fresh}`} key={view?.line ?? "base"}>{view ? view.line : layers.headline}</p>
+          {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>}
+        {view ? <p className={`${styles.line} ${adjustStyles.fresh}`} key={view.line}>{view.line}</p>
+          : <Told text={layers.headline} verdict={answer.verdict}/>}
         {!view && <FactChips notFound={layers.not_found}/>}
         {view && view.labels.length > 0 && <div className={adjustStyles.changes}>{view.labels.map((l, i) =>
           <span key={i} className={styles.chip}>{l}</span>)}</div>}
@@ -249,14 +262,13 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
         {!!receipts.length && <details className={styles.small}><summary>Monid evidence receipts ({receipts.length})</summary><ReceiptTrail receipts={receipts}/></details>}
         {!view && <Searched items={layers.searched}/>}
       </>,
-      Limitations: <ul className={styles.caveats}>{answer.caveats.map(c => <li key={c}>{c}</li>)}</ul>,
+      Limitations: <Notes items={answer.caveats}/>,
     }}/>
     {!view && (answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
       <span>{answer.chart ? "Explore another question" : "Go deeper"}</span>
       <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}
         title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}
-        {alternatives.map(o => <button key={"alt-" + o} type="button" disabled={busy} onClick={() => onPick(o)}
-          title={o}><b>Other reading</b><small>{o}</small><ArrowRight size={14}/></button>)}</div>
+        {alternatives.map(o => <Choice key={"alt-" + o} option={o} label="Other reading" busy={busy} onPick={onPick}/>)}</div>
     </div>}
     {hasAdjust(answer) && <AdjustAnswer question={question} reading={reading} answer={answer} onView={setView}/>}
     <div className={styles.links}>

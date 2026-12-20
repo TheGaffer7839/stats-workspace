@@ -128,3 +128,42 @@
 /* Not found: only the label is red, the card stays calm. Answered: green. */
 .missing .eyebrow{color:#c23b3b}
 .answer .eyebrow{color:#2f7d55}
+
+/* ---- Easy to read: one main point, then short lines; everything else folds away ---- */
+.told{display:grid;gap:14px;margin-bottom:6px}
+.told .line{display:block;margin:0;max-width:34ch;font-size:clamp(21px,2.3vw,28px);line-height:1.28;text-wrap:balance}
+.verdict{--c:#5148bd;--b:#eeecfb;justify-self:start;display:inline-flex;align-items:center;gap:7px;padding:7px 14px 7px 11px;border-radius:99px;background:var(--b);color:var(--c);font-size:13.5px;font-weight:660;animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+.verdict[data-verdict=supported]{--c:#1f7a50;--b:#e5f5ec}
+.verdict[data-verdict=contradicted]{--c:#b03a5e;--b:#fbeaef}
+.verdict[data-verdict=mixed]{--c:#94600f;--b:#fdf1dc}
+.verdict[data-verdict=inconclusive]{--c:#37698f;--b:#e6f0f7}
+.points{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-width:62ch}
+.points li{position:relative;padding-left:20px;font-size:15.5px;line-height:1.6;color:#434a5c;text-wrap:pretty;animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+.points li:nth-child(2){animation-delay:.08s}.points li:nth-child(3){animation-delay:.16s}
+.points li::before{content:"";position:absolute;left:2px;top:.62em;width:7px;height:7px;border-radius:50%;background:#b9b1ee}
+.cite{display:inline-block;margin:0 2px;padding:1px 9px;border-radius:99px;background:#f1f0fa;color:#655db0;font-size:12px;font-weight:600;line-height:1.6;letter-spacing:0;vertical-align:2px}
+.answer .small{font-size:13px}
+.answer details.small,.notes,.need{margin-top:8px;font-size:13px;color:var(--muted)}
+.answer details.small>summary,.notes>summary,.need>summary{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px;border-radius:99px;background:#f5f4fb;color:#5b5f78;font-weight:600;cursor:pointer;list-style:none;transition:background .2s,color .2s}
+.answer details.small>summary::-webkit-details-marker,.notes>summary::-webkit-details-marker,.need>summary::-webkit-details-marker{display:none}
+.answer details.small>summary:hover,.notes>summary:hover,.need>summary:hover{background:#eae7fa;color:var(--accent)}
+.notes ul{list-style:none;margin:10px 0 4px;padding:14px 16px;border-radius:16px;background:#faf9fd;display:grid;gap:10px;line-height:1.55;max-width:68ch;animation:rise .35s ease both}
+.need p{margin:10px 0 0;line-height:1.55;max-width:62ch}
+.reading .restatement{max-width:40ch;font-size:20px}
+.issues li{font-size:14.5px;line-height:1.55}
+.issues li>div{flex:1;min-width:0;display:grid;gap:10px;max-width:62ch}
+.options{margin-top:0;gap:8px}
+.options button{min-height:38px;padding:0 15px;font-size:13.5px;text-align:left}
+.choice{flex:1 1 100%;display:grid;gap:7px;padding:14px;border-radius:18px;background:#fff;border:1px solid #dcd7f6;box-shadow:0 8px 22px #4b40b314;animation:rise .35s cubic-bezier(.2,.8,.2,1) both}
+.choice label{font-size:13.5px;font-weight:650;color:var(--ink)}
+.choice>div{display:flex;gap:8px;flex-wrap:wrap}
+.choice input{flex:1 1 170px;min-width:0;border:1px solid #dcdaf0;border-radius:12px;padding:10px 13px;font:inherit;font-size:15px;color:var(--ink);background:#fff;outline:none;transition:border .2s,box-shadow .2s}
+.choice input:focus{border-color:#a69cec;box-shadow:0 0 0 4px #5548ce1c}
+.choice button[type=submit],.deeper .choice button[type=submit]{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 16px;border:0;border-radius:12px;background:#5148bd;color:#fff;font-size:13.5px;font-weight:650;animation:none}
+.choice button[type=submit]>svg,.deeper .choice button[type=submit]>svg{position:static;transform:none;color:inherit}
+/* The one question before starting: the message is the headline, the choices follow. */
+.reading[data-blocking=yes]{padding:clamp(18px,2.4vw,28px);border-radius:24px;background:linear-gradient(160deg,#fff,#f5f3ff)}
+.reading[data-blocking=yes] .issues{margin:6px 0 18px}
+.reading[data-blocking=yes] .issues li{padding:0;background:none;border:0;color:var(--ink);font-size:17px;line-height:1.5}
+.reading[data-blocking=yes] .issues li>svg{display:none}
+.reading[data-blocking=yes] .options{margin-top:6px}

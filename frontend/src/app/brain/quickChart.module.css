@@ -60,7 +60,7 @@
 
 .why,.legend,.legend span,.ring,.range>div{display:flex;align-items:center;gap:8px}
 .why{flex-wrap:wrap;font-size:12px;color:#5b5c80;margin:10px 0 16px}
-.why span{flex:1 1 190px}
+.why span{flex:1 1 260px}
 .why select,.why b{font-size:12px;font-weight:600;color:#5443bc;background:white;border:1px solid #dedbf7;border-radius:10px;padding:7px 10px}
 .why select{cursor:pointer}
 .draw{animation:appear .3s ease-out}
@@ -90,3 +90,8 @@
 .stack>div>div{display:flex;height:190px;flex-direction:column-reverse;justify-content:flex-start;overflow:hidden;border-radius:9px;margin-bottom:5px}
 .stack span{display:grid;place-items:center;color:white;font-weight:650;text-shadow:0 1px 3px #312863}
 @media(prefers-reduced-motion:reduce){.draw{animation:none}}
+
+.kinds{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:16px;background:#ffffffb8}
+.kinds button{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 13px;border:0;border-radius:12px;background:transparent;color:#6b7088;font:inherit;font-size:13px;font-weight:620;cursor:pointer;transition:background .25s,color .25s,box-shadow .25s}
+.kinds button:hover{color:#5148bd}
+.kinds button[aria-pressed=true]{background:#fff;color:#5148bd;box-shadow:0 3px 10px #4b40b324}

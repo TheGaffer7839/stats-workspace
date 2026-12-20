@@ -10,7 +10,7 @@ import LiveInvestigation from "./live/LiveInvestigation";
 import styles from "./start.module.css";
 
 export default function Start({initial=""}:{initial?:string}) {
-  const [question,setQuestion]=useState(initial);
+  const [question,setQuestion]=useState("");
   const [proposalErr,setProposalErr]=useState("");
   const flow=useAsk();
   const {run}=flow;
@@ -33,12 +33,12 @@ export default function Start({initial=""}:{initial?:string}) {
     e.preventDefault();
     if(ask.length<3||flow.state.busy)return;
     setProposalErr("");
+    setQuestion("");                      // the question now heads the investigation, so the box is free for the next one
     void flow.run({question:ask});
   }
 
   function askClaim(claim:string){
     if(flow.state.busy)return;
-    setQuestion(claim);
     setProposalErr("");
     void flow.run({question:claim});
   }
@@ -54,17 +54,17 @@ export default function Start({initial=""}:{initial?:string}) {
      {active ? <><button type="button" className={styles.back} onClick={()=>{flow.reset();setQuestion("");setProposalErr("");}}>← Browse questions</button><h1>Ask a question.</h1></> : <><h1>Every answer has<br/>a <em>breaking point.</em></h1><p>Go beyond an answer. Move the cutoff, check the intervals, and see when your conclusion changes.</p></>}
      <form className={styles.search} onSubmit={submit}>
        <label htmlFor="start-question" className="sr-only">What do you want to compare?</label>
-       <textarea ref={questionRef} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={400} rows={2} disabled={busy!=="idle"} placeholder="What do you want to find out? Or try an example below." value={question} onChange={e=>{setQuestion(e.target.value);setProposalErr("")}}/>
+       <textarea ref={questionRef} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={400} rows={2} disabled={busy!=="idle"} placeholder={active?"Ask something else":"What do you want to find out? Or try an example below."} value={question} onChange={e=>{setQuestion(e.target.value);setProposalErr("")}}/>
        <div className={styles.formBottom}>
         <span className={styles.askHint}>Compare evidence, costs or your own data.</span>
-        <div className={styles.submitActions}>{flow.state.busy&&<button type="button" className={styles.stop} onClick={flow.stop}>Stop</button>}<button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{flow.state.busy?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button></div>
+        <div className={styles.submitActions}>{flow.state.busy&&<button type="button" className={styles.stop} onClick={()=>{setQuestion(flow.state.question);flow.stop();}}>Stop</button>}<button className={styles.submit} type="submit" disabled={ask.length<3||busy!=="idle"}>{flow.state.busy?<LoaderCircle className={styles.spin} size={16}/>:null}Investigate <ArrowRight size={17}/></button></div>
        </div>
      </form>
      {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr} {ask.length>=3&&<Link href={monidHref}>Search via Monid instead <ArrowUpRight size={12}/></Link>}</p>}
      <div className={styles.trust}><span>Evidence via Monid & public sources</span><span>Calculated, not guessed</span><span>OpenUI answer layouts</span></div>
     </section>
 
-    {active&&<section className={styles.answerPane} aria-label="Investigation workspace"><AskPanel flow={{...flow,run:(r)=>{setQuestion(r.question);return flow.run(r);}}}/></section>}
+    {active&&<section className={styles.answerPane} aria-label="Investigation workspace"><AskPanel flow={{...flow,run:(r)=>{setQuestion("");return flow.run(r);}}}/></section>}
     </div>
     {!active&&<>
     <ClaimStrip onAsk={askClaim} disabled={busy!=="idle"}/>

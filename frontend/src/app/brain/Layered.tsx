@@ -1,5 +1,5 @@
 "use client";
-import {ArrowRight, Check, CircleDashed, Search} from "lucide-react";
+import {ArrowRight, Check, CircleDashed, CircleHelp, Scale, Search, StickyNote, X, type LucideIcon} from "lucide-react";
 import type {BrainAnswer, Layers} from "@/lib/brain";
 import styles from "./ask.module.css";
 
@@ -32,6 +32,9 @@ function shortHeadline(line: string): string {
 }
 
 export function FactChips({found = [], notFound = []}: {found?: string[]; notFound?: string[]}) {
+  // A chip names one fact. Longer research notes belong in "Notes and limits", not in a row of chips.
+  const brief = (f: string) => f.length <= 60;
+  found = found.filter(brief); notFound = notFound.filter(brief);
   if (!found.length && !notFound.length) return null;
   return <ul className={styles.facts} aria-label="Facts">
     {found.map(f => <li key={"f" + f} className={styles.factFound}><Check size={12}/> {f}</li>)}
@@ -64,4 +67,61 @@ function linkify(text: string) {
     try {const u = new URL(p); label = u.hostname.replace(/^www\./, "") + (u.pathname.length > 1 ? u.pathname.slice(0, 28) + (u.pathname.length > 28 ? "…" : "") : "");} catch {}
     return <a key={i} href={p} target="_blank" rel="noreferrer">{label}</a>;
   });
+}
+
+const VERDICT: Record<string, {label: string; icon: LucideIcon}> = {
+  supported: {label: "The evidence backs it", icon: Check},
+  contradicted: {label: "The evidence goes against it", icon: X},
+  mixed: {label: "The evidence is mixed", icon: Scale},
+  inconclusive: {label: "Not settled yet", icon: CircleHelp},
+};
+
+/** Splits on sentence ends only: not on "U.S. adults", "vs. 3" or a decimal point. */
+export function sentences(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (const m of text.matchAll(/[.!?]["”’)]?\s+(?=["“(]?[A-Z0-9])/g)) {
+    const end = m.index + m[0].length;
+    if (/(?:\b[A-Z]|\b(?:vs|approx|no|st|dr|mr|mrs|ms|prof|inc|ltd|e\.g|i\.e))\.\s+$/i.test(text.slice(start, end))) continue;
+    out.push(text.slice(start, end).trim());
+    start = end;
+  }
+  const rest = text.slice(start).trim();
+  return rest ? [...out, rest] : out;
+}
+
+/** The answer told in steps: the verdict, the one main point in large type, then each further point on its own line. */
+export function Told({text, verdict}: {text: string; verdict?: string | null}) {
+  const v = verdict ? VERDICT[verdict] : undefined;
+  const Icon = v?.icon;
+  // The pill already says it, so a bare opening "Supported." is not repeated.
+  const body = v ? text.replace(/^\s*(supported|contradicted|mixed|inconclusive)\s*[.:]\s+/i, "") : text;
+  const [first, ...rest] = sentences(body);
+  return <div className={styles.told}>
+    {v && Icon && <span className={styles.verdict} data-verdict={verdict}><Icon size={14}/> {v.label}</span>}
+    <p className={styles.line}><span>{withSources(first ?? body)}</span></p>
+    {rest.length > 0 && <ul className={styles.points}>{rest.map((s, i) => <li key={i}>{withSources(s)}</li>)}</ul>}
+  </div>;
+}
+
+/** "[World Bank]" reads as a small tag instead of interrupting the sentence. */
+function withSources(text: string) {
+  return text.split(/(\[[^\]]{2,160}\])/g).map((part, i) => {
+    if (!/^\[.*\]$/.test(part)) return part;
+    const name = part.slice(1, -1);
+    return <span key={i} className={styles.cite} title={name}>{name.length > 34 ? name.slice(0, 32).trimEnd() + "…" : name}</span>;
+  });
+}
+
+/** Limits of the answer, folded: short ones first, long lists broken into lines. */
+export function Notes({items}: {items: string[]}) {
+  const lines = items.flatMap(item => {
+    const open = item.match(/^Not settled by the evidence found:\s*([\s\S]*)$/);
+    return open ? open[1].split(/\s*;\s+(?=[A-Z])/).map(t => "Still open: " + t.replace(/[.;\s]+$/, "") + ".") : [item];
+  });
+  if (!lines.length) return null;
+  return <details className={styles.notes}>
+    <summary><StickyNote size={13}/> Notes and limits ({lines.length})</summary>
+    <ul>{[...lines].sort((a, b) => a.length - b.length).map(l => <li key={l}>{l}</li>)}</ul>
+  </details>;
 }

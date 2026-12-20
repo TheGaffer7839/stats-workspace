@@ -65,7 +65,7 @@ export type Next =
 export interface Offer {kind: string; label: string; question: string}
 export type BrainAnswer =
   | {status: "answered"; chart?: import("@/app/brain/QuickChart").ChartData | null; line: string; kind: string; source: {name: string; url?: string | null} | null;
-      offers: Offer[]; caveats: string[]; evidence?: string;
+      offers: Offer[]; caveats: string[]; evidence?: string; verdict?: string | null;
       receipts?: import("@/app/EvidenceInstruments").Receipt[]; quotes?: {quote: string; title: string; url: string}[];
       references?: {name:string; url?:string}[]; table?: {columns: string[]; rows: unknown[][]} | null; next?: Next | null;
       layers?: Layers | null; data?: import("@/app/brain/explore").DataTable | null;
