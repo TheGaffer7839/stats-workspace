@@ -49,7 +49,7 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
   const [drag, setDrag] = useState(0);
   const deckRef = useRef<HTMLDivElement>(null);
   const wheel = useRef(0);
-  const gesture = useRef<{fired: boolean; timer: number} | null>(null);
+  const gesture = useRef<{fired: boolean; timer: number; last: number; sign: number} | null>(null);
   const pointer = useRef<{x: number; id: number; moved: boolean} | null>(null);
   const indexRef = useRef(0);
   const dragged = useRef(false);
@@ -77,9 +77,18 @@ function Deck({onAsk, disabled}: {onAsk: (text: string) => void; disabled: boole
     const onWheel = (e: WheelEvent) => {
       if (!gesture.current && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
       e.preventDefault();
-      const g = gesture.current ?? (gesture.current = {fired: false, timer: 0});
+      const g = gesture.current ?? (gesture.current = {fired: false, timer: 0, last: 0, sign: 0});
       window.clearTimeout(g.timer);
       g.timer = window.setTimeout(end, 220);
+      const mag = Math.abs(e.deltaX), sign = Math.sign(e.deltaX);
+      // Momentum tails only ever slow down. If the deltas speed up again, or turn around, a new swipe has
+      // started inside the old tail: treat it as its own gesture so quick repeated swipes all go through.
+      if (g.fired && mag > 6 && (mag > g.last * 1.6 || (sign !== 0 && sign !== g.sign))) {
+        g.fired = false;
+        wheel.current = 0;
+      }
+      g.last = mag;
+      if (sign !== 0) g.sign = sign;
       if (g.fired) return;                     // the inertia tail of a swipe that already moved a card
       wheel.current += e.deltaX;
       const pull = -wheel.current;

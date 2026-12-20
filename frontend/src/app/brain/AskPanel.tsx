@@ -25,6 +25,7 @@ import Choice, {TypeIt} from "./Choice";
 import {canShowNearby} from "./nearby";
 import Suggestions from "./Suggestions";
 import Earlier from "./Earlier";
+import Assembly from "./Assembly";
 import styles from "./ask.module.css";
 import RunNumbers, {type DataTable} from "@/app/breakpoint/RunNumbers";
 
@@ -329,7 +330,7 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
   const again = (r: Partial<AskRun>) => run({question: state.question, ...r});
   return <div className={styles.panel} aria-live="polite">
     <div className={styles.questionTitle}><span>Investigation</span><h2>{state.question}</h2></div>
-    {state.busy&&<Working steps={state.steps}/>}
+    {state.busy&&<><Working steps={state.steps}/><Assembly state={state}/></>}
     {state.answer && <AnswerCard key={state.question + "|" + (state.answer.status === "answered" ? state.answer.line : state.answer.status)}
       question={state.question} reading={state.reading} answer={state.answer} source={state.source} busy={state.busy}
       onOffer={q => run({question: q, previous:state.reading ?? {question:state.question}})}
