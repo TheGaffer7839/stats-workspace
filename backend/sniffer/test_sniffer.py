@@ -1,10 +1,14 @@
 """Run with DIG_PATH set:  python backend/sniffer/test_sniffer.py"""
 import os
 import sys
+import threading
+import time
+from unittest.mock import patch
 
 sys.path[:0] = [os.path.dirname(__file__), os.environ["DIG_PATH"]]
 import sniffer  # noqa: E402
 
+sniffer._NAMES.update({name: name for name in sniffer.SAME.values()})  # offline geography lookup
 rent = {"place": "United States", "unit": "%", "points": [{"label": "2022", "value": "8.3%"}, {"label": "2025", "value": "2.9%"}]}
 ok, why = sniffer.figures(rent, {"a": "2022", "b": "2025", "move": "down", "question": "Did rent rises slow after 2022?"})
 assert ok and ok["change"] == "down 5.4 points", (ok, why)
@@ -20,3 +24,101 @@ assert sniffer.figures(homes, {"a": "2012/13", "b": "2024/25", "move": "flat", "
 cities = {"place": "many", "unit": "", "points": [{"label": "Germany", "value": "3.0"}, {"label": "United Kingdom", "value": "2.2"}]}
 assert sniffer.figures(cities, {"a": "Germany", "b": "United Kingdom", "move": "down", "question": "Does the UK build less than Germany?"})[0]["change"] == "27% lower"
 print("PASS figures are worked out in code; wrong directions and wrong countries are refused")
+
+
+def check_reach():
+    sniff = sniffer.Sniff("")
+    plans, calls = [], []
+    lock = threading.Lock()
+    active = peak = 0
+    points = [{"label": "A", "value": "10"}, {"label": "B", "value": "20"}]
+
+    def ask(prompt, payload, tokens, timeout):
+        nonlocal active, peak
+        assert 0 < timeout < 6 + tokens / 150
+        if prompt == sniffer.ANGLES:
+            plans.append(payload)
+            keys = "abcdef" if len(plans) == 1 else "agh"
+            angles = [dict(direction=k, angle=k, measure=k, search=k) for k in keys]
+            angles[0].update(tool="owid", query=keys[0])
+            return {"angles": [angles[0], dict(angles[0], search="repeat"), *angles[1:]]}
+        if prompt == sniffer.PICK:
+            return {"open": [{"n": r["n"]} for r in payload["results"]]}
+        if prompt == sniffer.READ:
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(.02)
+            with lock:
+                active -= 1
+            k = payload["angle"]["measure"]
+            return {"published": k != "e", "finds": [dict(measure=k, points=points)]}
+        assert prompt == sniffer.SUGGEST
+        return {"suggestions": [
+            dict(question=f"{f['measure']}?", idea=f["measure"], assumes="", own=False, find=f["n"],
+                 a="A", b="B", move="up", surprise=4, fit=4) for f in payload["finds"]]}
+
+    def search(queries, goal, budget):
+        assert budget is sniff.budget
+        k, = queries
+        calls.append(k)
+        if k == "a":
+            return [], ""
+        if k == "h":
+            raise TimeoutError
+        return [{"url": "https://invalid.test/comments/" + k}, {"url": "https://invalid.test/" + k}], ""
+
+    def dataset(tool, query, budget, countries):
+        assert budget is sniff.budget and tool == "owid"
+        return [{"url": "https://invalid.test/" + query, "doc": {"text": "A 10 B 20"}}], ""
+
+    def extract(urls, goal, budget):
+        assert budget is sniff.budget and all("comments" not in u for u in urls)
+        return {sniffer.tools.page_key(u): {"url": u, "text": "A 10 B " + ("x" * 240 if u.endswith("/f") else "") + "20"}
+                for u in urls}
+
+    with patch.object(sniffer.llm, "ask", ask), patch.object(sniffer.tools, "search_web", search), \
+            patch.object(sniffer.tools, "search", dataset), patch.object(sniffer.tools, "extract", extract):
+        sniff.run()
+    result = sniff.view()
+    assert result["state"] == "done" and result["finds"] == 5, (result, sniff.notes)
+    assert len(plans) == 2 and plans[1]["verified"] and plans[1]["already_shown"]
+    assert sorted(calls) == list("abcdefgh") and 1 <= peak <= 4
+    assert {s["measure"] for s in result["suggestions"]} == set("abcdg"), sniff.notes
+    assert all(s["change"] == "100% higher" and s["source"]["url"].endswith(s["measure"])
+               for s in result["suggestions"])
+
+    # At equal scores, a fourth source in a new direction beats a second from the first.
+    spread = sniffer.Sniff("")
+    for f, direction in zip(sniff.finds, "xxyz"):
+        spread._keep(dict(f, direction=direction))
+    with patch.object(sniffer.llm, "ask", ask):
+        spread.suggest()
+    assert [s["measure"] for s in spread.shown] == [sniff.finds[i]["measure"] for i in (0, 2, 3)]
+
+    expired = sniffer.Sniff("")
+    expired.t0 -= 60
+    with patch.object(sniffer.llm, "ask") as model:
+        expired.run()
+        model.assert_not_called()
+    assert expired.view() == {"state": "done", "finds": 0, "suggestions": []}
+
+    single = sniffer.Sniff("")
+    single._keep(sniff.finds[0])
+    with patch.object(sniffer.llm, "ask", ask):
+        single.suggest()
+    assert len(single.shown) == 1
+    invalid = sniffer.Sniff("")
+    invalid._keep(sniff.finds[0])
+    bad = dict(idea="a", own=False, find=0, a="A", b="B", move="up", surprise=5, fit=5)
+    with patch.object(sniffer.llm, "ask", return_value={"suggestions": [
+            dict(bad, question="999?"), dict(bad, question="@handle?"), dict(bad, question="?", own=True)]}):
+        invalid.suggest()
+    assert not invalid.shown
+    with patch.object(sniffer.llm, "ask", side_effect=TimeoutError):
+        invalid.run()
+    assert invalid.view()["state"] == "done"
+
+
+check_reach()
+print("PASS two outward rounds, separate measures, bounded reads, grounded points and quiet failure")
