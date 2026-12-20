@@ -50,3 +50,8 @@
 .working[open] summary svg{transform:rotate(180deg)}
 .working ol{margin-top:10px}
 @media(max-width:520px){.working summary{min-height:40px}}
+.action{display:flex;align-items:flex-start;gap:8px}
+.action svg{flex:none;color:var(--bp-accent)}
+.working ol{font:inherit;font-size:13.5px;line-height:1.55;counter-reset:stage}
+.working li{display:flex;gap:10px;align-items:baseline}
+.working li::before{counter-increment:stage;content:counter(stage);color:var(--bp-accent);font-family:var(--bp-digits)}

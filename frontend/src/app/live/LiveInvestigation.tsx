@@ -8,7 +8,7 @@ import start from "../start.module.css";
 import type {LiveFeed, LiveTopic, Verdict} from "./types";
 import PostCharts from "./PostCharts";
 import SourceChips from "../SourceChips";
-import {Figures} from "../brain/Layered";
+import {EvidenceSteps, Figures, sentences} from "../brain/Layered";
 import styles from "./live.module.css";
 import ChartAdjust from "../brain/ChartAdjust";
 import {tableMeasures} from "../brain/observations";
@@ -105,6 +105,7 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
   const share = Math.round(topic.agree / topic.n * 100);
   const verdict = finding && VERDICT[finding.verdict];
   const Icon = verdict?.icon;
+  const [lead, ...points] = sentences(finding?.text ?? "");
   return <article ref={ref} className={styles.topic} data-verdict={finding?.verdict ?? "checking"} data-seen={open || seen || undefined}>
     <span className={styles.glow} aria-hidden/>
     <div className={styles.top}><span>{topic.topic}</span>
@@ -117,11 +118,14 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
       <p><b>{share}%</b> {topic.agree} of {topic.n} posts agree
         {open && <><br/><b>{100 - share}%</b> {topic.n - topic.agree} posts disagree</>}</p>
     </div>
+    {open && topic.n > 0 && <div className={styles.balance} aria-hidden>
+      <i style={{flex: topic.agree}}/><i style={{flex: topic.n - topic.agree}}/>
+    </div>}
     <div className={styles.verdict} aria-live="polite">
       {verdict && Icon ? <><span className={styles.pill}><Icon size={14}/> {verdict.label}</span>
-        <p className={styles.finding} data-open={open || undefined}>{open ? <Figures text={finding.text}/> : finding.text}</p>
-        {finding.pending && <p className={styles.held}>A newer check leaned “{VERDICT[finding.pending.verdict].label.toLowerCase()}”.
-          Holding this read until another check agrees.</p>}
+        <p className={styles.finding} data-open={open || undefined}>{open ? <Figures text={lead ?? finding.text}/> : finding.text}</p>
+        {open && <EvidenceSteps items={points}/>}
+        {finding.pending && <p className={styles.held}><CircleDashed size={14}/> New check · {VERDICT[finding.pending.verdict].label} · awaiting confirmation</p>}
         {open && <SourceChips sources={finding.sources.map(x => ({name: x.title, url: x.url}))}/>}
         {open && finding.open.length > 0 && <p className={styles.openHead}>Still not settled <b>{finding.open.length}</b></p>}
         {open && finding.open.length > 0 && <ul className={styles.openList} aria-label="Still not settled">

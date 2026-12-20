@@ -23,3 +23,7 @@ li[data-state=error] .mark,li[data-state=stopped] .mark{color:var(--fail)}
 .sources li{font:500 11px var(--bp-digits);padding:3px 7px;border-radius:6px;background:var(--bp-panel-3);color:var(--bp-muted);animation:con-in .4s ease both}
 @keyframes con-in{from{opacity:0;transform:translateY(6px)}}
 @media(prefers-reduced-motion:reduce){.console,.sources li{animation:none}}
+.steps li{position:relative;padding-bottom:10px}
+.elapsed{position:absolute;bottom:3px;left:25px;right:0;height:4px;border-radius:9px;background:var(--bp-edge);overflow:hidden}
+.elapsed i{position:absolute;height:100%;border-radius:9px;background:var(--bp-accent);min-width:2px}
+li[data-state=active] .elapsed i{background:var(--bp-bright)}

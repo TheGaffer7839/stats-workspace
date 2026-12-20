@@ -190,3 +190,13 @@
 
 .fig{font-family:var(--bp-digits);font-weight:700;letter-spacing:-.03em;color:var(--bp-bright);white-space:nowrap}
 .chip svg{vertical-align:-2px}
+.period{display:inline-flex;align-items:center;gap:6px;font-family:var(--bp-digits)}
+.period i{height:2px;width:32px;background:var(--bp-accent);position:relative}
+.period i::before,.period i::after{content:"";position:absolute;left:0;top:-2px;width:6px;height:6px;border-radius:50%;background:var(--bp-accent)}
+.period i::after{left:auto;right:0}
+.trail,.notes .trail{display:grid;list-style:none;padding:0;margin:8px 0;gap:0;max-width:68ch;background:none}
+.trail li{display:grid;grid-template-columns:26px minmax(0,1fr);position:relative;gap:10px;padding:6px 0;font-size:15px;line-height:1.6;color:var(--bp-muted);overflow-wrap:anywhere}
+.trail li>span{display:grid;place-items:center;background:var(--bp-wash);color:var(--bp-accent);height:26px;border:1px solid var(--bp-edge);border-radius:50%}
+.trail li:not(:last-child)::after{content:"";position:absolute;top:32px;bottom:-6px;left:13px;border-left:1px solid var(--bp-edge-hi)}
+.notes .trail li{font-size:14px}
+@media(prefers-reduced-motion:no-preference){.trail li{animation:rise .35s ease both}.trail li:nth-child(n+2){animation-delay:.1s}}

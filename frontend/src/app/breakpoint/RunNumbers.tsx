@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect, useState} from "react";
-import {ChevronDown, Sigma, Sparkles} from "lucide-react";
+import {ChartScatter, ChartLine, ChartColumn, Scale, ChevronDown, Sigma, Sparkles} from "lucide-react";
 import RunChart, {type RunChartData} from "./RunChart";
 import styles from "./runNumbers.module.css";
 
@@ -30,6 +30,12 @@ function invitation(o: Offer) {
     paired: "compare " + a + " and " + b + " across the measures",
   };
   return "Would you like to " + (actions[op] ?? "check “" + o.label + "”") + "?";
+}
+
+function ActionIcon({id}: {id: string}) {
+  const Icon = /relationship/.test(id) ? ChartScatter : /trend|change|breakpoint/.test(id)
+    ? ChartLine : /paired|groups/.test(id) ? Scale : ChartColumn;
+  return <Icon size={17} aria-hidden/>;
 }
 
 const FIRST = 4;
@@ -96,11 +102,11 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
   };
   const done = result;
   return <section className={styles.run} data-testid="run-numbers">
-    <header><Sigma size={15}/><h4>{title}</h4><span>Pick one: Breakpoint works it out from the data it has and draws the result.</span></header>
+    <header><Sigma size={15}/><h4>{title}</h4><span>Pick a question to see the result.</span></header>
     <div className={styles.chips}>
       {(all ? picks : picks.slice(0, FIRST)).map((p, i) => <button key={p.key} type="button" className={styles.chip} style={{"--i": i} as React.CSSProperties}
         data-active={active === p.key || undefined} data-trust={p.trust} onClick={() => go(p)} disabled={busy} title={`${p.why} ${p.note}`.trim()}>
-        <span>{p.label}</span><small>{TRUST[p.trust]} · from {p.source}</small>
+        <span className={styles.action}><ActionIcon id={p.key}/>{p.label}</span><small>{TRUST[p.trust]} · from {p.source}</small>
       </button>)}
       {picks.length > FIRST && <button type="button" className={styles.more} onClick={() => setAll(a => !a)}>
         {all ? "Fewer tests" : `${picks.length - FIRST} more tests`}</button>}
@@ -108,16 +114,14 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
     {active && <div className={styles.work} aria-live="polite">
       {busy && <p className={styles.thinking}><span className={styles.beads} aria-hidden><i/><i/><i/></span>Calculating</p>}
       {done && result.chart && <div className={styles.picture}><RunChart chart={result.chart}/></div>}
-      {done && (result.thin || (result.ok !== false && picks.find(p => p.key === active)?.trust === "thin")) &&
-        <p className={styles.thinNote} role="note">Not much data on this one yet, so read this with care.</p>}
       {done && <div className={styles.answer} data-trust={result.thin ? "thin" : result.data}>
         <p><Sparkles size={14}/> {result.sentence}</p>
         {result.rounded && <span className={styles.rounded} role="note">Rounded data</span>}
-        {result.data && <small>{TRUST[result.data]}{result.data_note ? `: ${result.data_note}` : ""}</small>}
+        {result.data && <small title={result.data_note}>{TRUST[result.data]}</small>}
       </div>}
       {done && !!result.steps?.length && <details className={styles.working}>
         <summary>Show the working <ChevronDown size={13}/></summary>
-        <ol>{result.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+        <ol>{result.data_note && <li>{result.data_note}</li>}{result.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
       </details>}
     </div>}
   </section>;

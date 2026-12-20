@@ -107,3 +107,18 @@ share = bp.share(30, 80)
 assert share["chart"]["kind"] == "share" and share["chart"]["low"] < share["chart"]["share"] < share["chart"]["high"]
 assert bp._num("2\\.715") == 2.715 and bp._num("3\\.820 USD") == 3.82, "markdown-escaped decimals survive"
 print("PASS round 5: decimals, rounded flag, paired comparison, share chart")
+
+def compare(values):
+    table = {"columns": ["group", "rate"], "rows": values}
+    return bp.run(table, "two_groups|rate|group" if len(values) == 2 else "many_groups|rate|group")
+
+single = compare([["A", "0%"], ["B", "2.75%"]])
+assert single["sentence"].startswith("B is higher than A by 2.75 percentage points"), single
+assert single["chart"]["kind"] == "box" and "p" not in single["numbers"]
+assert all("1 values" not in step and "Ratio:" not in step for step in single["steps"])
+many = compare([["A", "$2"], ["B", "$4.20"], ["C", "$2.5"]])
+assert "$2.2" in many["sentence"] and many["chart"]["groups"]["C"] == [2.5], many
+assert "same" in compare([["A", 0], ["B", 0]])["sentence"]
+assert bp.run(two, "trend|value|")["chart"] == {"kind": "sample", "count": 2, "minimum": 3}
+assert "percentage points below" in bp.share(1, 10)["sentence"]
+print("PASS round 6: units, gaps, ties and limited samples")

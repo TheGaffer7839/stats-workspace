@@ -87,3 +87,7 @@
 .openList li svg{flex:none;margin-top:2px;color:var(--warn)}
 .openHead{margin:14px 0 0;font:600 10.5px var(--bp-digits);letter-spacing:.08em;text-transform:uppercase;color:var(--bp-muted)}
 .openHead b{color:var(--warn)}
+.balance{display:flex;gap:3px;height:7px;border-radius:8px;overflow:hidden;background:var(--bp-edge)}
+.balance i{background:var(--accent)}
+.balance i+i{background:color-mix(in srgb,var(--bp-muted) 55%,transparent)}
+.held svg{vertical-align:middle}

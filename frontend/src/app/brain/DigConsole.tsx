@@ -35,6 +35,11 @@ export default function DigConsole({state}: {state: AskState}) {
       return <li key={name} data-state={st}>
         <span className={styles.mark}>{st === "done" ? <Check size={11}/> : st === "error" || st === "stopped" ? <X size={11}/> : <i/>}</span>
         <span>{e?.label ?? STEP_LABELS[name]}</span>
+        {begin !== undefined && stop !== undefined && end > started &&
+          <span className={styles.elapsed} aria-hidden><i style={{
+            left: (begin - started) / (end - started) * 100 + "%",
+            width: Math.max(0, stop - begin) / (end - started) * 100 + "%",
+          }}/></span>}
         <time>{begin !== undefined && stop ? (Math.max(0, stop - begin) / 1000).toFixed(1) + "s" : "--"}</time></li>;
     })}</ol>
     {need && <dl className={styles.need}>

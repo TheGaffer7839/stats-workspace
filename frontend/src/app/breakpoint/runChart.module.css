@@ -60,3 +60,5 @@
 @keyframes fade{from{opacity:0}}
 @media(max-width:560px){.group,.stackRow{grid-template-columns:minmax(50px,84px) 1fr auto;gap:7px}.stackRow{grid-template-columns:minmax(50px,84px) 1fr}.bases button{min-height:40px}}
 @media(prefers-reduced-motion:reduce){.line,.bar,.stack i,.histBars i,.group,.stackRow,.levels{animation:none}}
+.sample{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--bp-muted)}
+.sample progress{flex:1;min-width:0;accent-color:var(--bp-accent)}

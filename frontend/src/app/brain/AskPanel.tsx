@@ -172,7 +172,9 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
       <p className={styles.restatement}>{reading.restatement}</p>
     <div className={styles.chips}>
       {need && <span className={styles.chip}><Ruler size={12}/> {need.label}</span>}
-      <span className={styles.chip}><CalendarDays size={12}/> {reading.time.chosen}{reading.time.default_used ? " · my default" : ""}</span>
+      <span className={styles.chip}><CalendarDays size={12}/> {reading.time.start && reading.time.end && reading.time.start !== reading.time.end
+        ? <span className={styles.period} title={reading.time.chosen}>{reading.time.start}<i aria-hidden/><span className="sr-only"> to </span>{reading.time.end}</span>
+        : reading.time.chosen}{reading.time.default_used ? " · my default" : ""}</span>
       {reading.entities.filter(e => e.named).map(e => <span key={e.name} className={styles.chip} data-status={e.status}
         title={e.note || undefined}>{e.status === "nonexistent" ? <CircleAlert size={12}/> : <Tag size={12}/>} {e.name}{e.status === "nonexistent" ? " · not real" : e.status === "unknown" ? " · unsure" : ""}</span>)}
       <span className={styles.depth} role="group" aria-label="Depth">

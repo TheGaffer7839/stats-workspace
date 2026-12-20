@@ -13,7 +13,7 @@ type Hist = {kind: "histogram"; values: number[]; bins?: [number, number, number
 type Share = {kind: "share"; share: number; low: number; high: number; agree: number; n: number};
 type Paired = {kind: "butterfly"; things: [string, string]; rows: (ButterflyRow & {gap_pct?: number | null})[];
   bases?: {name: string; rows: ButterflyRow[]}[]; score?: Record<string, number>};
-export type RunChartData = Line | Box | Scatter | Stacked | Bars | Hist | Share | Paired;
+export type RunChartData = {kind: "sample"; count: number; minimum: number} | Line | Box | Scatter | Stacked | Bars | Hist | Share | Paired;
 
 export const fmt = (v: number) => !Number.isFinite(v) ? "—" : Math.abs(v) >= 1e4 ? Math.round(v).toLocaleString()
   : Math.abs(v) >= 100 ? (+v.toFixed(1)).toLocaleString() : (+v.toPrecision(3)).toString();
@@ -154,6 +154,9 @@ function PairedChart({c}: {c: Paired}) {
 
 function Picture({chart}: {chart: RunChartData}) {
   switch (chart.kind) {
+    case "sample": return <label className={styles.sample}>
+      <progress value={chart.count} max={chart.minimum}/> {chart.count} of {chart.minimum} needed
+    </label>;
     case "line": return chart.x.length >= 2 ? <LineChart c={chart}/> : null;
     case "box": return <Groups c={chart}/>;
     case "scatter": return chart.x.length >= 2 ? <ScatterChart c={chart}/> : null;

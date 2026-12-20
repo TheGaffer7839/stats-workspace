@@ -1,5 +1,5 @@
 "use client";
-import {ArrowRight, Check, CircleDashed, CircleHelp, Scale, Search, StickyNote, X, type LucideIcon} from "lucide-react";
+import {Hash, Info, BookOpen, ArrowRight, Check, CircleDashed, CircleHelp, Scale, Search, StickyNote, X, type LucideIcon} from "lucide-react";
 import type {BrainAnswer, Layers} from "@/lib/brain";
 import styles from "./ask.module.css";
 
@@ -100,8 +100,18 @@ export function Told({text, verdict}: {text: string; verdict?: string | null}) {
   return <div className={styles.told}>
     {v && Icon && <span className={styles.verdict} data-verdict={verdict}><Icon size={14}/> {v.label}</span>}
     <p className={styles.line}><span>{withSources(first ?? body)}</span></p>
-    {rest.length > 0 && <ul className={styles.points}>{rest.map((s, i) => <li key={i}>{withSources(s)}</li>)}</ul>}
+    <EvidenceSteps items={rest}/>
   </div>;
+}
+
+/** Give each supporting point a marker without inferring a trend or a score. */
+export function EvidenceSteps({items, notes = false}: {items: string[]; notes?: boolean}) {
+  if (!items.length) return null;
+  return <ul className={styles.trail}>{items.map((text, i) => {
+    const Icon = notes ? (text.startsWith("Still open") ? CircleHelp : Info)
+      : /\d/.test(text) ? Hash : /\[.+\]/.test(text) ? BookOpen : ArrowRight;
+    return <li key={i}><span aria-hidden><Icon size={14}/></span><div>{withSources(text)}</div></li>;
+  })}</ul>;
 }
 
 /** "[World Bank]" reads as a small tag instead of interrupting the sentence. */
@@ -122,7 +132,7 @@ export function Notes({items}: {items: string[]}) {
   if (!lines.length) return null;
   return <details className={styles.notes}>
     <summary><StickyNote size={13}/> Notes and limits ({lines.length})</summary>
-    <ul>{[...lines].sort((a, b) => a.length - b.length).map(l => <li key={l}>{l}</li>)}</ul>
+    <EvidenceSteps items={lines} notes/>
   </details>;
 }
 

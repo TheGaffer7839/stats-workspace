@@ -121,10 +121,10 @@ def col(t: Table, c: str) -> pd.Series:
 def enough(kind: str, n: int) -> tuple[str, str]:
     least, solid = NEED[kind]
     if n < least:
-        return "too_few", f"Only {n}; this needs at least {least} to say anything."
+        return "too_few", f"This needs at least {least} observations and we have {n}."
     if n < solid:
-        return "thin", f"{n} is enough to run, but thin: read it with care. {solid} or more would make it firm."
-    return "solid", f"{n} is enough."
+        return "thin", f"Based on a small sample ({n})."
+    return "solid", f"Sample size {n}."
 
 
 def fmt(x: float, d: int = 3) -> str:
@@ -142,12 +142,55 @@ def yr(x: float) -> str:
 
 
 def pv(p: float) -> str:
-    return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+    return "test unavailable" if not math.isfinite(p) else "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
 
 
-def strength(p: float) -> str:
-    return ("very unlikely to be chance" if p < 0.01 else "unlikely to be chance" if p < 0.05
-            else "could easily be chance")
+def evidence(p):
+    if not math.isfinite(p):
+        return "there isn’t enough variation to test it"
+    return "the pattern looks unlikely to be chance alone" if p < .05 else "the pattern could be due to chance"
+
+
+def amount(x, unit="", gap=False):
+    unit = unit.strip()
+    if gap and unit.lower() in ("%", "percent", "percentage"):
+        unit = "percentage point" if abs(x) == 1 else "percentage points"
+    if unit in ("$", "£", "€", "¥", "₹", "US$"):
+        return unit + fmt(x)
+    return (fmt(x) + ("" if unit == "%" else " ") + unit).strip()
+
+
+def measure(t, v):
+    label = v.replace("_", " ")
+    match = re.search(r"\s*[\[(]([^][()]+)[])]$", label)
+    if match and (not t.unit or t.unit == match[1]):
+        return label[:match.start()].strip(), match[1]
+    if t.unit:
+        return label, t.unit
+    # Keep units printed in the cells only when the whole column agrees.
+    units = set()
+    for raw in t.df[v].dropna():
+        cell = CELL.fullmatch(str(raw).strip())
+        if cell:
+            suffix = (cell[2] or "").strip()
+            prefix = cell[0][:cell.start(1)].strip()
+            units.add(prefix or suffix)
+    unit = units.pop() if len(units) == 1 else ""
+    return label, "" if any(unit.lower() == k or unit.lower().startswith(k + " ") for k,_ in SCALE) else unit
+
+
+def movement(delta, unit):
+    if not delta:
+        return "stayed level"
+    return ("rose by " if delta > 0 else "fell by ") + amount(abs(delta), unit, True)
+
+
+def comparison(means, label, unit):
+    hi, lo = max(means, key=means.get), min(means, key=means.get)
+    gap = means[hi] - means[lo]
+    if not gap:
+        return f"All groups have the same {label} at {amount(means[hi], unit)}"
+    return f"{hi} is higher than {lo} by {amount(gap, unit, True)} for {label}"
 
 
 # ------------------------------------------------------------------ offers
@@ -193,7 +236,7 @@ def offers(table: dict) -> dict:
                 single = int(sizes.min()) == 1
                 add(f"two_groups|{v}|{g}", "comparing groups",
                     f"How far apart are {a} and {b}?" if single else f"Do {a} and {b} really differ in {short(v)}?",
-                    "One figure each: the gap and the ratio. More figures would allow a test." if single
+                    "Compare the gap. Testing it needs more observations." if single
                     else "Welch t-test, or Mann-Whitney when the values are lopsided, plus how big the gap is.",
                     max(2, int(sizes.min())) if single else int(sizes.min()), "two_groups")
             elif 3 <= k <= 12 and sizes.max() >= 2:
@@ -202,12 +245,12 @@ def offers(table: dict) -> dict:
         n = int(col(t, v).notna().sum())
         if n >= NEED["shape"][0]:
             add(f"shape|{v}", "spread", f"What does the spread of {v} look like?",
-                "Middle, spread, skew, outliers and a normality check (Shapiro-Wilk).", n, "shape")
+                "See the median, range and unusual values.", n, "shape")
         x = col(t, v)
         pos = x[x > 0]
         if len(pos) >= 20 and pos.max() / max(pos.min(), 1e-12) >= 100:
             add(f"benford|{v}", "split", f"Do the {v} figures look natural? (Benford's law)",
-                "In natural lists about 30% of numbers start with 1; made-up or massaged ones often don't.", len(pos), "benford")
+                "Compare the first digits with Benford’s pattern. Differences alone cannot establish fraud.", len(pos), "benford")
     for i, a in enumerate(t.numeric):
         for b in t.numeric[i + 1:]:
             n = int((col(t, a).notna() & col(t, b).notna()).sum())
@@ -283,7 +326,7 @@ def run(table: dict, offer_id: str) -> dict:
     used = [a for a in args if a in t.numeric]
     if any(_rounded(t, c) for c in used):
         res["rounded"] = True
-        res["data_note"] = ("These figures arrived as whole numbers, so smaller moves may be hidden: read this as rounded data. "
+        res["data_note"] = ("Small changes may be hidden in rounded data. "
                             + (res.get("data_note") or "")).strip()
     return res
 
@@ -298,6 +341,8 @@ def _rounded(t: Table, c: str) -> bool:
 
 def _result(kind, n, steps, sentence, data=None, numbers=None, chart=None, note=None):
     status, plain = enough(kind, n)
+    if chart is None and n < NEED[kind][0]:
+        chart = {"kind": "sample", "count": n, "minimum": NEED[kind][0]}
     if data and data != status and not note:
         note = "Some parts rest on very few values, so read it with care." if data == "thin" else plain
     return {"steps": steps, "sentence": sentence, "data": data or status, "data_note": note or plain,
@@ -317,21 +362,21 @@ def r_change(t, v, g=""):
         return _result("change", len(s), [], "There is only one point, so there is no change to measure yet.")
     (x0, y0), (x1, y1) = s.iloc[0][["x", "y"]], s.iloc[-1][["x", "y"]]
     span = x1 - x0
-    steps = [f"First: {fmt(y0)} in {yr(x0)}", f"Last: {fmt(y1)} in {yr(x1)}",
-             f"Change: {fmt(y1 - y0)} ({fmt((y1 - y0) / abs(y0) * 100, 1)}%)" if y0 else f"Change: {fmt(y1 - y0)}"]
+    label, unit = measure(t, v)
+    steps = [f"In {yr(x0)} the figure was {amount(y0, unit)}.",
+             f"In {yr(x1)} it was {amount(y1, unit)}.",
+             f"Subtracting the first from the last gives {amount(y1-y0, unit, True)}."]
     nums = {"first": y0, "last": y1, "change": y1 - y0}
-    sentence = f"From {yr(x0)} to {yr(x1)} it went from {fmt(y0)} to {fmt(y1)}"
+    sentence = f"{label} {movement(y1-y0, unit)} from {yr(x0)} to {yr(x1)}"
     if y0 > 0 and y1 > 0 and span > 0:
         cagr = (y1 / y0) ** (1 / span) - 1
         nums["yearly_rate"] = cagr
-        steps.append(f"Yearly growth rate: ({fmt(y1)} / {fmt(y0)})^(1/{fmt(span, 1)}) - 1 = {fmt(cagr * 100, 2)}% a year")
+        steps.append(f"A steady change of {fmt(cagr * 100, 2)}% per year would connect those two figures.")
         if abs(cagr) > 1e-9:
             years = math.log(2 if cagr > 0 else 0.5) / math.log(1 + cagr)
             nums["doubling_years"] = years
             steps.append(f"At that rate it {'doubles' if cagr > 0 else 'halves'} every {fmt(years, 1)} years")
-            sentence += f", about {fmt(abs(cagr) * 100, 1)}% a year {'up' if cagr > 0 else 'down'}; at that pace it {'doubles' if cagr > 0 else 'halves'} every {fmt(years, 1)} years"
-        idx = (s["y"] / y0 * 100).round(1).tolist()
-        steps.append("Indexed to 100 at the start: " + ", ".join(fmt(i, 1) for i in idx[:12]))
+            sentence += f", and at that pace it {'doubles' if cagr > 0 else 'halves'} every {fmt(years, 1)} years"
     fit = np.polyval(np.polyfit(s["x"], s["y"], 1), s["x"]).tolist() if len(s) >= 3 else None
     return _result("change", len(s), steps, sentence + ".", numbers=nums,
                    chart={"kind": "line", "x": s["x"].tolist(), "y": s["y"].tolist(), "fit": fit,
@@ -342,16 +387,16 @@ def r_trend(t, v, g=""):
     s = _pick_series(t, v, g)
     n = len(s)
     if n < 3:
-        return _result("trend", n, [], f"Only {n} points; a trend needs at least 3. The change between them is all we can say.")
+        return _result("trend", n, [], f"A trend needs at least 3 observations and we have {n}.")
     lr = stats.linregress(s["x"], s["y"])
     tau = stats.kendalltau(s["x"], s["y"])
-    steps = [f"{n} points from {yr(s['x'].min())} to {yr(s['x'].max())}",
-             f"Fitted line: slope {fmt(lr.slope)} per year, R² = {fmt(lr.rvalue ** 2)}", f"Line test: {pv(lr.pvalue)}",
-             f"Kendall rank trend: tau = {fmt(tau.statistic)}, {pv(tau.pvalue)}"]
-    way = "rising" if lr.slope > 0 else "falling"
+    steps = [f"We compared {n} observations from {yr(s['x'].min())} to {yr(s['x'].max())}",
+             f"The line explains {fmt(lr.rvalue ** 2 * 100, 1)}% of the variation ({pv(lr.pvalue)}).",
+             f"We checked whether later figures generally rank higher or lower (Kendall, {pv(tau.pvalue)})."]
+    label, unit = measure(t, v)
     p = max(lr.pvalue, tau.pvalue)
-    sentence = (f"It is {way} by about {fmt(abs(lr.slope))} a year, and that is {strength(p)} ({pv(p)})." if p < 0.05
-                else f"It looks {way}, but with these {n} points that {strength(p)} ({pv(p)}).")
+    sentence = (f"{label} {movement(lr.slope, unit)} per year on average, and {evidence(p)}."
+                if lr.slope else f"The fitted line for {label} is flat.")
     fit = (lr.intercept + lr.slope * s["x"]).tolist()
     return _result("trend", n, steps, sentence, numbers={"slope": lr.slope, "r2": lr.rvalue ** 2, "p": p},
                    chart={"kind": "line", "x": s["x"].tolist(), "y": s["y"].tolist(), "fit": fit})
@@ -361,7 +406,7 @@ def r_breakpoint(t, v, g=""):
     s = _pick_series(t, v, g)
     n = len(s)
     if n < 6:
-        return _result("breakpoint", n, [], f"Only {n} points; finding a break needs at least 6 (3 on each side).")
+        return _result("breakpoint", n, [], f"Finding a turning point needs 6 observations and we have {n}.")
     x, y = s["x"].to_numpy(), s["y"].to_numpy()
 
     def sse(xs, ys):
@@ -379,13 +424,14 @@ def r_breakpoint(t, v, g=""):
     w = stats.ttest_ind(before, after, equal_var=False)
     sb, sa = np.polyfit(x[:best], before, 1)[0], np.polyfit(x[best:], after, 1)[0]
     at = yr(x[best])
-    steps = [f"Tried every split point; the best is at {at}",
-             f"Error with one line: {fmt(whole)}; with two lines: {fmt(split)}",
-             f"Chow test: F = {fmt(f)}, {pv(p)}",
-             f"Slope before: {fmt(sb)} a year; after: {fmt(sa)} a year",
-             f"Average before {fmt(before.mean())} vs after {fmt(after.mean())} (Welch t, {pv(w.pvalue)})"]
-    sentence = (f"The trend breaks around {at}: from {fmt(sb)} a year before to {fmt(sa)} a year after, a break that is {strength(p)} ({pv(p)})."
-                if p < 0.05 else f"The likeliest break is around {at}, but with {n} points it {strength(p)} ({pv(p)}).")
+    label, unit = measure(t, v)
+    steps = [f"Two lines fit best when we split the series at {at}.",
+             f"The total squared error fell from {fmt(whole)} to {fmt(split)}.",
+             f"We chose the date after looking at the data, so the Chow test is exploratory ({pv(p)}).",
+             f"The average went from {amount(before.mean(), unit)} to {amount(after.mean(), unit)} (Welch test, {pv(w.pvalue)})."]
+    hint = "a possible turning point" if p < .05 else "a shift that could be chance"
+    sentence = (f"The yearly change in {label} went from {amount(sb,unit,True)} to {amount(sa,unit,True)} "
+                f"around {at}, {hint}.")
     return _result("breakpoint", n, steps, sentence, numbers={"at": float(x[best]), "p": p, "slope_before": sb, "slope_after": sa},
                    chart={"kind": "line", "x": x.tolist(), "y": y.tolist(), "break": float(x[best]),
                           "levels": {"before": float(before.mean()), "after": float(after.mean())}})
@@ -413,71 +459,82 @@ def _lopsided(*samples) -> bool:
 def r_two_groups(t, v, g):
     (na, a), (nb, b) = list(_groups(t, v, g).items())[:2]
     n = min(len(a), len(b))
-    steps = [f"{na}: {len(a)} values, average {fmt(a.mean())}, middle {fmt(np.median(a))}",
-             f"{nb}: {len(b)} values, average {fmt(b.mean())}, middle {fmt(np.median(b))}"]
+    label, unit = measure(t, v)
+    means = {na: a.mean(), nb: b.mean()}
+    summary = comparison(means, ("average " if max(len(a),len(b)) > 1 else "") + label, unit)
+    steps = group_steps({na:a, nb:b}, unit)
     if n < 2:
-        ratio = a.mean() / b.mean() if b.mean() else float("nan")
-        return _result("two_groups", 2, steps + [f"Gap: {fmt(a.mean() - b.mean())}", f"Ratio: {fmt(ratio)} times"],
-                       f"{na} is {fmt(a.mean())} and {nb} is {fmt(b.mean())}, {fmt(ratio)} times as much. "
-                       "With one figure each this is the gap, not a test.", data="thin")
+        return _result("two_groups", n, steps, summary + ", but we need more observations to test the gap.",
+                       data="thin", chart=group_chart({na:a, nb:b}))
     lop = _lopsided(a, b)
     if lop:
         r = stats.mannwhitneyu(a, b)
         eff = 1 - 2 * r.statistic / (len(a) * len(b))
-        steps += ["Values are lopsided, so Mann-Whitney (ranks) is used", f"U = {fmt(r.statistic)}, {pv(r.pvalue)}",
-                  f"Rank-biserial effect: {fmt(eff)}"]
+        steps.append(f"Extreme values can pull the average, so we also compared ranks (Mann-Whitney, {pv(r.pvalue)}).")
         p = r.pvalue
     else:
         r = stats.ttest_ind(a, b, equal_var=False)
         sd = math.sqrt((a.var(ddof=1) + b.var(ddof=1)) / 2) if n > 1 else float("nan")
         eff = (a.mean() - b.mean()) / sd if sd else float("nan")
-        steps += [f"Welch t-test: t = {fmt(r.statistic)}, {pv(r.pvalue)}", f"Effect size (Cohen's d): {fmt(eff)}"]
+        steps.append(f"We compared the averages allowing for different spreads (Welch, {pv(r.pvalue)}).")
         p = r.pvalue
-    hi, lo = (na, nb) if np.median(a) >= np.median(b) else (nb, na)
-    sentence = (f"{hi} is higher than {lo}, and the gap is {strength(p)} ({pv(p)})." if p < 0.05
-                else f"{hi} looks higher than {lo}, but the gap {strength(p)} ({pv(p)}).")
+    sentence = f"{summary}, and {evidence(p)}."
     return _result("two_groups", n, steps, sentence, numbers={"p": p, "effect": eff},
-                   chart={"kind": "box", "groups": {na: a.tolist(), nb: b.tolist()}, "ci": {na: _ci(a), nb: _ci(b)}})
+                   chart=group_chart({na:a, nb:b}))
+
+
+def group_chart(groups):
+    return {"kind": "box", "groups": {k: s.tolist() for k,s in groups.items()},
+            "ci": {k: _ci(s) for k,s in groups.items()}}
+
+
+def group_steps(groups, unit):
+    return [f"{k} has one observation of {amount(s[0], unit)}." if len(s) == 1 else
+            f"{k} averages {amount(s.mean(), unit)} across {len(s)} observations."
+            for k,s in groups.items()]
 
 
 def r_many_groups(t, v, g):
     gs = {k: s for k, s in _groups(t, v, g).items() if len(s)}
     n = min(len(s) for s in gs.values())
-    steps = [f"{k}: {len(s)} values, average {fmt(s.mean())}" for k, s in list(gs.items())[:12]]
+    label, unit = measure(t, v)
+    steps = group_steps(gs, unit)
+    summary = comparison({k:s.mean() for k,s in gs.items()}, "average " + label, unit)
     usable = [s for s in gs.values() if len(s) >= 2]
     if len(usable) < 2:
-        return _result("many_groups", n, steps, "Most groups have a single value, so the gaps can be read but not tested.")
+        return _result("many_groups", n, steps, summary + ", but there are too few repeats to test the gap.",
+                       chart=group_chart(gs))
     if _lopsided(*usable):
         r = stats.kruskal(*usable)
-        steps.append(f"Values are lopsided, so Kruskal-Wallis: H = {fmt(r.statistic)}, {pv(r.pvalue)}")
+        steps.append(f"We compared ranks because the values are unevenly spread (Kruskal-Wallis, {pv(r.pvalue)}).")
     else:
         r = stats.f_oneway(*usable)
-        steps.append(f"One-way ANOVA: F = {fmt(r.statistic)}, {pv(r.pvalue)}")
-    top = max(gs, key=lambda k: gs[k].mean())
-    sentence = (f"The groups really differ ({pv(r.pvalue)}); {top} is highest." if r.pvalue < 0.05
-                else f"The groups look different, but that {strength(r.pvalue)} ({pv(r.pvalue)}).")
-    return _result("many_groups", n, steps, sentence, numbers={"p": r.pvalue},
-                   chart={"kind": "box", "groups": {k: s.tolist() for k, s in gs.items()}, "ci": {k: _ci(s) for k, s in gs.items()}})
+        steps.append(f"We compared the variation within groups with the variation between groups (ANOVA, {pv(r.pvalue)}).")
+    if len(usable) != len(gs):
+        steps.append("Only groups with repeated observations enter the test.")
+    sentence = f"{summary}, and {evidence(r.pvalue)} across the tested groups."
+    return _result("many_groups", n, steps, sentence, numbers={"p": r.pvalue}, chart=group_chart(gs))
 
 
 def r_relationship(t, a, b):
     d = pd.DataFrame({"a": col(t, a), "b": col(t, b)}).dropna()
     n = len(d)
     if n < 3:
-        return _result("relationship", n, [], f"Only {n} pairs; a relationship needs at least 4.")
+        return _result("relationship", n, [], f"A relationship needs at least 4 pairs and we have {n}.")
     pr, sr = stats.pearsonr(d["a"], d["b"]), stats.spearmanr(d["a"], d["b"])
     lr = stats.linregress(d["a"], d["b"])
-    steps = [f"{n} pairs", f"Pearson r = {fmt(pr.statistic)}, {pv(pr.pvalue)}", f"Spearman rho = {fmt(sr.statistic)}, {pv(sr.pvalue)}",
-             f"Fitted line: each 1 more {a} goes with {fmt(lr.slope)} more {b}"]
+    steps = [f"We matched {n} pairs.",
+             f"We checked for a straight-line link (Pearson, {pv(pr.pvalue)}) and compared ranks (Spearman, {pv(sr.pvalue)})."]
     nums = {"r": pr.statistic, "p": pr.pvalue, "slope": lr.slope}
     if (d > 0).all().all() and n >= 4:
         e = stats.linregress(np.log(d["a"]), np.log(d["b"])).slope
         nums["elasticity"] = e
-        steps.append(f"Elasticity: 1% more {a} goes with {fmt(e, 2)}% more {b}")
+        steps.append(f"A 1% increase in {a} goes with a {fmt(abs(e), 2)}% {'increase' if e >= 0 else 'decrease'} in {b}.")
     p = max(pr.pvalue, sr.pvalue)
-    way = "together" if pr.statistic > 0 else "in opposite directions"
-    sentence = (f"{a} and {b} move {way} (r = {fmt(pr.statistic, 2)}), {strength(p)}. That is not proof one causes the other."
-                if p < 0.05 else f"Any link between {a} and {b} {strength(p)} ({pv(p)}).")
+    x, xu = measure(t, a)
+    y, yu = measure(t, b)
+    link = f"An increase of {amount(1,xu,True)} in {x} goes with {amount(abs(lr.slope),yu,True)} {'more' if lr.slope >= 0 else 'less'} {y}"
+    sentence = link + (", a clear link but not proof of cause." if p < .05 else ", but that link could be chance.")
     return _result("relationship", n, steps, sentence, numbers=nums,
                    chart={"kind": "scatter", "x": d["a"].tolist(), "y": d["b"].tolist(), "fit": [float(lr.intercept), float(lr.slope)],
                           "xlabel": a, "ylabel": b})
@@ -500,7 +557,7 @@ def r_split(t, a, b):
     g, gp, _ = _gsq(tab, exp)
     shares = (ct.div(ct.sum(axis=1), axis=0) * 100).round(1)
     steps = [f"{a} × {b}: {n} counted"] + [f"{r}: " + ", ".join(f"{c} {shares.loc[r, c]}%" for c in shares.columns) for r in shares.index[:8]]
-    steps += [f"Chi-square = {fmt(chi)}, {dof} degrees of freedom, {pv(p)}", f"G-square = {fmt(g)}, {pv(gp)}"]
+    steps += [f"We checked whether the groups split alike (chi-square, {pv(p)}), then cross-checked with G-square ({pv(gp)})."]
     small = (exp < 5).any()
     if small and tab.shape == (2, 2):
         fp = stats.fisher_exact(tab).pvalue
@@ -508,9 +565,9 @@ def r_split(t, a, b):
         p = fp
     elif small:
         steps.append("Some expected counts are under 5, so read these with care")
-    what = "The " + "/".join(ct.columns) + " split" if len(ct.columns) == 2 else b
-    sentence = (f"{what} differs by {a}, and that is {strength(p)} ({pv(p)})." if p < 0.05
-                else f"{what} is about the same across {a}; any difference {strength(p)} ({pv(p)}).")
+    rates = ct.iloc[:,0] / ct.sum(axis=1) * 100
+    summary = comparison(rates.to_dict(), f"the share marked “{ct.columns[0]}”", "%")
+    sentence = f"{summary}, and {evidence(p)} across the full split."
     return _result("split", n, steps, sentence, data="thin" if small and n >= NEED["split"][0] else None,
                    note="Some platforms or groups have only a few counts, so read it with care." if small else None,
                    numbers={"chi2": chi, "g2": g, "p": p},
@@ -526,9 +583,9 @@ def r_even_split(t, a):
     chi, p = stats.chisquare(obs)
     g, gp, _ = _gsq(obs, exp)
     steps = [f"{k}: {v} ({fmt(v / n * 100, 1)}%)" for k, v in counts.items()][:12]
-    steps += [f"Even split would be {fmt(n / len(obs), 1)} each", f"Chi-square = {fmt(chi)}, {pv(p)}", f"G-square = {fmt(g)}, {pv(gp)}"]
-    sentence = (f"The split is really uneven ({pv(p)}): {counts.index[0]} leads with {fmt(counts.iloc[0] / n * 100, 0)}%."
-                if p < 0.05 else f"The split looks uneven, but that {strength(p)} ({pv(p)}).")
+    steps += [f"Even split would be {fmt(n / len(obs), 1)} each", f"We checked the counts against an even split (chi-square, {pv(p)} and G-square, {pv(gp)})."]
+    summary = comparison((counts / n * 100).to_dict(), "share of the total", "%")
+    sentence = f"{summary}, and {evidence(p)}."
     return _result("even_split", n, steps, sentence, numbers={"chi2": chi, "g2": g, "p": p},
                    chart={"kind": "bars", "labels": counts.index.tolist(), "values": counts.tolist()})
 
@@ -543,13 +600,11 @@ def r_share_trend(t, g):
     n = len(d)
     steps = [f"{len(per)} periods, {n} counted", "Share '" + first + "' by period: " + ", ".join(f"{fmt(v, 0)}%" for v in per.tolist()[:14])]
     if len(per) < 3:
-        return _result("trend", len(per), steps, f"Only {len(per)} periods; a shift over time needs at least 3.")
+        return _result("trend", len(per), steps, f"A trend needs 3 periods and we have {len(per)}.")
     tau = stats.kendalltau(per.index, per.values)
     lr = stats.linregress(per.index, per.values)
-    steps += [f"Kendall rank trend: tau = {fmt(tau.statistic)}, {pv(tau.pvalue)}", f"Fitted line: {fmt(lr.slope, 2)} points per period"]
-    way = "rising" if lr.slope > 0 else "falling"
-    sentence = (f"The '{first}' share is {way}, {strength(tau.pvalue)} ({pv(tau.pvalue)})." if tau.pvalue < 0.05
-                else f"The '{first}' share moves around, but any trend {strength(tau.pvalue)} ({pv(tau.pvalue)}).")
+    steps += [f"We checked whether later figures generally rank higher or lower (Kendall, {pv(tau.pvalue)}).", f"Fitted line: {fmt(lr.slope, 2)} points per period"]
+    sentence = f"The share marked “{first}” {movement(per.iloc[-1]-per.iloc[0], '%')} from start to finish, and {evidence(tau.pvalue)}."
     return _result("trend", int(sizes.min()) if len(sizes) else 0, steps, sentence, data=enough("trend", len(per))[0],
                    numbers={"p": tau.pvalue}, chart={"kind": "line", "x": per.index.tolist(), "y": per.values.tolist()})
 
@@ -560,13 +615,14 @@ def r_shape(t, v):
     q1, q3 = np.percentile(x, [25, 75])
     out = int(((x < q1 - 1.5 * (q3 - q1)) | (x > q3 + 1.5 * (q3 - q1))).sum())
     sk = float(stats.skew(x)) if n > 2 else float("nan")
-    steps = [f"{n} values", f"Average {fmt(x.mean())}, middle {fmt(np.median(x))}", f"Middle half between {fmt(q1)} and {fmt(q3)}",
-             f"Skew: {fmt(sk, 2)}", f"Outliers: {out}"]
+    label, unit = measure(t, v)
+    steps = [f"The average across {n} observations is {amount(x.mean(),unit)}.",
+             f"The median is {amount(np.median(x),unit)}.",
+             f"We found {out} observations more than 1.5 box widths beyond the quartiles."]
     if 3 <= n <= 5000 and np.ptp(x) > 0:
         sp = stats.shapiro(x).pvalue
-        steps.append(f"Shapiro-Wilk normality: {pv(sp)}")
-    lop = "lopsided, with a long tail " + ("up" if sk > 0 else "down") if abs(sk) > 1 else "fairly even"
-    sentence = f"The middle value is {fmt(np.median(x))}; the spread is {lop}" + (f", with {out} outliers." if out else ".")
+        steps.append(f"We checked how closely the readings follow a bell curve (Shapiro-Wilk, {pv(sp)}).")
+    sentence = f"Half the {label} readings fall between {amount(q1,unit)} and {amount(q3,unit)}, with a median of {amount(np.median(x),unit)}."
     return _result("shape", n, steps, sentence, numbers={"median": float(np.median(x)), "skew": sk, "outliers": out},
                    chart={"kind": "histogram", "values": x.tolist(), "median": float(np.median(x)),
                           "bins": [[float(lo), float(hi), int(c)] for c, lo, hi in zip(*_bins(x))]})
@@ -588,11 +644,11 @@ def r_benford(t, v):
     exp = BENFORD * n
     chi, p = stats.chisquare(first, exp)
     mad = float(np.abs(first / n - BENFORD).mean())
-    steps = [f"{n} numbers; first digits counted"] + [f"{d}: {fmt(first[d - 1] / n * 100, 1)}% (Benford {fmt(BENFORD[d - 1] * 100, 1)}%)" for d in range(1, 10)]
-    steps += [f"Chi-square = {fmt(chi)}, {pv(p)}", f"Average gap from Benford (MAD) = {fmt(mad, 4)}"]
+    steps = [f"We counted the first digits of {n} numbers."] + [f"{d}: {fmt(first[d - 1] / n * 100, 1)}% (Benford {fmt(BENFORD[d - 1] * 100, 1)}%)" for d in range(1, 10)]
+    steps += [f"We compared the counts with the expected pattern (chi-square, {pv(p)})."]
     fits = mad < 0.012
-    sentence = ("The first digits follow Benford's law, as natural figures do." if fits
-                else "The first digits stray from Benford's law. That is a reason to look closer, not proof anything is wrong.")
+    match = "follow" if fits else "stray from"
+    sentence = f"The first digits in {v} {match} Benford’s pattern with an average gap of {amount(mad*100, '%', True)}."
     return _result("benford", n, steps, sentence, numbers={"mad": mad, "p": p},
                    chart={"kind": "bars", "labels": [str(d) for d in range(1, 10)], "values": (first / n * 100).tolist(),
                           "expected": (BENFORD * 100).tolist()})
@@ -619,25 +675,24 @@ def r_paired(t, a, b):
         lead = a if r.a > r.b else b if r.b > r.a else ""
         rows.append({"measure": r.measure, "unit": r.unit, "a": float(r.a), "b": float(r.b),
                      "gap_pct": gap if math.isfinite(gap) else None, "lead": lead})
-        u = f" {r.unit}" if r.unit else ""
-        steps.append(f"{r.measure}: {a} {fmt(r.a)}{u} vs {b} {fmt(r.b)}{u}" + (f" → {lead} higher by {fmt(abs(gap), 1)}%" if lead and math.isfinite(gap) else " → level" if not lead else ""))
+        steps.append(f"For {r.measure}, {a} has {amount(r.a,r.unit)} and {b} has {amount(r.b,r.unit)}.")
     na, nb = sum(r["lead"] == a for r in rows), sum(r["lead"] == b for r in rows)
     nums = {"a_leads": na, "b_leads": nb, "ties": k - na - nb}
     p = None
     if na + nb:
         p = float(stats.binomtest(na, na + nb, 0.5).pvalue)
         nums["sign_p"] = p
-        steps.append(f"Sign test: {a} higher on {na}, {b} on {nb} → {pv(p)}")
+        steps.append(f"We counted how often each side led, ignoring ties (sign test, {pv(p)}).")
     pos = d[(d["a"] > 0) & (d["b"] > 0)]
     if len(pos):
         logr = np.log(pos["a"].to_numpy() / pos["b"].to_numpy())
         gm = float(np.exp(logr.mean()))
         nums["typical_ratio"] = gm
-        steps.append(f"Typical ratio across {len(pos)} measures (geometric mean of {a} ÷ {b}): {fmt(gm, 2)}×")
+        steps.append(f"Across positive measures, {a} is typically {fmt(gm*100, 1)}% of {b} (geometric mean).")
         if len(pos) >= 2 and np.any(logr != 0):
             w = stats.wilcoxon(logr)
             nums["wilcoxon_p"] = float(w.pvalue)
-            steps.append(f"Wilcoxon signed-rank on the log ratios: W = {fmt(w.statistic)}, {pv(w.pvalue)}")
+            steps.append(f"We checked whether the relative gaps consistently favor one side (Wilcoxon, {pv(w.pvalue)}).")
     bases = []
     for name, rx, per in (("energy", ENERGY, 100.0), ("cost", COST, 1.0), ("amount", AMOUNT, 100.0)):
         base = d[d.apply(lambda r: bool(rx.search(f"{r['measure']} {r['unit']}")), axis=1) & (d["a"] > 0) & (d["b"] > 0)]
@@ -653,14 +708,18 @@ def r_paired(t, a, b):
         bases.append({"name": label, "rows": brows})
         ka = sum(r["lead"] == a for r in brows)
         steps.append(f"Fair basis {label}: {a} higher on {ka} of {len(brows)}, {b} on {sum(r['lead'] == b for r in brows)}")
-    if na == nb:
-        sentence = f"{a} and {b} split the measures {na}–{nb}; neither leads overall."
+    first = next((row for row in rows if row["lead"]), None)
+    if first:
+        high, low = (a,b) if first["lead"] == a else (b,a)
+        gap = amount(abs(first["a"] - first["b"]), first["unit"], True)
+        summary = f"{high} is higher than {low} by {gap} for {first['measure']}"
+        pattern = ("neither leads overall" if na == nb else
+                   f"{a if na > nb else b} leads on {max(na,nb)} of {k} measures")
+        limit = "a consistent pattern" if p is not None and p < .05 else "only an observed gap"
+        sentence = (f"{summary}, but one measure can only show the gap." if k == 1 else
+                    f"{summary}, and {pattern} ({limit}).")
     else:
-        hi_, lo_, nh = (a, b, na) if na > nb else (b, a, nb)
-        sentence = f"{hi_} is higher on {nh} of {k} measures, {lo_} on {min(na, nb)}"
-        sentence += (f"; a consistent lead ({pv(p)})." if p is not None and p < 0.05
-                     else f"; with {k} measures that pattern {strength(p if p is not None else 1)} ({pv(p if p is not None else 1)}).")
-    sentence += " Higher is not always better: read each measure."
+        sentence = f"{a} and {b} match on every measure."
     return _result("paired", k, steps, sentence, numbers=nums,
                    chart={"kind": "butterfly", "things": [a, b], "rows": rows, "bases": bases,
                           "score": {a: na, b: nb, "tie": k - na - nb}})
@@ -680,10 +739,12 @@ def share(agree: int, n: int, against: float = 0.5) -> dict:
         return {"steps": [], "sentence": "Nothing counted yet.", "data": "too_few", "data_note": note, "numbers": {}}
     lo, hi = _wilson(agree, n)
     test = stats.binomtest(agree, n, against)
-    steps = [f"{agree} of {n} = {fmt(p_hat * 100, 1)}%", f"95% range (Wilson): {fmt(lo * 100, 1)}% to {fmt(hi * 100, 1)}%",
-             f"Exact binomial test against {fmt(against * 100, 0)}%: {pv(test.pvalue)}"]
-    sentence = (f"{fmt(p_hat * 100, 0)}% agree; the true share is likely between {fmt(lo * 100, 0)}% and {fmt(hi * 100, 0)}%, "
-                + ("so the lean is real." if test.pvalue < 0.05 else "so it could still be an even split."))
+    steps = [f"{agree} of {n} = {fmt(p_hat * 100, 1)}%", f"The 95% interval runs from {fmt(lo * 100, 1)}% to {fmt(hi * 100, 1)}%.",
+             f"We compared the count with a {fmt(against * 100, 0)}% share (binomial test, {pv(test.pvalue)})."]
+    gap = p_hat - against
+    direction = "above" if gap > 0 else "below"
+    where = f"{amount(abs(gap)*100, '%', True)} {direction}" if gap else "exactly at"
+    sentence = f"{amount(p_hat*100,'%')} agree, {where} {amount(against*100,'%')}, and {evidence(test.pvalue)}."
     return {"steps": steps, "sentence": sentence, "data": status, "data_note": note,
             "numbers": {"share": p_hat, "low": lo, "high": hi, "p": test.pvalue}, "ok": True,
             "chart": {"kind": "share", "share": p_hat * 100, "low": lo * 100, "high": hi * 100, "agree": agree, "n": n}}
