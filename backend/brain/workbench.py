@@ -182,6 +182,21 @@ def _pie(parts: list[tuple[str, float]], of: str) -> dict | None:
     return {"kind": "donut", "slices": slices, "why": f"Each slice is a share of all {total:g} {of}."}
 
 
+HOW_MANY = re.compile(r"\b(most|majority|half|all|few|many|how many)\b(\s+of)?(\s+the)?(\s+[\w'-]+){0,2}?\s+"
+                      r"(countries|nations|economies|places|states|cities|regions|counties|provinces)\b", re.I)
+
+
+def _signs(m: Measure, snap: pd.DataFrame, when: str) -> tuple[str, dict, dict] | None:
+    """For a balance, change or difference that can go either way: how many places are on each side of zero."""
+    n, above, below = len(snap), int((snap.value > 0).sum()), int((snap.value < 0).sum())
+    pie = _pie([("Below zero", below), ("Above zero", above), ("Zero", n - above - below)], "places")
+    if n < 12 or not above or not below or not pie:
+        return None
+    line = f"{m.label} is below zero in {below} of {n} places{when} and above zero in {above}."
+    size = pd.DataFrame({"label": ["Below zero", "Above zero"], "v": [below, above]})
+    return line, pie, {"kind": "bars", "bars": charts.bars(size, "label", "v"), "why": f"How many of {n} places fall on each side."}
+
+
 # ---------------------------------------------------------------- analyses
 # Each returns {name, label, why, line, findings, chart, data} or None when the data does not support it.
 
@@ -245,6 +260,10 @@ def gap(a: Measure, b: Measure, question: str, lo=None, hi=None) -> dict | None:
         base = {k: chart[k] for k in ("title", "value", "label", "details", "table")}
         chart = {**base, "title": f"{a.label} and {b.label}, {when}", "label": "Average gap", "value": _n(df.gap.mean(), unit),
                  **middle, "alternatives": extra + [o for o in others if o["kind"] != "bars"]}
+        if extra and HOW_MANY.search(question):            # "Most countries ..." is answered by the split itself
+            winner = max(((above, a.label), (below, b.label)))
+            chart = {**base, "title": chart["title"], "label": f"{winner[1]} higher in", "value": f"{winner[0]} of {n}", **pie,
+                     "alternatives": [middle] + [o for o in others if o["kind"] != "bars"]}
     else:
         chart = {**chart, "alternatives": (chart.get("alternatives") or []) + extra}
     return {"name": "gap", "label": f"Gap between {a.label} and {b.label}", "why": "How big is the difference, and where does it flip?",
@@ -333,8 +352,17 @@ def compare(m: Measure, question: str, places=(), lo=None, hi=None, limit: int =
     bars = pd.DataFrame({"label": shown.place.tolist(), "v": shown.value.astype(float).tolist()})
     chart = charts.card("bars", m.named + when, "Lowest" if lowest else "Highest", _n(top.value, m.unit), [("Places compared", total)],
                         bars=charts.bars(bars, "label", "v"), table=charts.table(bars))
+    chart = _show(chart, question)
+    sides = None if keys else _signs(m, few, when)
+    if sides and HOW_MANY.search(question):
+        # "Most countries ..." asks how many, not who is first: the split leads and the ranking stays in the rows.
+        line, pie, count = sides
+        found = [line] + found
+        chart = {**{k: v for k, v in chart.items() if k in ("title", "table")}, **pie, "label": "Below zero",
+                 "value": f"{int((few.value < 0).sum())} of {total}", "details": [{"label": "Places", "value": str(total)},
+                 {"label": "Median", "value": _n(few.value.median(), m.unit)}], "alternatives": [count]}
     return {"name": "compare", "label": f"{m.label}: who is {'lowest' if lowest else 'highest'}", "why": "Put the places side by side.",
-            "line": line, "findings": found, "chart": _show(chart, question),
+            "line": line, "findings": found, "chart": chart,
             "data": {"columns": ["place", "year", m.named], "rows": [[r.place, year or "", float(r.value)] for r in few.itertuples()]}}
 
 
@@ -445,6 +473,9 @@ def build(question: str, item, pile: dict) -> dict | None:
         main = _safe(gap, x, y, question, lo, hi)
     elif view == "gap" and x:
         main = _safe(difference, x, question, lo, hi)
+        if main is None and HOW_MANY.search(question):     # a balance is a difference under another name
+            split = _safe(compare, x, question, places, lo, hi)
+            main = split if split and split["chart"]["kind"] == "donut" else None
     elif view == "relationship" and x and y:
         main = _safe(relationship, x, y, question, lo, hi)
     elif view == "trend" and x:

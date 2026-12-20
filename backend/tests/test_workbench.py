@@ -109,6 +109,8 @@ def test_gap_over_many_places_leads_with_bars_and_offers_a_pie(plan):
     assert chart["kind"] == "bars" and len(chart["bars"]) == 2
     pie = next(o for o in chart["alternatives"] if o["kind"] == "donut")
     assert [s["display"] for s in pie["slices"]] == ["48 (80%)", "12 (20%)"]
+    chart = w.build("In most countries A beats B", None, pile)["main"]["chart"]
+    assert chart["kind"] == "donut" and chart["value"] == "48 of 60" and chart["alternatives"][0]["kind"] == "bars"
     assert w._pie([("only", 5), ("none", 0)], "places") is None
 
 
@@ -116,3 +118,17 @@ def test_tied_readings_are_not_split_into_made_up_groups():
     from brain import recommend
     tied = {"x": "X", "y": "Y", "points": [{"label": str(i), "x": 1 if i < 25 else i, "y": i} for i in range(30)]}
     assert recommend.grouped(tied) is None
+
+
+def test_a_how_many_question_leads_with_the_split_not_the_ranking(plan):
+    plan["plan"] = {"measures": [spec(0, "Balance", "%")], "view": "compare", "x": "A", "y": None}
+    plan["plan"]["measures"][0]["id"] = "A"
+    pile = {"datasets": [data("balance", [i - 30.5 for i in range(40)])]}
+    main = w.build("Most countries run a deficit", None, pile)["main"]
+    assert main["chart"]["kind"] == "donut" and main["chart"]["value"] == "31 of 40"
+    assert main["line"].startswith("Balance is below zero in 31 of 40 places") and main["chart"]["alternatives"][0]["kind"] == "bars"
+    plan["plan"]["view"] = "gap"           # one measure that is already a balance still gets its split
+    assert w.build("Most countries run a deficit", None, pile)["main"]["chart"]["kind"] == "donut"
+    plan["plan"]["view"] = "compare"
+    main = w.build("Which country has the highest balance", None, pile)["main"]
+    assert main["chart"]["kind"] != "donut" and main["line"].startswith("P39 has the highest")
