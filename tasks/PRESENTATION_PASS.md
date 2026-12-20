@@ -4,6 +4,9 @@ Breakpoint's brain is frozen. Don't touch `backend/`, the dig, the sniffer, prom
 
 Base: `ui/suggestions` (956a9e8 or later). Work on branch `ui/presentation`, in small commits. Rules for every change are in `PRODUCT_RULES.md`. Never show post text or usernames.
 
+## 0. First: suggestions only after the answer
+The "Worth checking next" cards still appear before there's an answer. That happens when Breakpoint stops to ask what the user meant (the "Before I look anything up" card), because nothing is loading at that moment. Show those cards only once an answer card is on screen, and never next to a question that hasn't been answered yet. The sniffer still starts at once in the background, and nothing changes in the brain.
+
 ## 1. Live investigation opens its own page
 Today a live investigation card expands in place. Instead, a tap opens its own page (its own route, with a shareable URL, and Back returns to the list with the scroll position kept). The page gives each part room: the claim, what the crowd says (counts and shares only), the verdict with its hold note, the sources, and "Run the numbers" as the main interactive area. Keep the snapshot/hold behaviour exactly as it is: the page only reads it. Opening the same claim twice must show the same verdict and the same offers.
 
