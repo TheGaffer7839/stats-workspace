@@ -19,13 +19,11 @@ import AdjustAnswer, {hasAdjust, type AdjustedView} from "./AdjustAnswer";
 import adjustStyles from "./adjust.module.css";
 import {FactChips, Notes, Searched, Suggestion, Told, layersOf} from "./Layered";
 import Choice, {TypeIt} from "./Choice";
-import Suggestions from "./Suggestions";
-import Earlier from "./Earlier";
 import styles from "./ask.module.css";
 
 export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
 
-export interface AskState {
+interface AskState {
   question: string;
   steps: Partial<Record<StepName, StepEvent>>;
   reading: Reading | null;
@@ -41,10 +39,6 @@ const EMPTY: AskState = {question: "", steps: {}, reading: null, need: null, sou
 /** The whole Start flow: interpret -> source -> answer, then open the analysis when the depth asks for it. */
 export function useAsk() {
   const [state, setState] = useState<AskState>(EMPTY);
-  /** Every answer of this investigation, newest first. They stay until the investigation is closed. */
-  const [past, setPast] = useState<AskState[]>([]);
-  const latest = useRef<AskState>(EMPTY);
-  useEffect(() => {latest.current = state;}, [state]);
   const router = useRouter();
   const controller = useRef<AbortController | null>(null);
 
@@ -88,9 +82,6 @@ export function useAsk() {
       if (e.state === "active") lifetime.startStage(e.step);
       update(s => ({...s, steps: {...s.steps, [e.step]: e}}));
     };
-    const before = latest.current;
-    setPast(all => [...(before.answer && before.question !== r.question ? [before] : []),
-      ...all.filter(p => p.question !== r.question && p.question !== before.question)]);
     setState({...EMPTY, question: r.question, busy: true});
     const onAbort = () => {
       if (controller.current !== ctl) return;
@@ -131,13 +122,13 @@ export function useAsk() {
     }
   }, [open]);
 
-  const reset = useCallback(() => {controller.current?.abort(); setPast([]); setState(EMPTY);}, []);
+  const reset = useCallback(() => {controller.current?.abort(); setState(EMPTY);}, []);
   const stop = useCallback(() => {
     controller.current?.abort();
     controller.current = null;
     setState(s => ({...s, busy: false, answer: null, error: "Investigation stopped. You can edit your question or search the sources directly."}));
   }, []);
-  return {state, past, run, reset, open, stop};
+  return {state, run, reset, open, stop};
 }
 
 /** Only real problems look like problems. Older answers carry no severity: a stop blocks, a broken premise warns, the rest is info. */
@@ -308,7 +299,7 @@ export function Working({steps}:{steps:AskState["steps"]}){
 
 /** Answer workspace: keep the actual answer ahead of diagnostics. */
 export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
-  const {state, past, run, open} = flow;
+  const {state, run, open} = flow;
   const [openErr, setOpenErr] = useState("");
   if (!state.question) return null;
   const again = (r: Partial<AskRun>) => run({question: state.question, ...r});
@@ -322,7 +313,6 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
       onOffer={q => run({question: q, previous:state.reading ?? {question:state.question}})}
       onFollowUp={q => run({question: q, previous: state.reading ?? {question:state.question}})}
       onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}
-    <Suggestions key={"near|" + state.question} claim={state.question} digging={state.busy} onDig={q => run({question: q})}/>
     {state.reading && (state.reading.blocking ? <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
       onCorrect={text => again({correction: text})}
       onPick={option => again({correction: "I meant: " + option})}
@@ -335,6 +325,5 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
       </details>)}
     {(state.error || openErr) && <p className={styles.error} role="alert">{state.error || openErr}{" "}
       <Link href={"/discover?q=" + encodeURIComponent((state.reading?.restatement || state.question).slice(0,400))}>Find sources manually <ArrowUpRight size={12}/></Link></p>}
-    <Earlier past={past} busy={state.busy} onAsk={(question, previous) => run({question, previous})} onOpen={open}/>
   </div>;
 }
