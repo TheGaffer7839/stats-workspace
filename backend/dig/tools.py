@@ -5,6 +5,7 @@ Paid Monid calls (Google results, page fetch through a browser) are capped per q
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 import csv
 import io
 import json
@@ -298,7 +299,7 @@ def search(tool: str, query: str, budget: Budget, countries=None) -> tuple[list[
 def _markdown_text(md: str) -> str:
     md = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", md)            # images
     md = re.sub(r"\[([^\]]*)\]\((?:[^()]|\([^)]*\))*\)", r"\1", md)   # links -> their text
-    return re.sub(r"[ \t]+", " ", md)
+    return re.sub(r"[ \t]+", " ", unescape_numbers(md))
 
 
 def markdown_tables(md: str, limit: int = 15) -> list[dict]:
@@ -307,7 +308,7 @@ def markdown_tables(md: str, limit: int = 15) -> list[dict]:
 
     def cells(line):
         return [re.sub(r"[*_`]", "", c).strip() for c in line.strip().strip("|").split("|")]
-    for line in md.split("\n") + [""]:
+    for line in unescape_numbers(md).split("\n") + [""]:
         if line.count("|") >= 2:
             block.append(line)
             continue

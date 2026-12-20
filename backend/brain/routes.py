@@ -5,6 +5,7 @@ the person can correct the reading before anything is fetched.
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 from brain.timing import timed
 import json
 import re
@@ -130,7 +131,7 @@ def _unit_column(cells: list[str]) -> str | None:
 
 def _cell(text: str):
     """A numeric cell. A one-letter scale (5M, 2b) counts only next to a currency sign: '1.8 m' may be metres."""
-    m = CELL.match(text)
+    m = CELL.match(unescape_numbers(text))
     if m and m.group("scale") and len(m.group("scale")) == 1 and not m.group("cur"):
         return None
     return m
@@ -143,7 +144,7 @@ def tidy_numbers(rows: list[list[str]]) -> list[list[str]]:
     """Web cells like '12.5%', '1,234' or '$1.07B' become plain numbers so the analysis can use
     them; the unit and scale move into the header. Columns that are not mostly numeric stay as written."""
     # Footnote marks right after a number ("2,888*", "1.2†") are not part of it.
-    rows = [rows[0]] + [[FOOTNOTE.sub("", c) for c in r] for r in rows[1:]]
+    rows = [rows[0]] + [[FOOTNOTE.sub("", unescape_numbers(c)) for c in r] for r in rows[1:]]
     header, body = rows[0], rows[1:]
     out = [list(header)] + [list(r) for r in body]
     for j in range(len(header)):

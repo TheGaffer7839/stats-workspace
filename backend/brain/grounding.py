@@ -5,6 +5,7 @@ remain partial rather than acquire an invented unit or comparison.
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 import re
 from .tables import number_of, range_of
 
@@ -78,17 +79,20 @@ _PREFIX = re.compile(r"(US\$|[$€£₹])\s*-?\d", re.I)
 
 
 def stated_units(value: str) -> set[str]:
+    value = unescape_numbers(value)
     return {canonical_unit(m[2]) for m in _NUMBER_UNIT.finditer(value)} | {canonical_unit(m[1]) for m in _PREFIX.finditer(value)}
 
 
 def value_context(quote: str, value: str) -> str:
     """Only use a clause containing the literal to support its measurement."""
+    quote, value = unescape_numbers(quote), unescape_numbers(value)
     clauses = re.split(r";|[\n]|(?<=[.!?])\s+(?=[A-Z])", quote)
     matches = [c for c in clauses if re.search(r"(?<![\w.])" + re.escape(value) + r"(?![\w]|[.,]\d)", c, re.I)]
     return " ".join(matches) if matches else quote
 
 
 def adjacent_units(quote: str, value: str) -> set[str]:
+    quote, value = unescape_numbers(quote), unescape_numbers(value)
     matches = list(_NUMBER_UNIT.finditer(quote))
     return {canonical_unit(m[2]) for m in matches if m[1].strip() == value.strip()}
 
@@ -96,6 +100,7 @@ def adjacent_units(quote: str, value: str) -> set[str]:
 
 def numeric_value(value: str, unit: str) -> float | None:
     """Do not label the first number in a dual-unit expression as the second unit."""
+    value = unescape_numbers(value)
     unit = canonical_unit(unit)
     matches = [(number_of(m[1]), canonical_unit(m[2])) for m in _NUMBER_UNIT.finditer(value)]
     if matches and unit in _GROUPS:

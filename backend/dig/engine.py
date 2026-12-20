@@ -14,6 +14,7 @@ Success is measured by needs resolved, not by results collected.
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 from brain.timing import timed, TracedPool as ThreadPoolExecutor
 import math
 import re
@@ -89,7 +90,7 @@ def _int(v):
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9%.]+", " ", str(s).lower()).strip()
+    return re.sub(r"[^a-z0-9%.]+", " ", unescape_numbers(str(s)).lower()).strip()
 
 
 def _passages(text: str, terms: set[str], limit: int = 9000) -> str:
@@ -285,6 +286,7 @@ class Dig:
             doc, page["attempts"] = opened(r)
             if not doc or self.closed:
                 return page
+            doc = {**doc, "text": unescape_numbers(doc["text"])}
             keep = {"url": doc["url"], "title": doc.get("title") or doc["url"], "text": doc["text"][:150000],
                     "tables": doc.get("tables") or [], "kind": doc.get("kind")}
             with self.lock:

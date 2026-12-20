@@ -7,6 +7,7 @@ options, already computed, so switching between them needs no new search.
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 from brain.timing import timed
 import itertools
 import math
@@ -387,10 +388,10 @@ def from_findings(plan: dict, records: list[dict], question: str) -> dict | None
         n = e.get("finding") if isinstance(e, dict) else None
         if not isinstance(n, int) or not 0 <= n < len(records):
             continue
-        r, text, thing = records[n], str(e.get("value") or "").strip(), str(e.get("thing") or "").strip()
+        r, text, thing = records[n], unescape_numbers(str(e.get("value") or "")).strip(), str(e.get("thing") or "").strip()
         v = number_of(text)
         digits = re.search(r"\d[\d,]*(?:\.\d+)?", text)
-        quote = str(r.get("supporting_passage") or "")
+        quote = unescape_numbers(str(r.get("supporting_passage") or ""))
         if v is None or not thing or not digits or not re.search(rf"(?<![\d.,]){re.escape(digits.group())}(?![\d]|[.,]\d)", quote) or _key(thing) in seen:
             continue
         seen.add(_key(thing))

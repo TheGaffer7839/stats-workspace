@@ -6,6 +6,7 @@ that page and the value is inside the quote before anything is answered.
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 from brain.timing import timed, TracedPool as ThreadPoolExecutor
 import html as htmllib
 import json
@@ -395,7 +396,7 @@ def passages(docs: list[dict], question: str, item: Interpretation, limit_chars:
     scored = []
     for page, d in enumerate(docs):
         # Sentence groups of ~350 characters, so many distinct facts fit in the budget.
-        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9$])|\n+", d["text"])
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9$])|\n+", unescape_numbers(d["text"]))
         group = ""
         for sentence in sentences + [""]:
             if sentence and len(group) + len(sentence) < 350:
@@ -426,7 +427,7 @@ def passages(docs: list[dict], question: str, item: Interpretation, limit_chars:
 
 
 def _norm(text: str) -> str:
-    text = text.replace(" ", " ").replace("\xa0", " ").replace("–", "-").replace("—", "-")
+    text = unescape_numbers(text).replace(" ", " ").replace("\xa0", " ").replace("–", "-").replace("—", "-")
     text = text.replace("“", '"').replace("”", '"').replace("’", "'").replace("‘", "'")
     return re.sub(r"\s+", " ", text).strip().lower()
 
@@ -442,6 +443,7 @@ def verify(rows: list[Row], docs: list[dict], things: list[str] | None = None) -
     for r in rows:
         if not 0 <= r.page < len(docs):
             continue
+        r = r.model_copy(update={"value": unescape_numbers(r.value), "quote": unescape_numbers(r.quote)})
         q = _norm(r.quote)
         digits = _digits(r.value)
         if len(q) < 4 or not digits or q not in pages[r.page]:
@@ -496,7 +498,7 @@ def read(client, question: str, item: Interpretation, docs: list[dict]) -> list[
 # ---------------------------------------------------------------- answer
 
 def _numbers(text: str) -> set[str]:
-    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", unescape_numbers(text))}
 
 
 def _fallback(rows: list[dict]) -> str:
@@ -538,7 +540,7 @@ def _labelled_count(item, quote):
     # compare rates, dated populations, prices, or inferred equivalent units.
     if (item.depth != "quick fact" or item.time.asked or item.time.start or (item.time.end and not item.time.default_used)):
         return None
-    match = _FIELD.fullmatch(quote)
+    match = _FIELD.fullmatch(unescape_numbers(quote))
     if (not match or len(match[2].replace(",", "")) > 16 or re.search(r"\d", match[1])
             or not re.search(r"\b(?:number|no|count)\b", match[1] + " " + item.measure, re.I)):
         return None
@@ -1008,7 +1010,7 @@ def fred_rows(client, item, missing: list[dict]) -> list[dict]:
             if len(parts) != 2 or not re.match(r"\d{4}-", parts[0]):
                 continue
             try:
-                years.setdefault(int(parts[0][:4]), []).append(float(parts[1]))
+                years.setdefault(int(parts[0][:4]), []).append(float(unescape_numbers(parts[1])))
             except ValueError:
                 continue
         if not years:

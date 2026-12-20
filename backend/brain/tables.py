@@ -1,6 +1,7 @@
 """HTML tables as plain rows of cell text (standard library only). Used to read whole series from a page."""
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 import html as htmllib
 import re
 from html.parser import HTMLParser
@@ -52,7 +53,7 @@ class _Tables(HTMLParser):
             self.stack[-1]["in_caption"] = False
         elif tag in ("td", "th") and self.cell is not None:
             t = self.stack[-1]
-            text = re.sub(r"\s+", " ", "".join(self.cell)).strip()
+            text = re.sub(r"\s+", " ", unescape_numbers("".join(self.cell))).strip()
             text = re.sub(r"\[\s*(\d+|[a-z]|note \d+|citation needed)\s*\]", "", text, flags=re.I).strip()
             if t["row"] is not None:
                 self._fill(t)
@@ -142,7 +143,7 @@ def year_of(cell: str) -> int | None:
 
 def number_of(cell: str) -> float | None:
     """The leading number in a cell ("38,263,303", "1.2 million", "−0.5%"); None if there is none."""
-    text = (cell or "").replace("−", "-").replace(" ", " ")
+    text = unescape_numbers(cell or "").replace("−", "-").replace(" ", " ")
     m = re.search(r"-?\d[\d,]*(?:\.\d+)?", text)
     if not m:
         return None
@@ -175,7 +176,7 @@ RANGE = re.compile(r"(?:between\s+)?(-?\d[\d,]*(?:\.\d+)?)\s*(?:–|—|-|to|and
 def range_of(cell: str) -> tuple[float, float] | None:
     """"between 17 and 21 million", "17–21 million", "17 to 21m" → (17e6, 21e6). The scale after the second number
     applies to both. Years ("2010–2020") are not ranges of a value."""
-    text = (cell or "").replace("−", "-").replace(" ", " ")
+    text = unescape_numbers(cell or "").replace("−", "-").replace(" ", " ")
     m = RANGE.search(text)
     if not m or not re.fullmatch(r"[A-Za-z~≈\s.,:]{0,30}", text[:m.start()]):
         return None

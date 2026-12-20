@@ -7,6 +7,7 @@ from the verified records, with each record shown and sourced. Nothing found = a
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 from brain.timing import timed
 import os
 import re
@@ -84,7 +85,7 @@ NUM = re.compile(r"\d[\d,.]*")
 
 
 def _numbers(text: str) -> set[str]:
-    return {n.rstrip(".,").replace(",", "") for n in NUM.findall(str(text))}
+    return {n.rstrip(".,").replace(",", "") for n in NUM.findall(unescape_numbers(str(text)))}
 
 
 @timed("compose")

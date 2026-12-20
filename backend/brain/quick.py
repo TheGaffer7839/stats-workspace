@@ -7,6 +7,7 @@ at a cell or a quote; the value shown is that literal text, checked to exist.
 """
 from __future__ import annotations
 
+from brain.markdown_numbers import unescape_numbers
 from brain.timing import timed
 import math
 import re
@@ -447,7 +448,7 @@ def passages(documents: list[dict], item: Interpretation, limit: int = 24) -> li
     want = set(_words(" ".join([item.measure or ""] + [e.name for e in item.entities])))
     out = []
     for d in documents:
-        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", d.get("text", "")):
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", unescape_numbers(d.get("text", ""))):
             sentence = sentence.strip()
             if not 30 <= len(sentence) <= 500:
                 continue
