@@ -24,3 +24,4 @@
 @keyframes in{from{opacity:0;transform:translateY(5px)}}
 @media(prefers-reduced-motion:reduce){.row,.stack i,.stack u,.colBar{animation:none}}
 @media(max-width:560px){.col small[data-minor]{visibility:hidden}}
+.col small[data-minor][data-crowd]{visibility:hidden}

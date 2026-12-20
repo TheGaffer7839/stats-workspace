@@ -7,7 +7,7 @@
 .chips a:hover{border-color:rgba(var(--bp-glow-rgb),.5);box-shadow:var(--bp-glow)}
 .mark{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:rgba(var(--bp-glow-rgb),.14);color:var(--bp-bright);font:700 12px var(--bp-digits)}
 .text{display:flex;flex-direction:column;min-width:0;line-height:1.25}
-.text b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.text b{font-family:var(--font-geist-sans),system-ui,sans-serif;letter-spacing:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .text small{font-size:10.5px;color:var(--bp-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .arrow{flex:none;color:var(--bp-faint)}
 @keyframes in{from{opacity:0;transform:translateY(4px)}}

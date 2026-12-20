@@ -2,7 +2,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {ArrowRight, ArrowUpRight, Check, CircleAlert, Info, LoaderCircle, Pencil, SearchX, Sparkles, Table2} from "lucide-react";
+import {ArrowRight, ArrowUpRight, CalendarDays, Check, CircleAlert, Info, LoaderCircle, Pencil, Ruler, SearchX, Sparkles, Table2, Tag} from "lucide-react";
 import {API_BASE_URL} from "@/lib/api";
 import {catalogue, saveSourceSnapshot, type SourceSnapshot} from "@/lib/catalogue";
 import {
@@ -168,10 +168,10 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
       <div className={styles.eyebrow}><Sparkles size={13}/> I read this as</div>
       <p className={styles.restatement}>{reading.restatement}</p>
     <div className={styles.chips}>
-      {need && <span className={styles.chip}>{need.label}</span>}
-      <span className={styles.chip}>{reading.time.chosen}{reading.time.default_used ? " · my default" : ""}</span>
+      {need && <span className={styles.chip}><Ruler size={12}/> {need.label}</span>}
+      <span className={styles.chip}><CalendarDays size={12}/> {reading.time.chosen}{reading.time.default_used ? " · my default" : ""}</span>
       {reading.entities.filter(e => e.named).map(e => <span key={e.name} className={styles.chip} data-status={e.status}
-        title={e.note || undefined}>{e.name}{e.status === "nonexistent" ? " · not real" : e.status === "unknown" ? " · unsure" : ""}</span>)}
+        title={e.note || undefined}>{e.status === "nonexistent" ? <CircleAlert size={12}/> : <Tag size={12}/>} {e.name}{e.status === "nonexistent" ? " · not real" : e.status === "unknown" ? " · unsure" : ""}</span>)}
       <span className={styles.depth} role="group" aria-label="Depth">
         {(["quick fact", "analysis"] as Depth[]).map(d => <button key={d} type="button" disabled={busy}
           aria-pressed={reading.depth === d} onClick={() => reading.depth !== d && onDepth(d)}>{depthLabel(d)}</button>)}
@@ -285,7 +285,8 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
       </details>),
       Evidence: <>
         <SourceChips label={view ? "Original sources" : "Sources"} sources={[...(answer.source ? [answer.source] : []),
-          ...(answer.references ?? [])].map(r => ({name: r.name, url: link(r.url)}))}/>
+          ...(answer.references ?? []), ...(answer.quotes ?? []).map(q => ({name: q.title, url: q.url}))]
+          .map(r => ({name: r.name, url: link(r.url)}))}/>
         {!!answer.quotes?.length && <details className={styles.small}><summary>Read source quotes ({answer.quotes.length})</summary>
           {answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11}/></a> : r.title}</p>)}
         </details>}
