@@ -104,7 +104,9 @@ export async function check(claim: string) {
       finding.text = "The dig found nothing that measures this yet. It will look again.";
     }
     const all = await load();
-    all[claim] = finding;
+    // A verdict is a snapshot: once one stands, a later run only adds the data it worked on, never a new decision.
+    const kept = all[claim];
+    all[claim] = kept?.sources.length ? {...kept, data: kept.data ?? finding.data, dig: kept.dig ?? finding.dig} : finding;
     await mkdir(path.dirname(FILE), {recursive: true});
     await writeFile(FILE + ".tmp", JSON.stringify(all, null, 1));
     await rename(FILE + ".tmp", FILE);
