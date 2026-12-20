@@ -52,7 +52,9 @@ SUGGEST = (
     "measure, the group and the period they cover, never widen a few places into all places, and name a country only when it is "
     "that find's 'place' or one of its labels. Use a different find and a different idea for every suggestion, and nothing like "
     "those in 'already_shown'. Two things moving together is not proof of cause, so never say one caused the other. Be a harsh "
-    'judge of surprise and fit. JSON: {"suggestions":[{"question":str,"assumes":str,"find":int,"a":str,"b":str,'
+    "judge of surprise and fit. idea = one or two plain words for what is measured; two names for one thing are the same idea. own = true when "
+    "the measure is what the claim itself is about, under any name. "
+    'JSON: {"suggestions":[{"question":str,"idea":str,"own":bool,"assumes":str,"find":int,"a":str,"b":str,'
     '"move":"up|down|flat","surprise":int,"fit":int}]}, up to 6.')
 
 
@@ -192,7 +194,7 @@ class Sniff:
     def _datasets(self, angles: list[dict]) -> None:
         """Whole World Bank / Our World in Data sets for the neighbouring measures, as a few world points."""
         try:
-            sets, _ = data.collect("Neighbouring measures to load: " + "; ".join(str(a.get("measure")) for a in angles), {}, timeout=25)
+            sets, _ = data.collect("Load these measures, and nothing else: " + "; ".join(str(a.get("measure")) for a in angles), {}, timeout=25)
         except Exception as exc:  # noqa: BLE001 - datasets are a bonus
             return self.note("datasets:", type(exc).__name__)
         for d in sets:
@@ -208,8 +210,8 @@ class Sniff:
     # ------------------------------------------------------------ suggest
     def suggest(self) -> None:
         with self.lock:
-            have, before = list(self.finds), [s["question"] for s in self.shown]
-            used = {s["source"]["url"] for s in self.shown}
+            have, before = list(self.finds), [{"question": s["question"], "idea": s["idea"]} for s in self.shown]
+            used, ideas = {s["source"]["url"] for s in self.shown}, {norm(s["idea"]) for s in self.shown}
         if len(have) < 2 or len(before) >= MAX_SHOWN:
             return
         try:
@@ -224,16 +226,20 @@ class Sniff:
         for s in ranked:
             f = have[s["find"]] if isinstance(s.get("find"), int) and 0 <= s["find"] < len(have) else None
             change, why = figures(f, s) if f else (None, "no find")
-            why = why or ("same source as a better one" if f["url"] in used else "dull" if score(s, "surprise") < 3
+            whole = norm(f["place"]) in ("", "world", "many", "unknown", "global") if f else True
+            why = why or ("only repeats the claim" if s.get("own") is not False and whole else "same idea as a better one" if norm(s.get("idea")) in ideas
+                          else "same source as a better one" if f["url"] in used else "dull" if score(s, "surprise") < 3
                           else "off topic" if score(s, "fit") < 3 else "enough for now" if new == 3 else "")
             if why:
                 self.note("dropped,", why, "|", s["question"])
                 continue
             used.add(f["url"])
+            ideas.add(norm(s.get("idea")))
             new += 1
             with self.lock:
                 if len(self.shown) < MAX_SHOWN:
-                    self.shown.append({"question": str(s["question"])[:200], "assumes": str(s.get("assumes") or "")[:200], **change,
+                    self.shown.append({"question": str(s["question"])[:200], "idea": str(s.get("idea") or ""),
+                                       "assumes": str(s.get("assumes") or "")[:200], **change,
                                        "measure": f["measure"], "unit": f["unit"], "place": f["place"],
                                        "points": [{**p, "n": number(p["value"])} for p in f["points"] if number(p["value"]) is not None],
                                        "source": {"title": f["title"], "url": f["url"]}})
