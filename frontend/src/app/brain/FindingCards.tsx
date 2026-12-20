@@ -103,7 +103,11 @@ export default function FindingCards({table, quotes}: {table: Table; quotes?: Qu
             // Labels alternate above and below in order along the axis; one too close to the last on its side is left to the tooltip.
             const order = points.map((p, i) => ({p, i, x: pos(key, p.fig.value)})).sort((a, b) => a.x - b.x);
             const last = [-100, -100];
-            const show = new Map(order.map(({i, x}, k) => { const side = k % 2; const ok = x - last[side] >= 12; if (ok) last[side] = x; return [i, {ok, side}]; }));
+            const seen = new Set<number>();
+            const show = new Map(order.map(({p, i, x}, k) => {
+              const side = k % 2, ok = !seen.has(p.fig.value) && x - last[side] >= 18;
+              seen.add(p.fig.value); if (ok) last[side] = x; return [i, {ok, side}];
+            }));
             return points.map(({card, fig}, i) => <span key={card.i} className={styles.dot} data-side={card.side}
               style={{left: pos(key, fig.value) + "%", "--i": i} as React.CSSProperties} title={`${fig.text} · ${card.source}`}>
               <i/>{show.get(i)!.ok && <small style={{top: show.get(i)!.side ? 16 : -22}}>{fig.text.length > 14 ? fig.value.toLocaleString() : fig.text}</small>}</span>);

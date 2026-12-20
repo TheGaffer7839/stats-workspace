@@ -21,8 +21,8 @@
 .more{align-self:start;min-height:38px;padding:7px 14px;border:1px solid var(--bp-edge);border-radius:9px;background:var(--bp-panel);color:var(--bp-muted);font-size:12.5px;font-weight:620;cursor:pointer}
 .more:hover{color:var(--bp-accent);border-color:var(--bp-accent);background:var(--bp-wash)}
 .work{display:flex;flex-direction:column;gap:10px;padding-top:4px;border-top:1px solid var(--bp-edge)}
-.work ol{margin:0;padding:0;list-style:none;display:grid;gap:6px;font:560 12.5px/1.5 var(--bp-digits);color:var(--bp-muted)}
-.work li{padding:8px 12px;border-radius:9px;background:var(--bp-panel);border:1px solid var(--bp-edge);animation:step .32s cubic-bezier(.2,.8,.2,1) both;overflow-wrap:anywhere}
+.working ol{margin:0;padding:0;list-style:none;display:grid;gap:6px;font:560 12.5px/1.5 var(--bp-digits);color:var(--bp-muted)}
+.working li{padding:8px 12px;border-radius:9px;background:var(--bp-panel);border:1px solid var(--bp-edge);animation:step .32s cubic-bezier(.2,.8,.2,1) both;overflow-wrap:anywhere}
 @keyframes step{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
 .thinking{display:flex;align-items:center;gap:8px;margin:0;font-size:12.5px;color:var(--muted)}
 .beads{display:inline-flex;gap:3px}
@@ -41,7 +41,7 @@
 .thinNote{margin:4px 0 0;padding:10px 13px;border-radius:10px;border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 8%,var(--bp-panel));color:var(--bp-ink);font-size:12.5px;animation:thin-in .3s ease both}
 @keyframes thin-in{from{opacity:0;transform:translateY(4px)}}
 @media(max-width:520px){.more{min-height:42px}}
-@media(prefers-reduced-motion:reduce){.run,.chip,.work li,.answer{animation:none}}
+@media(prefers-reduced-motion:reduce){.run,.chip,.working li,.answer{animation:none}}
 .picture{padding:14px;border-radius:12px;background:var(--bp-panel);border:1px solid var(--bp-edge);animation:pop .35s cubic-bezier(.2,.8,.2,1) both}
 .rounded{align-self:start;padding:3px 9px;border-radius:99px;font:650 10.5px var(--bp-digits);letter-spacing:.04em;text-transform:uppercase;color:var(--bp-ink);background:color-mix(in srgb,var(--warn) 18%,var(--bp-panel));border:1px solid color-mix(in srgb,var(--warn) 45%,transparent)}
 .working summary{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 12px;border-radius:99px;border:1px solid var(--bp-edge);background:var(--bp-panel);color:var(--bp-muted);font-size:12px;font-weight:620;cursor:pointer;list-style:none}
