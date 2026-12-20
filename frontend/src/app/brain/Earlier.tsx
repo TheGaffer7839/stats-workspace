@@ -33,7 +33,7 @@ function Turn({turn, busy, onAsk, onOpen}: {turn: AskState; busy: boolean; onAsk
         onPick={option => onAsk(option, previous)} onOffer={q => onAsk(q, previous)} onFollowUp={q => onAsk(q, previous)}
         onOpen={next => {setProblem(""); onOpen(next, turn.question).catch(e => setProblem(e instanceof Error ? e.message : "Could not open."));}}/>
       {problem && <p role="alert">{problem}</p>}
-      <Suggestions claim={turn.question} digging={busy} onDig={q => onAsk(q)}/>
+      <Suggestions claim={turn.question} digging={busy || answer.status !== "answered" || answer.kind === "clarify" || Boolean(turn.reading?.blocking)} onDig={q => onAsk(q)}/>
     </div>}
   </article>;
 }

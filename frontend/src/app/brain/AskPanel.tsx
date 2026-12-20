@@ -326,7 +326,7 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
       onOffer={q => run({question: q, previous:state.reading ?? {question:state.question}})}
       onFollowUp={q => run({question: q, previous: state.reading ?? {question:state.question}})}
       onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}
-    <Suggestions key={"near|" + state.question} claim={state.question} digging={state.busy} onDig={q => run({question: q})}/>
+    <Suggestions key={"near|" + state.question} claim={state.question} digging={state.busy || state.answer?.status !== "answered" || state.answer.kind === "clarify" || Boolean(state.reading?.blocking)} onDig={q => run({question: q})}/>
     {state.reading && (state.reading.blocking ? <ReadingCard reading={state.reading} need={state.need} busy={state.busy}
       onCorrect={text => again({correction: text})}
       onPick={option => again({correction: "I meant: " + option})}
