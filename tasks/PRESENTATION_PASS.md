@@ -32,9 +32,18 @@ In the Adjust panel under an answer:
 ## 5. Make the chart itself interactive
 Bars and points can be hovered (exact value) and clicked (highlight that item and use it as the compare pick).
 
+## 6. Spruce up the whole site, not just the answers
+Treat every page as part of the pitch: the landing page, header, "Things people say" claim browser, the ask panel and its side notes, the loading steps, the live investigation list and the Analysis lab. Each one gets the new look from section 2, with:
+- **Landing:** a hero that shows the product working, not just a headline. Live numbers or a moving chart drawn from real live-investigation data, and one clear way to ask or pick a claim.
+- **Ask page:** the left column shouldn't sit empty during an answer. Use it for the live progress of the dig (steps, sources found so far, elapsed time) in the instrument style.
+- **Loading:** every wait shows motion and progress, never a blank area or a bare spinner.
+- **Consistency:** the same spacing, radius, type scale and accent across all pages, with no leftover old-style components.
+- **Mobile:** everything usable at phone width.
+It should look like a finished product someone would pay for, and stay soft and alive.
+
 ## Checks before you report
 - `cd frontend && npm run lint && npm run build`, plus the existing frontend scripts in `frontend/scripts/`.
-- On the preview (server localhost:3300, `.wt-ui`, sync steps as in earlier tasks): ask 3 questions of your own choosing across different areas, and open 2 live investigations. Confirm sections 1–5 on each: nothing purple left, every clickable thing responds, adjust works, and reopening gives the same result. Desktop and mobile width.
+- On the preview (server localhost:3300, `.wt-ui`, sync steps as in earlier tasks): ask 3 questions of your own choosing across different areas, and open 2 live investigations. Confirm sections 0–6 on each: nothing purple left, every clickable thing responds, adjust works, and reopening gives the same result. Desktop and mobile width.
 - Screenshots of each into `.e2e/presentation/` on the server.
 
 ## Don't
