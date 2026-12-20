@@ -23,3 +23,6 @@ assert.equal(canShowNearby(false,{...done,kind:"clarify"}),false);
 for(const status of ["missing","analysis"]) assert.equal(canShowNearby(false,{status}),false);
 assert.equal(canShowNearby(false,null),false);
 assert.deepEqual(tableMeasures({columns:["finding","figures"],rows:[["A","1"],["B","2"]]}), []);
+const {plotMeasures} = await import("../src/app/brain/observations.ts");
+const bins = plotMeasures({kind:"histogram",bins:[{label:"0–2",count:4},{label:"2–4",count:9}]},[]);
+assert.equal(bins[0].marks[1].value,9);

@@ -28,7 +28,12 @@ export default function ChartAdjust({measures, children}: {measures: Measure[]; 
   if (order) rows.sort((a,b) => (order === "highest" ? -1 : 1) * (a.value - b.value));
   const reset = () => {setPair(undefined); setCut(undefined); setOrder(undefined); setReason(""); setPick("");};
   const choose = (label: string) => {
-    if (labels.includes(label)) {setPick(label); setOpen(true); setReason("");}
+    if (!labels.includes(label)) {
+      const match = measures.findIndex(m => m.marks.some(mark => mark.label === label));
+      if (match < 0) return;
+      reset(); setIndex(match);
+    }
+    setPick(label); setOpen(true); setReason("");
   };
   const compare = (s: AdjustStep) => {setPair(s.values); setCut(undefined); setReason("");};
   const filter = (s: AdjustStep) => {setPair(undefined); setCut(s); setReason("");};
@@ -63,7 +68,7 @@ export default function ChartAdjust({measures, children}: {measures: Measure[]; 
         </motion.button>)}
       </div>
     </>}
-    {marks.length > 1 && <div className={styles.adjust} data-open={open ? "yes" : "no"}>
+    {(marks.length > 1 || measures.length > 1) && <div className={styles.adjust} data-open={open ? "yes" : "no"}>
       <button className={styles.toggle} type="button" aria-expanded={open} data-testid="adjust-toggle" onClick={() => setOpen(!open)}>
         {open ? "Hide adjustments" : "Would you like to adjust " + name + "?"}</button>
       {adjusted && <button type="button" className={styles.soft} onClick={reset}>Reset chart</button>}

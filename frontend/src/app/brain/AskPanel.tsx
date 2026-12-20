@@ -14,7 +14,7 @@ import QuickChart from "./QuickChart";
 import Explorer from "./Explorer";
 import {explorable} from "./explore";
 import ChartAdjust from "./ChartAdjust";
-import {observations, tableMeasures} from "./observations";
+import {observations, tableMeasures, plotMeasures} from "./observations";
 import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
@@ -270,7 +270,7 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
       </>,
       Visualization: <>
         {figureWithSeries && visual}
-        <ChartAdjust key={view?.line ?? "original"} measures={labeled}>{figureWithSeries ? null : visual}</ChartAdjust>
+        <ChartAdjust key={view?.line ?? "original"} measures={plotMeasures(chart, labeled)}>{figureWithSeries ? null : visual}</ChartAdjust>
         {!view && sample && <RunNumbers sources={[{name: "this answer's data", table: sample as DataTable}]}/>}
       </>,
       Observations: table && <details className={styles.small}>

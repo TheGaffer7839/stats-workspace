@@ -175,7 +175,7 @@ function ChartBody({chart:c}:{chart:ChartData}) {
     </div>
     <div key={plot.kind} className={styles.draw}><Plot c={plot}/></div>
     <div className={styles.tools}><span>Go deeper</span>
-      <button type="button" aria-expanded={detail==="stats"} onClick={()=>setDetail(detail==="stats"?null:"stats")}><SlidersHorizontal size={14}/>{c.kind==="steps"?"Check steps":c.kind==="figure"?"Source fields":"Key statistics"}</button>
+      {c.details.length > 0 && <button type="button" aria-expanded={detail==="stats"} onClick={()=>setDetail(detail==="stats"?null:"stats")}><SlidersHorizontal size={14}/>{c.kind==="steps"?"Check steps":c.kind==="figure"?"Source fields":"Key statistics"}</button>}
       {c.table && <button type="button" aria-expanded={detail==="rows"} onClick={()=>setDetail(detail==="rows"?null:"rows")}><Rows3 size={14}/>View rows</button>}
     </div>
     {detail==="stats" && <dl className={styles.stats}>{c.details.map((v,i)=><div key={i}><dt>{v.label}</dt><dd>{v.value}</dd></div>)}</dl>}

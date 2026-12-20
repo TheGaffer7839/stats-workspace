@@ -41,3 +41,27 @@ export function tableMeasures(table?: TableView | null): Measure[] {
     return marks.length ? [{name, dimension: columns[key], marks}] : [];
   });
 }
+
+// The histogram's labels represent bins, not the individual observations in its source table.
+export function plotMeasures(chart: import("./QuickChart").ChartData | null | undefined, rows: Measure[]): Measure[] {
+  if (!chart) return rows;
+  const options = [chart, ...(chart.alternatives ?? [])];
+  const result = [...rows];
+  for (const plot of options) {
+    if (plot.kind === "histogram") {
+      const marks = plot.bins.map(b => ({label:b.label, value:b.count, display:String(b.count)}));
+      if (new Set(marks.map(m => m.label)).size !== marks.length) continue;
+      const counts = {name:"Count", dimension:"interval", marks};
+      if (plot === chart) result.unshift(counts);
+      else result.push(counts);
+    }
+    if ((plot.kind === "scatter" || plot.kind === "points") && !result.length &&
+        new Set(plot.points.map(p => p.label)).size === plot.points.length) {
+      for (const axis of ["y","x"] as const) result.push({
+        name: plot[axis], dimension: chart.table?.columns[0] || "point",
+        marks: plot.points.map(p => ({label:p.label, value:p[axis], display:String(p[axis])})),
+      });
+    }
+  }
+  return result.filter(m => m.marks.length);
+}
