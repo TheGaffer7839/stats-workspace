@@ -289,8 +289,9 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
         if not labels:
             return ""
         parts = [str(row[c]) for c in labels[:2] if len(str(row[c])) <= 30 or c == labels[0]]
-        # Ids ("Q20") and empty cells ("nan") are not names.
-        parts = [p for p in parts if p not in ("", "nan", "None") and not re.fullmatch(r"Q\d+", p)]
+        # Ids ("Q20"), country codes beside the country's own name ("Ghana", "GHA") and empty cells are not names.
+        parts = [p for i, p in enumerate(parts) if p not in ("", "nan", "None") and not re.fullmatch(r"Q\d+", p)
+                 and not (i and re.fullmatch(r"[A-Z]{2,3}", p) and re.search(r"iso|code|alpha", str(labels[i]), re.I))]
         return " · ".join(parts[:2])
 
     def when(row):
@@ -312,9 +313,10 @@ def _frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str
             values.sort(key=lambda v: -v[1])
             (a, va, ra), (b, vb, _) = values[0], values[1]
             gap = va - vb
-            line = "; ".join(f"{n}: {fmt(v)}{unit_text}" for n, v, _ in values) + "."
-            line += f" {a} is higher by {fmt(gap)}{unit_text}" + (f" ({fmt(100 * gap / abs(vb))}%)." if vb else ".")
-            return {"line": f"{measure.capitalize()}{when(ra)} — {line}", "value": va, "kind": "versus",
+            pairs = [f"{fmt(v)} for {n}" for n, v, _ in values]
+            line = f"{measure[:1].upper() + measure[1:]}{when(ra)}: " + ", ".join(pairs[:-1]) + f" and {pairs[-1]}{unit_text}."
+            line += f" {a} is higher by {fmt(gap)}" + (f" ({fmt(100 * gap / abs(vb))}%)." if vb else ".")
+            return {"line": line, "value": va, "kind": "versus",
                     "rows": [v[2] for v in values], "column": column}
     if len(named) == 1 and item.comparison not in ("rank", "versus"):
         rows = named[0][2]

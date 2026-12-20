@@ -26,6 +26,18 @@ def number(v):
     return f"{v:,.{digits}f}".rstrip("0").rstrip(".")
 
 
+def tidy(values):
+    """Readable text for summary values: about three figures, with more only when needed to tell them apart."""
+    values = [float(v) for v in values]
+    top = max((abs(v) for v in values), default=0)
+    start = max(0, 2 - math.floor(math.log10(top))) if top else 0
+    for digits in range(start, start + 4):
+        out = [f"{v:,.{digits}f}" for v in values]
+        if len(set(out)) == len(set(values)):
+            break
+    return [t.rstrip("0").rstrip(".") if "." in t else t for t in out]
+
+
 def card(kind, title, label, value, details, **extra):
     return dict(
         kind=kind,

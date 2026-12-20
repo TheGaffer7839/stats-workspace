@@ -64,6 +64,30 @@ def choose(c, options, primary):
     )
 
 
+def short(name):
+    return re.sub(r"\s*\([^()]*\)\s*$", "", name).strip() or name
+
+
+def grouped(plot):
+    """Equal-sized groups along x with the median of y in each, as bars. None when x has too few distinct values."""
+    frame = pd.DataFrame(plot["points"])
+    n = 4 if len(frame) >= 40 else 3 if len(frame) >= 15 else 0
+    if not n:
+        return None
+    # Tied x values always share a group, so no place is put above another with the same reading.
+    cut = pd.qcut(frame.x, n, duplicates="drop")
+    if cut.cat.categories.size != n or cut.value_counts().min() < 0.6 * len(frame) / n:
+        return None
+    names = ["Lowest", "Low", "High", "Highest"] if n == 4 else ["Lowest", "Middle", "Highest"]
+    g = frame.groupby(cut, observed=True).agg(lo=("x", "min"), hi=("x", "max"), v=("y", "median")).reset_index(drop=True)
+    edges = charts.tidy([*g.lo, *g.hi])
+    g["label"] = [
+        f"{name} ({lo} to {hi})" for name, lo, hi in zip(names, edges[:n], edges[n:])
+    ]
+    bars = [dict(b, display=d) for b, d in zip(charts.bars(g, "label", "v"), charts.tidy(g.v))]
+    return {"kind": "bars", "bars": bars}
+
+
 def recommend(c, question):
     if not c or "why" in c:
         return c
@@ -198,6 +222,15 @@ def recommend(c, question):
             dict(plot, kind="points"),
             "Raw pairs reveal clusters without the fitted line.",
         )
+        groups = grouped(plot)
+        if groups:
+            add(
+                groups,
+                f"Groups: {short(plot['x'])}. Bars: median {short(plot['y'])}.",
+            )
+            # Bars are the easy read; dots stay one tap away, and lead when the question is about the fit itself.
+            if not re.search(r"\b(correlat\w*|regress\w*|scatter\w*|outliers?)\b", question, re.IGNORECASE):
+                kind = "bars"
     elif kind == "line":
         add(plot, "Ordered dates show the direction of change.")
         if len(rows) <= 31:

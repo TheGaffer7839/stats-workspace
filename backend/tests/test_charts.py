@@ -127,3 +127,11 @@ def test_world_bank_comparison_uses_scoped_values():
     assert "line" not in result
     assert result["chart"]["value"] == "10"
     assert result["chart"]["view"]["entities"] == ["East", "West"]
+
+
+def test_summary_values_read_easily_and_stay_distinct():
+    from brain.charts import tidy
+    assert tidy([44.15523, 37.97532, 47.85204, 54.96196]) == ["44.2", "38", "47.9", "55"]
+    assert tidy([100.01, 100.02]) == ["100.01", "100.02"]
+    assert tidy([0, 0]) == ["0", "0"]
+    assert tidy([12000, 100]) == ["12,000", "100"]

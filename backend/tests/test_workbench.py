@@ -28,7 +28,9 @@ def test_relationship_is_computed_and_mirror_is_not_suggested(plan):
     plan["plan"] = {"measures": [spec(0, "A"), spec(1, "B")], "view": "relationship", "x": "A", "y": "B"}
     out = w.build("claim", None, {"datasets": [data("a", range(30)), data("b", [i * 2 + i % 3 for i in range(30)])]})
     assert out["main"]["name"] == "correlation" and "r = +1.00" in out["main"]["line"]
-    assert out["main"]["chart"]["kind"] == "scatter" and len(out["main"]["data"]["rows"]) == 30
+    chart = out["main"]["chart"]           # bars are the easy read; the dots stay one tap away
+    assert chart["kind"] == "bars" and [b["label"].split(" (")[0] for b in chart["bars"]] == ["Lowest", "Middle", "Highest"]
+    assert "scatter" in [o["kind"] for o in chart["alternatives"]] and len(out["main"]["data"]["rows"]) == 30
     assert all(o["name"] != "correlation" for o in out["explore"])
     json.dumps(out, allow_nan=False)
 
@@ -98,3 +100,19 @@ def test_suggestions_skip_mirrors_and_size_effects(plan):
     plan["plan"] = {"measures": [spec(0, "A"), spec(1, "B")], "view": "compare", "x": "A", "y": None}
     out = w.build("claim", None, {"datasets": [data("people", big), data("cars", [b * 2 + i for i, b in enumerate(big)])]})
     assert all(o["name"] != "correlation" for o in out["explore"])
+
+
+def test_gap_over_many_places_leads_with_bars_and_offers_a_pie(plan):
+    plan["plan"] = {"measures": [spec(0, "A"), spec(1, "B")], "view": "gap", "x": "A", "y": "B"}
+    pile = {"datasets": [data("a", [i + 2 if i % 5 else i - 1 for i in range(60)]), data("b", range(60))]}
+    chart = w.build("claim", None, pile)["main"]["chart"]
+    assert chart["kind"] == "bars" and len(chart["bars"]) == 2
+    pie = next(o for o in chart["alternatives"] if o["kind"] == "donut")
+    assert [s["display"] for s in pie["slices"]] == ["48 (80%)", "12 (20%)"]
+    assert w._pie([("only", 5), ("none", 0)], "places") is None
+
+
+def test_tied_readings_are_not_split_into_made_up_groups():
+    from brain import recommend
+    tied = {"x": "X", "y": "Y", "points": [{"label": str(i), "x": 1 if i < 25 else i, "y": i} for i in range(30)]}
+    assert recommend.grouped(tied) is None

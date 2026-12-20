@@ -49,6 +49,7 @@ class TTL:
 
 
 READINGS = TTL()
+LATEST = TTL()   # the last reading of each text, corrected or not, for opening its analysis
 HINTS = TTL()  # question -> the measure and group columns the catalogue match chose
 
 
@@ -81,14 +82,16 @@ def read(client, question: str, *, previous=None, correction=None, depth=None) -
     item = cached or interpret(client, question, previous=previous, correction=correction)
     if depth and item.depth != depth:
         item = item.model_copy(update={"depth": depth})
-    READINGS.put(key, item)
+    if not (previous or correction or depth):
+        READINGS.put(key, item)      # one person's correction or follow-up is never reused for the next person's question
+    LATEST.put(key, item)
     return item
 
 
 def cached_reading(question: str) -> Interpretation | None:
     """The reading the Start page already made for this question. /answer itself
     stays model-free: with no reading it falls back to its own column rules."""
-    return READINGS.get(_key(question))
+    return LATEST.get(_key(question))
 
 
 def group_column(df: pd.DataFrame, item: Interpretation) -> str | None:

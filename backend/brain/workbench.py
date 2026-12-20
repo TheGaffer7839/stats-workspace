@@ -168,6 +168,20 @@ def _show(chart: dict, question: str) -> dict:
         return chart
 
 
+def _pie(parts: list[tuple[str, float]], of: str) -> dict | None:
+    """Counts that make up one whole, as a pie. None unless at least two parts are there to compare."""
+    parts = [(k, v) for k, v in parts if v > 0]
+    total = sum(v for _, v in parts)
+    if len(parts) < 2:
+        return None
+    slices, at = [], 0.0
+    for k, v in parts:
+        share = 100 * v / total
+        slices.append({"label": k, "value": share, "offset": at, "display": f"{v:g} ({share:.0f}%)"})
+        at += share
+    return {"kind": "donut", "slices": slices, "why": f"Each slice is a share of all {total:g} {of}."}
+
+
 # ---------------------------------------------------------------- analyses
 # Each returns {name, label, why, line, findings, chart, data} or None when the data does not support it.
 
@@ -213,15 +227,28 @@ def gap(a: Measure, b: Measure, question: str, lo=None, hi=None) -> dict | None:
              "Narrowest or reversed: " + ", ".join(f"{r.place} ({_n(r.gap, unit)})" for r in df.tail(3).iloc[::-1].itertuples()) + "."]
     if below:
         found.append("Where it is the other way round: " + ", ".join(df[df.gap < 0].place.tail(6).tolist()[::-1]) + ".")
+    sides = pd.DataFrame({"label": [a.label, b.label], "v": [df.value_x.median(), df.value_y.median()]})
+    sides = sides.sort_values("v", ascending=False, ignore_index=True)
+    middle = {"kind": "bars", "bars": [dict(b, display=d) for b, d in zip(charts.bars(sides, "label", "v"), charts.tidy(sides.v))], "why": f"The typical (median) place, across {n} places."}
     if n > 40:
         made = charts.statistics(df, ["gap"], [f"Gap: {a.label} minus {b.label}" + (f" ({unit})" if unit else "")], "place", when)
-        chart = made["chart"]
+        chart = _show(made["chart"], question)
     else:
         bars = pd.DataFrame({"label": df.place, "v": df.gap})
-        chart = charts.card("bars", f"Gap: {a.label} minus {b.label}", "Average gap", _n(df.gap.mean(), unit),
-                            [("Places", n), ("Higher in", above)], bars=charts.bars(bars, "label", "v"), table=charts.table(bars))
+        chart = _show(charts.card("bars", f"Gap: {a.label} minus {b.label}", "Average gap", _n(df.gap.mean(), unit),
+                                  [("Places", n), ("Higher in", above)], bars=charts.bars(bars, "label", "v"), table=charts.table(bars)), question)
+    others = [{k: v for k, v in chart.items() if k not in ("title", "value", "label", "details", "table", "alternatives")},
+              *(chart.get("alternatives") or [])]
+    extra = [pie] if (pie := _pie([(f"{a.label} higher", above), (f"{b.label} higher", below), ("Equal", n - above - below)],
+                                  "places")) else []
+    if n > 40:                            # many places: lead with the two sides, then how often each one wins
+        base = {k: chart[k] for k in ("title", "value", "label", "details", "table")}
+        chart = {**base, "title": f"{a.label} and {b.label}, {when}", "label": "Average gap", "value": _n(df.gap.mean(), unit),
+                 **middle, "alternatives": extra + [o for o in others if o["kind"] != "bars"]}
+    else:
+        chart = {**chart, "alternatives": (chart.get("alternatives") or []) + extra}
     return {"name": "gap", "label": f"Gap between {a.label} and {b.label}", "why": "How big is the difference, and where does it flip?",
-            "line": line, "findings": found, "chart": _show(chart, question),
+            "line": line, "findings": found, "chart": chart,
             "data": {"columns": ["place", a.named, b.named, "gap"], "rows": df[["place", "value_x", "value_y", "gap"]].round(4).values.tolist()}}
 
 

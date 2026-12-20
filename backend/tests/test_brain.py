@@ -1048,3 +1048,19 @@ def test_decision_provider_error_falls_through_to_interpret_without_leaking_sche
     broken = app(tmp_path, Scripted(None))
     err = broken.post("/brain/interpret", json={"question": "yen per pound today?"})
     assert err.status_code == 503 and "schema" not in err.json()["detail"].lower()
+
+
+def test_a_correction_is_not_reused_for_the_next_person(monkeypatch):
+    from types import SimpleNamespace
+    from brain import routes
+    calls = []
+
+    def reading(client, question, previous=None, correction=None):
+        calls.append(correction)
+        return SimpleNamespace(depth="quick fact", said=correction or "as asked")
+    monkeypatch.setattr(routes, "interpret", reading)
+    q = "a question only this test asks"
+    routes.read(None, q, correction="Ghana")
+    assert routes.cached_reading(q).said == "Ghana"
+    assert routes.read(None, q).said == "as asked"
+    assert routes.read(None, q).said == "as asked" and calls == ["Ghana", None]
