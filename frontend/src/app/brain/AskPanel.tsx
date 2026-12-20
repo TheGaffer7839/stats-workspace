@@ -26,6 +26,7 @@ import {canShowNearby} from "./nearby";
 import Suggestions from "./Suggestions";
 import Earlier from "./Earlier";
 import Assembly from "./Assembly";
+import FindingCards, {isFindingsTable} from "./FindingCards";
 import styles from "./ask.module.css";
 import RunNumbers, {type DataTable} from "@/app/breakpoint/RunNumbers";
 
@@ -274,13 +275,13 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
         <ChartAdjust key={view?.line ?? "original"} measures={plotMeasures(chart, labeled)}>{figureWithSeries ? null : visual}</ChartAdjust>
         {!view && sample && <RunNumbers sources={[{name: "this answer's data", table: sample as DataTable}]}/>}
       </>,
-      Observations: table && <details className={styles.small}>
+      Observations: table && (isFindingsTable(table) ? <FindingCards table={table} quotes={answer.quotes}/> : <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
         <div style={{overflowX:"auto"}}><table cellPadding={6}>
           <thead><tr>{table.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
           <tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{String(v ?? "—")}</td>)}</tr>)}</tbody>
         </table></div>
-      </details>,
+      </details>),
       Evidence: <>
         {answer.source && <p className={styles.small}>{view ? "Original source: " : "Source: "}{link(answer.source.url)
           ? <a href={link(answer.source.url)!} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>

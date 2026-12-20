@@ -1,0 +1,39 @@
+.wrap{display:flex;flex-direction:column;gap:14px;margin-top:4px}
+.tally{display:flex;gap:3px;height:30px;border-radius:10px;overflow:hidden}
+.tallySeg{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;padding:0 8px;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;color:var(--bp-ink);background:color-mix(in srgb,var(--side) 22%,var(--bp-panel));border:1px solid color-mix(in srgb,var(--side) 45%,transparent);animation:grow .7s cubic-bezier(.2,.7,.2,1) both}
+.tallySeg b{font-family:var(--bp-digits)}
+[data-side=for]{--side:var(--ok)}[data-side=against]{--side:var(--fail)}[data-side=mixed]{--side:var(--warn)}
+[data-side=context]{--side:var(--bp-muted)}[data-side=computed]{--side:var(--bp-bright)}
+.strip{margin:0;padding:12px 16px 10px;border:1px solid var(--bp-edge-hi);border-radius:13px;background:var(--bp-panel-2)}
+.strip figcaption{font-size:12px;color:var(--bp-muted);margin-bottom:8px}
+.strip figcaption b{color:var(--bp-ink);font-family:var(--bp-digits)}
+.axis{position:relative;height:56px;margin:0 14px;border-bottom:1px dashed var(--bp-edge-hi)}
+.axis::before{content:"";position:absolute;left:0;right:0;top:50%;height:2px;border-radius:2px;background:color-mix(in srgb,var(--bp-muted) 25%,transparent)}
+.dot{position:absolute;top:50%;transform:translate(-50%,-50%);animation:pop .5s cubic-bezier(.3,1.4,.5,1) both;animation-delay:calc(var(--i,0) * 80ms)}
+.dot i{display:block;width:13px;height:13px;border-radius:50%;background:var(--side);box-shadow:0 0 0 3px var(--bp-panel-2),0 0 12px color-mix(in srgb,var(--side) 60%,transparent)}
+.dot small{position:absolute;left:50%;transform:translateX(-50%);font:600 11px var(--bp-digits);color:var(--bp-ink);white-space:nowrap}
+.ends{display:flex;justify-content:space-between;margin:4px 14px 0;font:500 10px var(--bp-digits);color:var(--bp-faint)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.card{position:relative;display:flex;flex-direction:column;gap:8px;padding:13px 14px 12px;border-radius:13px;border:1px solid var(--bp-edge-hi);background:linear-gradient(170deg,color-mix(in srgb,var(--side) 9%,transparent),transparent 60%),var(--bp-panel);overflow:hidden;animation:in .45s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(min(var(--i,0),10) * 50ms)}
+.card::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--side)}
+.card header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:99px;font-size:11px;font-weight:650;color:var(--side);background:color-mix(in srgb,var(--side) 14%,transparent);white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:60%;padding:3px 8px;border-radius:7px;border:1px solid var(--bp-edge-hi);font-size:11px;color:var(--bp-muted);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.chip:hover{color:var(--bp-bright);border-color:rgba(var(--bp-glow-rgb),.5)}
+.figure{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.big{font:700 26px/1.05 var(--bp-digits);letter-spacing:-.05em;color:var(--bp-ink);overflow-wrap:anywhere}
+.more{font:500 11px var(--bp-digits);color:var(--bp-faint)}
+.bar{height:5px;border-radius:9px;background:color-mix(in srgb,var(--bp-muted) 20%,transparent);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:9px;background:var(--side);animation:grow .8s cubic-bezier(.2,.7,.2,1) both}
+.text{margin:0;font-size:12.5px;line-height:1.45;color:var(--bp-muted)}
+.toggle{margin-left:6px;padding:0;border:0;background:none;color:var(--bp-bright);font:inherit;font-weight:600;cursor:pointer}
+.rowsBtn{align-self:flex-start;padding:5px 11px;border-radius:8px;border:1px solid var(--bp-edge-hi);background:var(--bp-panel-2);color:var(--bp-muted);font:500 12px var(--bp-digits);cursor:pointer}
+.rowsBtn:hover{color:var(--bp-ink)}
+.raw{overflow-x:auto;font-size:12px}
+.raw th{white-space:nowrap;text-align:left}
+.raw td{min-width:70px;vertical-align:top}
+.raw td:first-child{min-width:260px}
+@keyframes grow{from{width:0;flex-grow:0}}
+@keyframes pop{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){.tallySeg,.dot,.card,.bar i{animation:none}}
