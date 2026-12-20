@@ -42,7 +42,7 @@ export default function PostCharts({posts}: {posts: DataTable | null}) {
         <figcaption>Posts per month</figcaption>
         <div className={styles.cols}>{view.months.map(([m, v], i) => <span key={m} className={styles.col} title={`${m}: ${v.a} agree, ${v.d} disagree`} style={{"--i": i} as React.CSSProperties}>
           <span className={styles.colBar} style={{height: (v.a + v.d) / peak * 100 + "%"}}><u style={{flex: v.d}}/><i style={{flex: v.a}}/></span>
-          <small>{m.slice(2).replace("-", "/")}</small></span>)}</div>
+          <small data-minor={(i % Math.ceil(view.months.length / 4) && i !== view.months.length - 1) || undefined}>{m.slice(2).replace("-", "/")}</small></span>)}</div>
       </figure>}
       {view.hasLikes && <figure>
         <figcaption>Typical likes per post (median)</figcaption>
