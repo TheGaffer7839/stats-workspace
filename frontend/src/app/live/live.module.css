@@ -34,7 +34,7 @@
 .seat circle{animation:sway var(--pace) ease-in-out infinite alternate}
 @keyframes sway{from{transform:translate(-1px,.8px)}to{transform:translate(1.1px,-1.2px)}}
 .yes{fill:var(--accent);filter:drop-shadow(0 0 3px rgba(var(--bp-glow-rgb),.7))}
-.no{fill:#3a4c61}
+.no{fill:color-mix(in srgb,var(--bp-muted) 55%,transparent)}
 
 .verdict{display:flex;flex-direction:column;align-items:start;gap:11px;padding-top:2px}
 .pill{display:inline-flex;align-items:center;gap:7px;padding:7px 13px 7px 11px;border-radius:99px;background:var(--bp-glass);color:var(--deep);

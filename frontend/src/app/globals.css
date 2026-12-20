@@ -39,6 +39,59 @@
   --unknown: #94a3b8;
 }
 
+
+/* Light theme: the earlier light look, through the same tokens. The Analysis lab canvas stays dark. */
+html[data-theme="light"] {
+  --bp-rgb: 0, 102, 195;
+  --bp-glow-rgb: 0, 102, 195;
+  --bp-bright: rgb(0, 102, 195);
+  --bp-deep: #064477;
+  --bp-ink: #182532;
+  --bp-muted: #536474;
+  --bp-faint: #8592a3;
+  --bp-edge: #e1e5ec;
+  --bp-edge-hi: #c9d0da;
+  --bp-wash: #edf6ff;
+  --bp-paper: #f8fafc;
+  --bp-panel: #ffffff;
+  --bp-panel-2: #f5f7fa;
+  --bp-panel-3: #e8ecf2;
+  --bp-glass: rgba(255, 255, 255, .8);
+  --bp-glow: 0 0 0 1px rgba(0, 102, 195, .22), 0 6px 18px -8px rgba(0, 102, 195, .35);
+  --bg-0: #f8fafc;
+  --bg-grid: #e3e8ef;
+  --bg-1: #ffffff;
+  --bg-2: #f5f7fa;
+  --line: #e1e5ec;
+  --text-hi: #182532;
+  --text-mid: #536474;
+  --text-lo: #8592a3;
+  --accent: rgb(0, 102, 195);
+  --run-a: rgb(0, 102, 195);
+  --run-b: #c8ddf0;
+  --ok: #1f7a50;
+  --warn: #94600f;
+  --fail: #b3261e;
+  color-scheme: light;
+}
+html[data-theme="light"],
+html[data-theme="light"] body {
+  color-scheme: light;
+  background-image:
+    linear-gradient(rgba(0, 102, 195, .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 102, 195, .035) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px;
+}
+html[data-theme="light"] .instrument-canvas {
+  --bp-rgb: 47, 125, 246; --bp-glow-rgb: 92, 200, 255; --bp-bright: rgb(92, 200, 255);
+  --bp-ink: #e6eef7; --bp-muted: #8da0b5; --bp-faint: #5d6e80; --bp-edge: #1c2836; --bp-edge-hi: #2b3b4e;
+  --bp-panel: #0b1118; --bp-panel-2: #101822; --bp-panel-3: #17212d; --bp-glass: rgba(11, 17, 24, .78);
+  --bg-0: #05080c; --bg-grid: #122030; --bg-1: #0b1118; --bg-2: #101822; --line: #1c2836;
+  --text-hi: #e6eef7; --text-mid: #8da0b5; --text-lo: #5d6e80; --accent: rgb(92, 200, 255);
+  --run-a: rgb(92, 200, 255); --run-b: #3d5a78; --ok: #4ade80; --warn: #fbbf24; --fail: #fb7185;
+  color-scheme: dark; color: var(--text-hi);
+}
+
 @theme inline {
   --color-bg-0: var(--bg-0);
   --color-bg-1: var(--bg-1);
