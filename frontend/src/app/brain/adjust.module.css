@@ -68,3 +68,11 @@
 .toggle,.rowBody select{max-width:100%;overflow-wrap:anywhere}
 .toggle{white-space:normal;text-align:left}
 .marks button{grid-template-columns:minmax(0,1fr) minmax(22%,2fr) minmax(85px,1fr)}
+.lens>header output{white-space:nowrap;flex-shrink:0}
+@media(max-width:560px){
+  .marks button{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+  .marks button>span{grid-column:1/-1;font-size:13px;line-height:1.35;overflow-wrap:break-word}
+  .marks button>output{max-width:140px}
+  .rowBody select{flex:1 1 88px}
+  .rowBody .apply{flex:none}
+}
