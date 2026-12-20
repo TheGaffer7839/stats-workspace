@@ -7,6 +7,7 @@ from the verified records, with each record shown and sourced. Nothing found = a
 """
 from __future__ import annotations
 
+from brain.timing import timed
 import os
 import re
 
@@ -39,6 +40,7 @@ def reading(item) -> dict:
     return {k: data.get(k) for k in READING_KEYS}
 
 
+@timed("dig")
 def run(question: str, item) -> dict:
     from dig import dig
     return dig(question, reading(item), deadline_s=float(os.getenv("DIG_DEADLINE_S", "75")),
@@ -85,6 +87,7 @@ def _numbers(text: str) -> set[str]:
     return {n.rstrip(".,").replace(",", "") for n in NUM.findall(str(text))}
 
 
+@timed("compose")
 def answer(client, question: str, item, pile: dict, bench: dict | None = None) -> dict | None:
     recs = [r for r in pile.get("records") or [] if r.get("relevance") in ("high", "medium")
             or r.get("supports_or_contradicts") in ("supports", "contradicts", "mixed")]

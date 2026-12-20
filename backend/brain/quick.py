@@ -7,6 +7,7 @@ at a cell or a quote; the value shown is that literal text, checked to exist.
 """
 from __future__ import annotations
 
+from brain.timing import timed
 import math
 import re
 from typing import Literal
@@ -122,6 +123,7 @@ def _latest(rows: pd.DataFrame, tcol: str | None) -> pd.Series:
     return rows.sort_values(tcol).iloc[-1] if tcol else rows.iloc[0]
 
 
+@timed("compute_table")
 def frame_fact(df: pd.DataFrame, units: dict, item: Interpretation, column: str | None,
                answer_by: str = "value", group: str | None = None) -> dict | None:
     notes: list[str] = []

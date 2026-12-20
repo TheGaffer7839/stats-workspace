@@ -7,6 +7,7 @@ options, already computed, so switching between them needs no new search.
 """
 from __future__ import annotations
 
+from brain.timing import timed
 import itertools
 import math
 import re
@@ -449,6 +450,7 @@ def _safe(fn, *args) -> dict | None:
         return None
 
 
+@timed("compute")
 def build(question: str, item, pile: dict) -> dict | None:
     """{main, explore, measures} or None when nothing the dig found can be computed on."""
     from dig import llm

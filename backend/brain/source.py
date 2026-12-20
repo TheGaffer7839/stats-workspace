@@ -7,6 +7,7 @@ against the data need; (c) otherwise a plain what's-missing answer.
 """
 from __future__ import annotations
 
+from brain.timing import timed
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -179,6 +180,7 @@ def _clean_params(entry, params: dict, today: date, item: Interpretation | None 
     return clean, notes
 
 
+@timed("select")
 def choose_catalogue(client, item: Interpretation, data_need: dict, *, today: date | None = None,
                      tried: dict | None = None, question: str = "") -> dict | None:
     """Pick the catalogue entry (and params) that answers the need. `tried` maps entries that
@@ -418,6 +420,7 @@ def wikipedia(http, query: str, *, pages: int = 2, seen: set | None = None) -> l
     return docs
 
 
+@timed("web_search")
 def web_candidates(item: Interpretation, data_need: dict, *, discovery=None, http=None,
                    playbooks: dict | None = None, limit: int = 4, deadline: float = 25.0) -> dict:
     """Search with the playbook's query patterns, fetch, score every table against the need."""

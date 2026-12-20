@@ -14,11 +14,12 @@ Success is measured by needs resolved, not by results collected.
 """
 from __future__ import annotations
 
+from brain.timing import timed, TracedPool as ThreadPoolExecutor
 import math
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import wait
 
 from . import data, llm, sources, tools
 
@@ -150,6 +151,7 @@ class Dig:
             pool.add(key)
             return True
 
+    @timed("needs")
     def think_needs(self) -> None:
         out = llm.ask(NEEDS, {"claim": self.claim, "breakpoint_reading": self.reading, "areas": sources.index()}, 1800, 30)
         self.mode = out.get("mode") if out.get("mode") in ("numbers", "findings") else "findings"
@@ -158,6 +160,7 @@ class Dig:
                        "status": "missing", "gap": ""} for i, n in enumerate([n for n in out.get("needs") or [] if isinstance(n, dict)][:4])]
 
     # ---------------------------------------------------------- one worker
+    @timed("worker")
     def worker(self, need: dict) -> None:
         mine = {k: need[k] for k in ("evidence", "directness", "would_break_if", "where", "when")}
         try:
@@ -190,6 +193,7 @@ class Dig:
             if not queue or need["status"] == "resolved":
                 return
 
+    @timed("search")
     def _search(self, queue: list, need: dict, round_no: int, seen: dict) -> None:
         todo = []
         for s in queue[:4]:
@@ -223,6 +227,7 @@ class Dig:
             if not self.closed:
                 self.searches += todo
 
+    @timed("pick")
     def _pick(self, need: dict, mine: dict, seen: dict, n: int) -> list[dict]:
         shown = [(k, r) for k, r in seen.items() if k not in self.claimed_pages][:30]
         if not shown:
@@ -251,6 +256,7 @@ class Dig:
         n = max(1, len(self.needs))
         return max(1, min(5, (int(self.budget.cap / tools.READ[2] + 0.001) - 2 * n) // n))
 
+    @timed("read_pages")
     def _read(self, chosen: list[dict], need: dict, mine: dict, terms: set, round_no: int) -> None:
         if not chosen:
             return
@@ -261,6 +267,7 @@ class Dig:
         fast = {tools.page_key(r["url"]) for r in fresh[:share]}
         batch = pool_one.submit(tools.extract, [r["url"] for r in fresh[:share]], str(need["evidence"]), self.budget) if share else None
 
+        @timed("fetch_page")
         def opened(r):
             key = tools.page_key(r["url"])
             if key in fast:
@@ -331,6 +338,7 @@ class Dig:
             if not self.closed:
                 self.pages += pages
 
+    @timed("assess")
     def _assess(self, need: dict, mine: dict) -> list:
         with self.lock:
             recs = [r for r in self.records if r.get("need") == need["id"]]
@@ -347,6 +355,7 @@ class Dig:
             need["status"], need["gap"] = out["status"], str(out.get("gap") or "")[:300]
         return [s for s in out.get("next") or [] if isinstance(s, dict)]
 
+    @timed("fetch_tables")
     def data_worker(self) -> None:
         found, note = data.collect(self.claim, self.reading, timeout=max(10, self._left() - 15))
         with self.lock:

@@ -5,6 +5,7 @@ for the provider, and to ~/.config/breakpoint/llm.key on a developer machine. Th
 """
 from __future__ import annotations
 
+from brain.timing import timed, TracedPool as ThreadPoolExecutor, model_event
 import json
 import os
 import random
@@ -13,7 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, wait
 from pathlib import Path
 
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017"
@@ -43,6 +44,7 @@ def model_name() -> str:
     return os.getenv("DIG_LLM_MODEL") or DEFAULT_MODEL
 
 
+@timed("dig_model")
 def ask(system: str, payload: dict, max_tokens: int = 3000, timeout: float = 45) -> dict:
     """One JSON-in, JSON-out call. Retries; raises DigModelError on failure."""
     base, key, model = _config()
@@ -58,9 +60,11 @@ def ask(system: str, payload: dict, max_tokens: int = 3000, timeout: float = 45)
         with _SLOTS:
             if over.is_set():                 # nobody is waiting any more: do not spend a slot on it
                 raise TimeoutError("abandoned")
+            model_event()
             started.append(time.monotonic())
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 out = json.load(r)
+                model_event(out.get("usage") or {})
         text = (out["choices"][0]["message"].get("content") or "").strip()
         text = re.sub(r"^```(?:json)?|```$", "", text).strip()
         return json.loads(text[text.find("{"): text.rfind("}") + 1])

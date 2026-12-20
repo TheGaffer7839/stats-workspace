@@ -7,6 +7,7 @@ free search or the user's own text entry.
 """
 from __future__ import annotations
 
+from brain.timing import timed
 import json
 import re
 import types
@@ -572,6 +573,7 @@ def get_entry(entry_id: str) -> Entry | None:
     return entries.get(entry_id)
 
 
+@timed("fetch_catalogue")
 def fetch_entry(entry_id: str, params: dict, http: Callable) -> FetchResult:
     entry = entries.get(entry_id)
     if entry is None:

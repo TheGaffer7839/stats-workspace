@@ -1,3 +1,4 @@
+from brain.timing import timed, model_event
 import json
 import os
 from pathlib import Path
@@ -48,10 +49,12 @@ class Client:
                 body["max_tokens"] = max_tokens
         return body
 
+    @timed("model")
     def complete(self, messages, max_tokens=None):
         if not all((self.url, self.key, self.model)):
             raise ProviderError("Configure LLM_BASE_URL, LLM_API_KEY and LLM_MODEL.")
         try:
+            model_event()
             response = httpx2.post(
                 self.url + "/chat/completions",
                 headers={"Authorization": "Bearer " + self.key},
@@ -59,7 +62,9 @@ class Client:
                 timeout=45,
             )
             response.raise_for_status()
-            choice = response.json()["choices"][0]
+            payload = response.json()
+            model_event(payload.get("usage") or {})
+            choice = payload["choices"][0]
             if choice.get("finish_reason") == "length":
                 raise ProviderError("Provider output hit the length cap.")
             text = choice["message"]["content"]

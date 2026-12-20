@@ -2,6 +2,7 @@
 and return what the analysis found plus what can be charted, tweaked, drilled into or compared."""
 from __future__ import annotations
 
+from brain.timing import timed
 import math
 import re
 
@@ -222,6 +223,7 @@ def _dedupe(offers):
     return out
 
 
+@timed("analyse")
 def enrich(answer: dict, question: str, item, series_ok: bool | None = None) -> dict:
     """Answers read from pages: data table, analysis, chart, offers and the Tweak rows."""
     rows = answer.get("rows") or []
@@ -280,6 +282,7 @@ def enrich(answer: dict, question: str, item, series_ok: bool | None = None) -> 
 NUMBER = re.compile(r"\d")
 
 
+@timed("analyse")
 def attach(answer: dict, question: str, item) -> dict:
     """Any other answered result with a number (catalogue lookup, quoted passage, calculation, reference):
     analyse its table if it has one, and always return offers."""

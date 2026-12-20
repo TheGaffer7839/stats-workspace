@@ -5,6 +5,7 @@ the person can correct the reading before anything is fetched.
 """
 from __future__ import annotations
 
+from brain.timing import timed
 import json
 import re
 import time
@@ -75,6 +76,7 @@ def _key(question: str) -> str:
     return " ".join(question.split()).casefold()
 
 
+@timed("interpret")
 def read(client, question: str, *, previous=None, correction=None, depth=None) -> Interpretation:
     """Interpret once per question text; corrections and follow-ups always re-read."""
     key = _key(question)
@@ -282,6 +284,7 @@ def reading_json(item: Interpretation, question: str) -> dict:
     return out
 
 
+@timed("chart")
 def with_chart(answer, question, **evidence):
     """Presentation is optional. Even a serialization failure must leave the answer usable."""
     if answer.get("status") != "answered":
@@ -307,6 +310,7 @@ def register(app, *, store, discovery, parse):
         return app.state.llm
 
     @app.post("/brain/interpret")
+    @timed("understand")
     def brain_interpret(body: Ask):
         try:
             decision_id = None
@@ -337,6 +341,7 @@ def register(app, *, store, discovery, parse):
         return {"reading": reading_json(item, body.question), "need": need(item), "decision_id": decision_id}
 
     @app.post("/brain/source")
+    @timed("source")
     def brain_source(body: SourceAsk):
         try:
             item = Interpretation.model_validate_json(json.dumps(
@@ -389,6 +394,7 @@ def register(app, *, store, discovery, parse):
         out["depth"] = item.depth
         return out
 
+    @timed("catalogue")
     def catalogue_fact(question, item, pick, evidence=None):
         entry = get_entry(pick["entry_id"])
         params = dict(pick["params"])
@@ -460,6 +466,7 @@ def register(app, *, store, discovery, parse):
                 "period":fact.get("period") or src.get("period") or item.time.chosen}
 
     @app.post("/brain/answer")
+    @timed("answer")
     def brain_answer(body: AnswerAsk):
         saved = sources_cache.get(body.source_id)
         if saved is None:
@@ -612,6 +619,7 @@ def register(app, *, store, discovery, parse):
         reader_state["result"] = found
         return found if found and found["status"] == "answered" else None
 
+    @timed("resolve")
     def resolve(question,item,result,plan,evidence,reader_state):
         route = result["route"]
         if not plan and item.depth == "analysis" and route == "catalogue":

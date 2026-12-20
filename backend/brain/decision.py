@@ -1,5 +1,6 @@
 """Classify before discovery. Only a small, fixed arithmetic vocabulary is executable."""
 
+from brain.timing import timed
 import operator
 import re
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, DecimalException
@@ -457,6 +458,7 @@ def direct(plan, question):
     }
 
 
+@timed("decide")
 def decide(client, body):
     prior = (body.previous or {}).get("question", "")
     data = {

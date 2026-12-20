@@ -6,13 +6,14 @@ that page and the value is inside the quote before anything is answered.
 """
 from __future__ import annotations
 
+from brain.timing import timed, TracedPool as ThreadPoolExecutor
 import html as htmllib
 import json
 import logging
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import wait
 from urllib.parse import quote as urlquote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -913,6 +914,7 @@ def cross_section(client, item, docs: list[dict]) -> dict | None:
     return out
 
 
+@timed("second_pass")
 def second_pass(client, item, missing: list[dict], http, monid=None) -> tuple[list[dict], list[str], dict]:
     """Fetch the pages whose tables hold the missing facts. Returns (docs, titles, groups)."""
     try:
@@ -1030,6 +1032,7 @@ def _score(result) -> tuple:
     return (result.get("status") == "answered", sum(1 for f in result.get("facts") or [] if f.get("found")))
 
 
+@timed("reader")
 def answer(client, question: str, item: Interpretation, http, monid=None, *, prefetched=None) -> dict | None:
     started = time.monotonic()
     result = _first_answer(client, question, item, http, monid, prefetched=prefetched)
@@ -1201,6 +1204,7 @@ def series_rows(client, item, docs: list[dict]) -> list[dict]:
     return out if len(out) >= 3 else []
 
 
+@timed("documents")
 def answer_from_documents(client, question, item, docs, tried, extra=None) -> dict | None:
     if not docs:
         return None
