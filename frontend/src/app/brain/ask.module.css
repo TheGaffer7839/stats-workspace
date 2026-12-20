@@ -169,3 +169,4 @@
 .reading[data-blocking=yes] .options{margin-top:6px}
 
 .fig{font-family:var(--bp-digits);font-weight:700;letter-spacing:-.03em;color:var(--bp-bright);white-space:nowrap}
+.chip svg{vertical-align:-2px}
