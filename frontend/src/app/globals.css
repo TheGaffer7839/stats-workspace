@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  /* Breakpoint instrument theme: dark ink, one glowing electric-blue accent, no purple. */
+  /* Breakpoint dark theme: dark ink and one electric-blue accent. */
   --bp-rgb: 47, 125, 246;
   --bp-accent: rgb(var(--bp-rgb));
   --bp-glow-rgb: 92, 200, 255;
@@ -20,6 +20,7 @@
   --bp-glass: rgba(11, 17, 24, .78);
   --bp-glow: 0 0 0 1px rgba(var(--bp-glow-rgb), .28), 0 0 22px -6px rgba(var(--bp-glow-rgb), .45);
   --bp-solid: var(--bp-accent);
+  color-scheme: dark;
   --bp-digits: var(--font-geist-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   accent-color: var(--bp-accent);
@@ -124,7 +125,6 @@ body {
   background-attachment: fixed;
   color: var(--text-hi);
   font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
-  color-scheme: dark;
 }
 
 .instrument-canvas {
@@ -241,10 +241,8 @@ main :is([data-testid=run-numbers] h4,[data-control]>span:first-child,[data-test
 }
 
 /* Instrument feel, applied everywhere through tokens. */
-main :is(section,article,aside,details)[class]{transition:border-color .35s ease,box-shadow .35s ease,background-color .35s ease}
-main :is(section,article,aside)[class]:hover{border-color:rgba(var(--bp-glow-rgb),.32)}
-main button{transition:background-color .2s ease,border-color .2s ease,box-shadow .25s ease,transform .15s ease,color .2s ease}
-main button:not(:disabled):hover{box-shadow:var(--bp-glow)}
+main :is(section,article,aside,details)[class]{transition:border-color .2s ease,background-color .2s ease}
+main button{transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .12s ease,color .18s ease}
 main button:not(:disabled):active{transform:translateY(1px)}
 :focus-visible{outline:2px solid var(--bp-bright);outline-offset:2px}
 ::selection{background:rgba(var(--bp-glow-rgb),.3);color:#fff}
@@ -252,5 +250,6 @@ main button:not(:disabled):active{transform:translateY(1px)}
 .bp-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--bp-bright);animation:bp-pulse 2.2s ease-in-out infinite}
 @keyframes bp-scan{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
 .bp-scan{position:relative;overflow:hidden}
-.bp-scan::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(var(--bp-glow-rgb),.08),transparent);animation:bp-scan 3.6s ease-in-out infinite;pointer-events:none}
+@keyframes bp-shimmer{0%{transform:translateX(-120%)}100%{transform:translateX(220%)}}
+.bp-scan::after{content:"";position:absolute;inset:0;width:45%;background:rgba(var(--bp-rgb),.08);transform:skewX(-18deg);animation:bp-shimmer 1.6s ease-in-out infinite;pointer-events:none}
 @media (prefers-reduced-motion: reduce){.bp-live-dot,.bp-scan::after{animation:none}}

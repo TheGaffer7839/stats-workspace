@@ -17,13 +17,13 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${GeistSans.variable} ${GeistMono.variable} dark h-full antialiased`}
-      data-theme="dark"
+      className={`${GeistSans.variable} ${GeistMono.variable} h-full antialiased`}
+      data-theme="light"
       suppressHydrationWarning
     >
       <head>
         {/* Apply the saved theme before first paint so the wrong one never flashes. */}
-        <script dangerouslySetInnerHTML={{__html: `try{var t=localStorage.getItem("bp-theme");if(t==="light"){var d=document.documentElement;d.dataset.theme="light";d.classList.remove("dark")}}catch(e){}`}}/>
+        <script dangerouslySetInnerHTML={{__html: `try{var t=localStorage.getItem("bp-theme");if(t==="dark"){var d=document.documentElement;d.dataset.theme="dark";d.classList.add("dark")}}catch(e){}`}}/>
       </head>
       <body className="h-full overflow-hidden bg-bg-0 text-text-hi selection:bg-accent/25 selection:text-text-hi">
         {children}

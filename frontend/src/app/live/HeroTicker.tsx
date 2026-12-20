@@ -33,7 +33,7 @@ export default function HeroTicker() {
             <span className={styles.claim}>“{t.claim}”</span>
             <span className={styles.figures}>
               <span className={styles.num}>{share}<small>%</small></span>
-              <span className={styles.of}>agree<br/><b>{t.agree}</b> of <b>{t.n}</b> people</span>
+              <span className={styles.of}>agree<br/><b>{t.agree}</b> of <b>{t.n}</b> posts</span>
             </span>
             <span className={styles.split} aria-hidden><i style={{width: share + "%"}}/></span>
             <span className={styles.verdict}>{v ? VERDICT[v] : "Checking the evidence"} <ArrowUpRight size={14}/></span>
