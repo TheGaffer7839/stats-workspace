@@ -41,7 +41,7 @@ class Ask(BaseModel):
 def sniff(ask: Ask) -> dict:
     """Start sniffing around a claim, or return what is already known about it. Call again to follow progress."""
     claim = ask.claim.strip()
-    key = norm(claim)
+    key = norm(claim).replace(".", "")
     if not key:
         raise HTTPException(422, "Nothing to sniff around.")
     with _lock:

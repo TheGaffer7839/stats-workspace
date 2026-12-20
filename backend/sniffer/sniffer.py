@@ -53,7 +53,7 @@ SUGGEST = (
     "that find's 'place' or one of its labels. Use a different find and a different idea for every suggestion, and nothing like "
     "those in 'already_shown'. Two things moving together is not proof of cause, so never say one caused the other. Be a harsh "
     "judge of surprise and fit. idea = one or two plain words for what is measured; two names for one thing are the same idea. own = true when "
-    "the measure is what the claim itself is about, under any name. "
+    "the measure is the very quantity the claim talks about, under any name; something that may drive it, follow it or move with it is not own. "
     'JSON: {"suggestions":[{"question":str,"idea":str,"own":bool,"assumes":str,"find":int,"a":str,"b":str,'
     '"move":"up|down|flat","surprise":int,"fit":int}]}, up to 6.')
 
