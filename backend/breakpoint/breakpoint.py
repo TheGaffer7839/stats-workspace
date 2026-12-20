@@ -45,7 +45,8 @@ def _num(v) -> float | None:
         return None
     if isinstance(v, (int, float)):
         return float(v) if math.isfinite(v) else None
-    s = str(v).strip().replace("\u00a0", " ").replace("\u2009", "")
+    # Pages copied as markdown escape their punctuation ("2\\.715", "1\\,200"): unescape before reading.
+    s = re.sub(r"\\([.,\-+%$])", r"\1", str(v)).strip().replace("\u00a0", " ").replace("\u2009", "")
     m = CELL.fullmatch(s)
     if not m:
         return None

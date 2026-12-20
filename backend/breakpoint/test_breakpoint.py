@@ -105,4 +105,5 @@ assert one["ok"] and one["data"] == "too_few", one
 
 share = bp.share(30, 80)
 assert share["chart"]["kind"] == "share" and share["chart"]["low"] < share["chart"]["share"] < share["chart"]["high"]
+assert bp._num("2\\.715") == 2.715 and bp._num("3\\.820 USD") == 3.82, "markdown-escaped decimals survive"
 print("PASS round 5: decimals, rounded flag, paired comparison, share chart")
