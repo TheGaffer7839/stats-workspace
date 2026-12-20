@@ -84,7 +84,7 @@ export default function FindingCards({table, quotes}: {table: Table; quotes?: Qu
 
   return <div className={styles.wrap} data-testid="finding-cards">
     <div className={styles.tally} aria-label="Findings by side">
-      {Object.entries(sides).map(([s, n]) => <span key={s} className={styles.tallySeg} data-side={s} style={{flex: n}}
+      {Object.entries(sides).map(([s, n]) => <span key={s} className={styles.tallySeg} data-side={s} style={{flex: `${n} 1 auto`}}
         title={`${n} ${SIDE[s]?.label ?? s}`}><b>{n}</b> {SIDE[s]?.label ?? s}</span>)}
     </div>
     {groups.map(([unit, v]) => <figure key={unit} className={styles.strip}>

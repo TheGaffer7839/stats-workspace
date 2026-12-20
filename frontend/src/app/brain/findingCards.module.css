@@ -1,7 +1,7 @@
 .wrap{display:flex;flex-direction:column;gap:14px;margin-top:4px}
 .tally{display:flex;gap:3px;height:30px;border-radius:10px;overflow:hidden}
 .tallySeg,.dot,.card,.badge,.row{--side:var(--bp-muted)}
-.tallySeg{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;padding:0 8px;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;color:var(--bp-ink);background:color-mix(in srgb,var(--side) 22%,var(--bp-panel));border:1px solid color-mix(in srgb,var(--side) 45%,transparent);animation:grow .7s cubic-bezier(.2,.7,.2,1) both}
+.tallySeg{display:flex;align-items:center;justify-content:center;gap:5px;flex-shrink:0;padding:0 8px;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;color:var(--bp-ink);background:color-mix(in srgb,var(--side) 22%,var(--bp-panel));border:1px solid color-mix(in srgb,var(--side) 45%,transparent);animation:grow .7s cubic-bezier(.2,.7,.2,1) both}
 .tallySeg b{font-family:var(--bp-digits)}
 .tallySeg[data-side=for],.dot[data-side=for],.card[data-side=for],.badge[data-side=for],.row[data-side=for]{--side:var(--ok)}
 .tallySeg[data-side=against],.dot[data-side=against],.card[data-side=against],.badge[data-side=against],.row[data-side=against]{--side:var(--fail)}
@@ -54,3 +54,4 @@ a.chip:hover{color:var(--bp-bright);border-color:rgba(var(--bp-glow-rgb),.5)}
 .ends[data-rows]{position:relative;margin:4px 54px 0 140px}
 .oneLabel{position:absolute;transform:translateX(-50%);font-weight:700;color:var(--bp-muted)}
 @media(max-width:560px){.row{grid-template-columns:84px 1fr 36px;gap:6px}.ends[data-rows]{margin:4px 42px 0 90px}}
+.tally{overflow-x:auto;scrollbar-width:none}
