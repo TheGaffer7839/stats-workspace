@@ -3,6 +3,7 @@ import {useState} from "react";
 import {ChevronDown} from "lucide-react";
 import type {Next, Reading} from "@/lib/brain";
 import {AnswerCard, type AskState} from "./AskPanel";
+import {canShowNearby} from "./nearby";
 import Suggestions from "./Suggestions";
 import styles from "./earlier.module.css";
 
@@ -33,7 +34,7 @@ function Turn({turn, busy, onAsk, onOpen}: {turn: AskState; busy: boolean; onAsk
         onOffer={q => onAsk(q, previous)} onFollowUp={q => onAsk(q, previous)}
         onOpen={next => {setProblem(""); onOpen(next, turn.question).catch(e => setProblem(e instanceof Error ? e.message : "Could not open."));}}/>
       {problem && <p role="alert">{problem}</p>}
-      <Suggestions claim={turn.question} digging={busy || answer.status !== "answered" || answer.kind === "clarify" || Boolean(turn.reading?.blocking)} onDig={q => onAsk(q)}/>
+      <Suggestions claim={turn.question} digging={!canShowNearby(busy, answer, turn.reading?.blocking)} onDig={q => onAsk(q)}/>
     </div>}
   </article>;
 }

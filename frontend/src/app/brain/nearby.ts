@@ -6,3 +6,8 @@ export interface NearBy {
   change: string; over_time: boolean; points: SniffPoint[]; source: {title: string; url: string};
 }
 export interface Sniffed {state: "sniffing" | "waiting" | "done"; finds: number; suggestions: NearBy[]}
+
+/** Finishing a request can also mean a clarification, a handoff or a failed search. */
+export function canShowNearby(busy: boolean, answer?: {status: string; kind?: string} | null, blocking?: boolean) {
+  return !busy && answer?.status === "answered" && answer.kind !== "clarify" && !blocking;
+}
