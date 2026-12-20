@@ -24,9 +24,12 @@
 .badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:99px;font-size:11px;font-weight:650;color:var(--side);background:color-mix(in srgb,var(--side) 14%,transparent);white-space:nowrap}
 .chip{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:60%;padding:3px 8px;border-radius:7px;border:1px solid var(--bp-edge-hi);font-size:11px;color:var(--bp-muted);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 a.chip:hover{color:var(--bp-bright);border-color:rgba(var(--bp-glow-rgb),.5)}
-.figure{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.figure{display:flex;flex-direction:column;gap:3px}
 .big{font:700 26px/1.05 var(--bp-digits);letter-spacing:-.05em;color:var(--bp-ink);overflow-wrap:anywhere}
-.more{font:500 11px var(--bp-digits);color:var(--bp-faint)}
+.more{font:500 11px/1.4 var(--bp-digits);color:var(--bp-faint)}
+.what{font-size:12px;font-weight:620;color:var(--bp-ink)}
+.what em{font-style:normal;font-weight:500;color:var(--bp-muted)}
+.card[data-lead=sentence] .text{font-size:14px;line-height:1.5;font-weight:560;color:var(--bp-ink)}
 .bar{height:5px;border-radius:9px;background:color-mix(in srgb,var(--bp-muted) 20%,transparent);overflow:hidden}
 .bar i{display:block;height:100%;border-radius:9px;background:var(--side);animation:grow .8s cubic-bezier(.2,.7,.2,1) both}
 .text{margin:0;font-size:12.5px;line-height:1.45;color:var(--bp-muted)}

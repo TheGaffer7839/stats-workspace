@@ -5,6 +5,7 @@ import {Component, useState, useContext} from "react";
 import {Activity, ArrowRight, BarChart3, Calculator, ChartPie, ChartScatter, ListOrdered, Rows3, SlidersHorizontal, TrendingUp} from "lucide-react";
 import {ShapeView} from "@/components/advanced/ShapeViews";
 import type {ViewData} from "@/lib/advanced";
+import {headlineValue} from "@/lib/figureLabels";
 import styles from "./quickChart.module.css";
 
 type Track = {label:string;last:string;points:{x:number;y:number;display:string}[]};
@@ -60,7 +61,7 @@ function Special({c}:{c:Extra}) {
   if(c.kind==="box") return <>
     <div className={styles.box}><div style={{left:c.marks[1].position+"%",right:100-c.marks[3].position+"%"}}/>
       {c.marks.map((m,i)=><i key={i} style={{left:m.position+"%"}} title={m.label+" "+m.display}/>)}</div>
-    <div className={styles.range}>{c.marks.map(m=><span key={m.label}>{m.label}<br/><strong>{m.display}</strong></span>)}</div>
+    <div className={styles.range}>{c.marks.map((m,i)=><span key={i}>{m.label}<br/><strong>{m.display}</strong></span>)}</div>
   </>;
   if(c.kind==="donut") {
     return <div className={styles.ring}><svg viewBox="0 0 110 110" aria-label="Percentage breakdown" role="img">
@@ -133,7 +134,7 @@ function Plot({c}:{c:Display}) {
   });
   if("points" in c && "fit" in c) return <Cloud c={c}/>;
   if(c.kind==="histogram") return <>
-    <div className={styles.hist}>{c.bins.map(b=><div key={b.label} {...interactive(b.label,String(b.count))} style={{height:b.height+"%"}} data-hot={b.highlight}><span>{b.count}</span></div>)}</div>
+    <div className={styles.hist}>{c.bins.map((b,i)=><div key={i} {...interactive(b.label,String(b.count))} style={{height:b.height+"%"}} data-hot={b.highlight}><span>{b.count}</span></div>)}</div>
     <div className={styles.range}><span>{c.low}</span><b>Median interval</b><span>{c.high}</span></div>
   </>;
   if(c.kind==="steps") return <div className={styles.steps}>{c.steps.map((s,i)=><div key={i}><span>{s.name}</span><ArrowRight size={15}/><strong>{s.value}</strong></div>)}</div>;
@@ -166,10 +167,10 @@ function ChartBody({chart:c}:{chart:ChartData}) {
   const plot=choices[index]??c;
   const Icon=icons[plot.kind];
   return <section aria-label="Answer chart" className={styles.wrap} data-chart={plot.kind}>
-    <header><div><Icon size={19}/>{c.title}</div><div><small>{c.label}</small><strong>{c.value}</strong></div></header>
+    <header><div><Icon size={19}/>{c.title}</div>{headlineValue(c.value) && <div><small>{c.label}</small><strong>{headlineValue(c.value)}</strong></div>}</header>
     <div className={styles.why}>
       {choices.length>1?<div className={styles.kinds} role="group" aria-label="Chart type">
-        {choices.map((p,i)=>{const K=icons[p.kind];return <button key={p.kind} type="button" aria-pressed={i===index} onClick={()=>setIndex(i)}><K size={14}/>{names[p.kind]}</button>;})}
+        {choices.map((p,i)=>{const K=icons[p.kind];return <button key={p.kind+i} type="button" aria-pressed={i===index} onClick={()=>setIndex(i)}><K size={14}/>{names[p.kind]}</button>;})}
       </div>:<b>{names[plot.kind]}</b>}
       <span aria-live="polite">{plot.why}</span>
     </div>

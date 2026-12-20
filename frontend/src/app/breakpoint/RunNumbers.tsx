@@ -1,13 +1,15 @@
 "use client";
 
 import {useEffect, useState} from "react";
-import {Sigma, Sparkles} from "lucide-react";
+import {ChevronDown, Sigma, Sparkles} from "lucide-react";
+import RunChart, {type RunChartData} from "./RunChart";
 import styles from "./runNumbers.module.css";
 
 export interface DataTable {columns: string[]; rows: (string | number | null)[][]; records?: boolean}
 type Trust = "solid" | "thin" | "too_few";
 interface Offer {id: string; kind: string; label: string; why: string; n: number; data: Trust; data_note: string}
-interface Result {ok?: boolean; steps?: string[]; sentence: string; data?: Trust; data_note?: string; thin?: boolean; retry?: boolean}
+interface Result {ok?: boolean; steps?: string[]; sentence: string; data?: Trust; data_note?: string; thin?: boolean; retry?: boolean;
+  chart?: RunChartData | null; rounded?: boolean}
 interface Pick {key: string; label: string; source: string; run: () => Promise<Result>}
 
 // Offer ids describe the operation and its real arguments in this table.
@@ -25,6 +27,7 @@ function invitation(o: Offer) {
     even_split: "test for an even split across " + a,
     split: "compare the " + b + " split by " + a,
     share_trend: "track the share by " + a + " over time",
+    paired: "compare " + a + " and " + b + " across the measures",
   };
   return "Would you like to " + (actions[op] ?? "check “" + o.label + "”") + "?";
 }
@@ -50,7 +53,6 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
   const [picks, setPicks] = useState<(Pick & {trust: Trust; note: string; why: string})[] | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
   const tables = JSON.stringify(sources.map(s => s.table ?? null));
@@ -79,15 +81,9 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tables, share?.agree, share?.n]);
 
-  useEffect(() => {
-    if (!result?.steps || shown >= result.steps.length) return;
-    const t = window.setTimeout(() => setShown(k => k + 1), 420);
-    return () => window.clearTimeout(t);
-  }, [result, shown]);
-
   if (!picks?.length) return null;
   const go = async (p: Pick) => {
-    setActive(p.key); setResult(null); setShown(0); setBusy(true);
+    setActive(p.key); setResult(null); setBusy(true);
     try {setResult(await p.run());}
     catch (e) {
       // 503 = the analysis service did not answer in time; anything else = this test could not run on this data.
@@ -98,9 +94,9 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
     }
     finally {setBusy(false);}
   };
-  const done = result && (!result.steps || shown >= result.steps.length);
+  const done = result;
   return <section className={styles.run} data-testid="run-numbers">
-    <header><Sigma size={15}/><h4>{title}</h4><span>Pick one and watch Breakpoint work it out from the data it has.</span></header>
+    <header><Sigma size={15}/><h4>{title}</h4><span>Pick one: Breakpoint works it out from the data it has and draws the result.</span></header>
     <div className={styles.chips}>
       {(all ? picks : picks.slice(0, FIRST)).map((p, i) => <button key={p.key} type="button" className={styles.chip} style={{"--i": i} as React.CSSProperties}
         data-active={active === p.key || undefined} data-trust={p.trust} onClick={() => go(p)} disabled={busy} title={`${p.why} ${p.note}`.trim()}>
@@ -111,13 +107,18 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
     </div>
     {active && <div className={styles.work} aria-live="polite">
       {busy && <p className={styles.thinking}><span className={styles.beads} aria-hidden><i/><i/><i/></span>Calculating</p>}
-      {result?.steps && <ol>{result.steps.slice(0, shown).map((s, i) => <li key={i}>{s}</li>)}</ol>}
+      {done && result.chart && <div className={styles.picture}><RunChart chart={result.chart}/></div>}
       {done && (result.thin || (result.ok !== false && picks.find(p => p.key === active)?.trust === "thin")) &&
         <p className={styles.thinNote} role="note">Not much data on this one yet, so read this with care.</p>}
       {done && <div className={styles.answer} data-trust={result.thin ? "thin" : result.data}>
         <p><Sparkles size={14}/> {result.sentence}</p>
+        {result.rounded && <span className={styles.rounded} role="note">Rounded data</span>}
         {result.data && <small>{TRUST[result.data]}{result.data_note ? `: ${result.data_note}` : ""}</small>}
       </div>}
+      {done && !!result.steps?.length && <details className={styles.working}>
+        <summary>Show the working <ChevronDown size={13}/></summary>
+        <ol>{result.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+      </details>}
     </div>}
   </section>;
 }

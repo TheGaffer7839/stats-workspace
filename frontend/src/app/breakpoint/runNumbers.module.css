@@ -42,3 +42,11 @@
 @keyframes thin-in{from{opacity:0;transform:translateY(4px)}}
 @media(max-width:520px){.more{min-height:42px}}
 @media(prefers-reduced-motion:reduce){.run,.chip,.work li,.answer{animation:none}}
+.picture{padding:14px;border-radius:12px;background:var(--bp-panel);border:1px solid var(--bp-edge);animation:pop .35s cubic-bezier(.2,.8,.2,1) both}
+.rounded{align-self:start;padding:3px 9px;border-radius:99px;font:650 10.5px var(--bp-digits);letter-spacing:.04em;text-transform:uppercase;color:var(--bp-ink);background:color-mix(in srgb,var(--warn) 18%,var(--bp-panel));border:1px solid color-mix(in srgb,var(--warn) 45%,transparent)}
+.working summary{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 12px;border-radius:99px;border:1px solid var(--bp-edge);background:var(--bp-panel);color:var(--bp-muted);font-size:12px;font-weight:620;cursor:pointer;list-style:none}
+.working summary::-webkit-details-marker{display:none}
+.working summary:hover{color:var(--bp-accent);border-color:var(--bp-accent)}
+.working[open] summary svg{transform:rotate(180deg)}
+.working ol{margin-top:10px}
+@media(max-width:520px){.working summary{min-height:40px}}

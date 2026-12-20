@@ -31,6 +31,8 @@ import SourceChips from "../SourceChips";
 import FindingCards, {isFindingsTable} from "./FindingCards";
 import styles from "./ask.module.css";
 import RunNumbers, {type DataTable} from "@/app/breakpoint/RunNumbers";
+import Butterfly from "@/app/compare/Butterfly";
+import {matchedTable, pairedTable, thingsOf} from "@/lib/figureLabels";
 
 export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
 
@@ -248,6 +250,16 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
   // A list of research notes is evidence, never a sample of observations.
   const sample = !view && chart?.table && chartRows.length && rows === chartRows
     ? chart.table : answer.data ?? (answerRows.length && answer.kind !== "findings" ? table : null);
+  // "A vs B" across several measures: a matched table read from this answer's own sentences and data rows.
+  const named = (reading?.entities ?? []).filter(e => e.named).map(e => e.name);
+  const col = (t: {columns: string[]; rows: unknown[][]} | null | undefined, name: string) =>
+    t ? t.rows.map(r => String(r[t.columns.indexOf(name)] ?? "")) : [];
+  const found = view || ex ? null : matchedTable(thingsOf(question, named),
+    [answer.line, layers.headline, ...col(table, "finding"), ...col(answer.data, "quote")].filter(Boolean));
+  const pairRows = found ? found.rows.filter(r => found.things[0] in r.values && found.things[1] in r.values)
+    .map(r => ({measure: r.measure, unit: r.unit, a: r.values[found.things[0]], b: r.values[found.things[1]]})) : [];
+  const matched = pairRows.length >= 2 ? found : null;
+  const pairSource = matched ? {name: "the side-by-side table", table: pairedTable(matched) as DataTable} : null;
   const measures = ex ? observations(ex) : answer.kind === "compute" ? [] : rows;
   const labeled = chart?.title && measures[0]?.name === "value"
     ? [{...measures[0], name: chart.title}, ...measures.slice(1)] : measures;
@@ -255,7 +267,7 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
   const visual = explore
     ? <Explorer data={explore} chartKind={chart?.kind} analysis={answer.analysis}/>
     : chart && <QuickChart chart={chart}/>;
-  const shape = {chart: Boolean(chart || explore || measures.length || sample?.rows.length), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
+  const shape = {chart: Boolean(chart || explore || measures.length || sample?.rows.length || matched), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
   const link = (url?: string | null) => {
     if (!url) return null;
     try {const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password ? u.href : null;}
@@ -284,9 +296,11 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
         {view?.note && <p className={styles.small}>{view.note}</p>}
       </>,
       Visualization: <>
+        {matched ? <Butterfly things={[matched.things[0], matched.things[1]]} rows={pairRows}/> : <>
         {figureWithSeries && visual}
-        <ChartAdjust key={view?.line ?? "original"} measures={plotMeasures(chart, labeled)}>{figureWithSeries ? null : visual}</ChartAdjust>
-        {!view && sample && <RunNumbers sources={[{name: "this answer's data", table: sample as DataTable}]}/>}
+        <ChartAdjust key={view?.line ?? "original"} measures={plotMeasures(chart, labeled)}>{figureWithSeries ? null : visual}</ChartAdjust></>}
+        {!view && (sample || pairSource) && <RunNumbers sources={[...(pairSource ? [pairSource] : []),
+          ...(sample && !pairSource ? [{name: "this answer's data", table: sample as DataTable}] : [])]}/>}
       </>,
       Observations: table && (isFindingsTable(table) ? <FindingCards table={table} quotes={answer.quotes}/> : <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
