@@ -18,7 +18,7 @@ import pandas as pd
 from scipy import stats
 
 # Columns that describe where a value came from, never something to analyse.
-META = {"source", "quote", "url", "low", "high", "raw_value", "unit", "title", "text", "author", "link", "id"}
+META = {"post", "source", "quote", "url", "low", "high", "raw_value", "unit", "title", "text", "author", "link", "id"}
 TIME_NAMES = re.compile(r"^(year|date|day|month|week|season|period|time|when|posted_at|quarter)$", re.I)
 TOTAL_NAMES = re.compile(r"^(total|all|world|overall|sum|everyone)$", re.I)
 MAX_OFFERS = 6

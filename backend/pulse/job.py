@@ -84,6 +84,29 @@ def compute_shares(labels: list[str]) -> tuple[int, int, int, float]:
     return agree, disagree, n, share
 
 
+POST_COLUMNS = ["platform", "label", "posted_at", "likes", "comments", "reposts", "views", "post"]
+
+
+def post_row(p, label: str) -> list:
+    """A post as numbers. 'post' is a short one-way hash of its link, only to avoid counting it twice."""
+    key = hashlib.sha1(str(p.url or p.text).encode()).hexdigest()[:12]
+    return [p.platform, label, p.posted_at, p.likes, p.comments, p.reposts, p.views, key]
+
+
+def pool_posts(old: dict | None, claim: str, new_rows: list[list]) -> list[list]:
+    """Hold the read: for the same claim, posts already counted keep their label and new ones are added.
+    A different claim is a different question, so it starts fresh."""
+    if not old or old.get("claim") != claim:
+        return new_rows
+    table = old.get("posts") or {}
+    cols = table.get("columns") or []
+    if cols[:7] != POST_COLUMNS[:7]:
+        return new_rows
+    rows = [list(r[:7]) + [r[7] if len(r) > 7 else None] for r in table.get("rows") or [] if isinstance(r, list) and len(r) >= 7]
+    seen = {r[7] for r in rows if r[7]}
+    return rows + [r for r in new_rows if r[7] not in seen]
+
+
 def load_existing_topics(path: Path) -> dict:
     """topic -> entry from the current pulse.json; malformed file = empty."""
     try:
@@ -155,6 +178,7 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
     deadline = started + run_budget
     log = RunLog(log_file)
     pulse_file = Path(pulse_file) if pulse_file else PULSE_FILE
+    existing_before = load_existing_topics(pulse_file)
     trends_fn = trends_fn or trends_mod.fetch_trends
     brain_fn = brain_fn or brain_check.check
     base_url = os.environ.get("PULSE_BRAIN_URL", "http://127.0.0.1:8500")
@@ -295,6 +319,13 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
         if keep_all and n < MIN_N:
             log("keep.below-target", pick.topic[:40],
                 f"n {n} < {MIN_N}; kept with the real number")
+        # Every labelled post as numbers only, for Breakpoint's own analysis. Posts are input only: no text,
+        # author or link is kept. The same claim keeps every post counted before, so one run nudges the share.
+        rows = pool_posts(existing_before.get(pick.topic), claim.claim,
+                          [post_row(p, label) for p, label in zip(pool, labels) if label in ("agree", "disagree")])
+        agree, n = sum(1 for r in rows if r[1] == "agree"), len(rows)
+        share = agree / n if n else 0.0
+        platforms = sorted({r[0] for r in rows})
         kept_by_topic[pick.topic] = {
             "topic": pick.topic,
             "trend_source": pick.source,
@@ -304,11 +335,7 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
             "platforms": platforms,
             "question": claim.question,
             "answer_line": line,
-            # Every labelled post as numbers only, for Breakpoint's own analysis.
-            # Posts are input only: no text, author or link is kept.
-            "posts": {"columns": ["platform", "label", "posted_at", "likes", "comments", "reposts", "views"],
-                      "rows": [[p.platform, label, p.posted_at, p.likes, p.comments, p.reposts, p.views]
-                               for p, label in zip(pool, labels) if label in ("agree", "disagree")]},
+            "posts": {"columns": POST_COLUMNS, "rows": rows},
         }
 
     existing = load_existing_topics(pulse_file)

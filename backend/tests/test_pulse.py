@@ -450,3 +450,16 @@ def test_pick_instruction_has_no_seeded_subjects():
         assert banned not in tm.PICK_INSTRUCTION.lower()
         assert banned not in tm.CLAIM_INSTRUCTION.lower()
         assert banned not in tm.LABEL_INSTRUCTION.lower()
+
+
+def test_pool_posts_holds_old_labels_and_adds_new_ones():
+    from pulse.job import POST_COLUMNS, pool_posts
+    old = {"claim": "c", "posts": {"columns": POST_COLUMNS,
+                                   "rows": [["x", "agree", "", 1, 0, 0, 0, "a1"], ["x", "agree", "", 2, 0, 0, 0, "b2"]]}}
+    new = [["x", "disagree", "", 1, 0, 0, 0, "a1"], ["reddit", "disagree", "", 5, 0, 0, 0, "c3"]]
+    rows = pool_posts(old, "c", new)
+    assert [r[7] for r in rows] == ["a1", "b2", "c3"]
+    assert rows[0][1] == "agree"  # a post already counted keeps its label
+    assert pool_posts(old, "another claim", new) == new  # a different claim starts fresh
+    legacy = {"claim": "c", "posts": {"columns": POST_COLUMNS[:7], "rows": [["x", "agree", "", 1, 0, 0, 0]]}}
+    assert len(pool_posts(legacy, "c", new)) == 3  # older rows without an id are kept
