@@ -45,6 +45,18 @@
 .ctaGhost{border:1px solid #d9dce6;background:white;border-radius:9px;padding:9px 14px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer}
 .ctaGhost:hover{color:var(--ink);border-color:var(--ink)}
 
+.liveExamples{margin-top:clamp(28px,4vw,48px)}
+.liveExamples+.cases{margin-top:32px}
+.liveCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.liveCards a{display:flex;align-items:center;gap:13px;border:1px solid var(--line);border-radius:13px;background:#fff;padding:15px;transition:border-color .15s,box-shadow .15s}
+.liveCards a:hover{border-color:#a69cec;box-shadow:0 4px 18px #27233e0a}
+.liveCards a>div{flex:1;min-width:0}
+.liveCards a>svg{flex:none;color:var(--accent)}
+.liveCards strong,.liveCards small{display:block}
+.liveCards strong{font-size:13.5px;font-weight:640;line-height:1.4}
+.liveCards small{font-size:12px;color:var(--muted);margin-top:3px}
+.liveCards .cardIcon{flex:none}
+@media(max-width:640px){.liveCards{grid-template-columns:1fr}}
 
 .askHint{font-size:12px;color:var(--muted);padding:7px 8px}
 @media(max-width:550px){.askHint{padding:3px 2px;text-align:center}}
@@ -78,12 +90,3 @@
 @keyframes workspace-in{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
 @media(max-width:900px){.activeWorkspace{grid-template-columns:1fr;gap:18px}.activeWorkspace .hero{position:static}.activeWorkspace .trust{display:none}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:550px){.cards{grid-template-columns:1fr}.cardBox p{min-height:0}.activeWorkspace .formBottom{flex-direction:row}.activeWorkspace .askHint{display:none}.activeBody{padding-top:20px}}
-
-/* Analysis lab: explain before the click that it is a separate tool. */
-.labTip{position:relative;display:flex}
-.tip{position:absolute;right:0;top:calc(100% + 12px);width:258px;padding:12px 14px;border-radius:13px;background:#242638;color:#e9e9f2;font-size:12px;font-weight:500;line-height:1.5;
-  box-shadow:0 14px 34px -10px #1b1c2c66;opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity .18s ease,transform .22s cubic-bezier(.2,.8,.2,1);z-index:20}
-.tip b{display:block;color:#fff;font-weight:650;margin-bottom:2px}
-.tip::before{content:"";position:absolute;right:22px;top:-5px;width:10px;height:10px;background:#242638;transform:rotate(45deg);border-radius:2px}
-.labTip:hover .tip,.labTip:focus-within .tip{opacity:1;transform:none;transition-delay:.12s}
-.cases .more{margin-top:28px;justify-content:center}
