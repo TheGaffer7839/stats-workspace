@@ -1,5 +1,5 @@
 "use client";
-import {createContext, useContext, useEffect, useState, type ReactNode} from "react";
+import {Children, createContext, useContext, useEffect, useState, type ReactNode} from "react";
 import {createLibrary, defineComponent, Renderer} from "@openuidev/react-lang";
 import {parseMessage} from "@openuidev/lang-core";
 import {z} from "zod/v4";
@@ -13,7 +13,7 @@ const leaf = (name: Instrument) => defineComponent({name, description: descripti
 const Headline = leaf("Headline"), Visualization = leaf("Visualization"), Observations = leaf("Observations"), Evidence = leaf("Evidence"), Limitations = leaf("Limitations");
 const Report = defineComponent({name: "AnswerReport", description: "Arrange the available instruments without writing any data.",
   props: z.object({children: z.array(z.union([Headline.ref, Visualization.ref, Observations.ref, Evidence.ref, Limitations.ref]))}),
-  component: ({props, renderNode}) => <div data-testid="openui-answer">{renderNode(props.children)}</div>});
+  component: ({props, renderNode}) => <div data-testid="openui-answer">{Children.toArray(renderNode(props.children))}</div>});
 const library = createLibrary({root: "AnswerReport", components: [Report, Headline, Visualization, Observations, Evidence, Limitations]});
 
 /** The complete answer is rendered immediately. Optional composition cannot delay or remove it. */
