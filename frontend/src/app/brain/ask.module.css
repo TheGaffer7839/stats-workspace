@@ -174,7 +174,7 @@
 .monidStrip:hover{background:color-mix(in srgb,var(--ok) 9%,var(--bp-panel))}
 .monidLeft{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .monidLeft svg{color:var(--ok);flex:none}
-.monidLeft b{font-weight:660;color:var(--ink)}
+.monidLeft b{font-family:var(--font-geist-sans),system-ui,sans-serif;letter-spacing:0;font-weight:660;color:var(--ink)}
 .monidMeta{font:560 12px var(--bp-digits);color:var(--muted)}
 .monidAction{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:620;color:var(--accent);white-space:nowrap}
 .monidStrip[aria-expanded=true] .monidAction svg{transform:rotate(180deg)}
