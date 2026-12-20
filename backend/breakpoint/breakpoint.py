@@ -21,7 +21,7 @@ from scipy import stats
 META = {"source", "quote", "url", "low", "high", "raw_value", "unit", "title", "text", "author", "link", "id"}
 TIME_NAMES = re.compile(r"^(year|date|day|month|week|season|period|time|when|posted_at|quarter)$", re.I)
 TOTAL_NAMES = re.compile(r"^(total|all|world|overall|sum|everyone)$", re.I)
-MAX_OFFERS = 10
+MAX_OFFERS = 6
 
 # How much data each kind of test needs: (fewest to run at all, enough to call it solid).
 NEED = {
@@ -65,6 +65,7 @@ class Table:
     numeric: list[str] = field(default_factory=list)
     groups: list[str] = field(default_factory=list)
     unit: str = ""
+    records: bool = False
 
 
 def read(table: dict) -> Table:
@@ -72,7 +73,7 @@ def read(table: dict) -> Table:
     rows = [r for r in table.get("rows") or [] if isinstance(r, (list, tuple)) and len(r) == len(cols)]
     df = pd.DataFrame(rows, columns=cols)
     units = df["unit"].dropna().astype(str).unique() if "unit" in df else []
-    t = Table(df=df, unit=str(units[0]) if len(units) == 1 else "")
+    t = Table(df=df, unit=str(units[0]) if len(units) == 1 else "", records=bool(table.get("records")))
     for c in cols:
         if c.lower() in META or df[c].isna().all():
             continue
@@ -138,7 +139,7 @@ def offers(table: dict) -> dict:
 
     # Records (posts, sales, events) repeat the same time many times; a series has about one value per time and thing.
     per_time = len(t.df) / max(1, t.df[t.time].nunique() * max(1, len(list(_series(t, t.numeric[0]))))) if t.time and t.numeric else 0
-    records = per_time > 1.5
+    records = t.records or per_time > 1.5
     for v in t.numeric:
         if t.time and not records:
             for g, sub in _series(t, v):
@@ -154,9 +155,13 @@ def offers(table: dict) -> dict:
             sizes = t.df.groupby(g)[v].apply(lambda s: s.map(_num).notna().sum())
             k = int((sizes > 0).sum())
             if k == 2:
-                add(f"two_groups|{v}|{g}", "comparing groups", f"Is {v} really different between the two {g} groups?",
-                    "Welch t-test, or Mann-Whitney when the values are lopsided, plus how big the gap is.",
-                    int(sizes.min()), "two_groups")
+                a, b = [short(x) for x in sizes[sizes > 0].index[:2]]
+                single = int(sizes.min()) == 1
+                add(f"two_groups|{v}|{g}", "comparing groups",
+                    f"How far apart are {a} and {b}?" if single else f"Do {a} and {b} really differ in {short(v)}?",
+                    "One figure each: the gap and the ratio. More figures would allow a test." if single
+                    else "Welch t-test, or Mann-Whitney when the values are lopsided, plus how big the gap is.",
+                    max(2, int(sizes.min())) if single else int(sizes.min()), "two_groups")
             elif 3 <= k <= 12 and sizes.max() >= 2:
                 add(f"many_groups|{v}|{g}", "comparing groups", f"Does {v} really differ across {g}?",
                     "ANOVA, or Kruskal-Wallis when the values are lopsided.", int(sizes[sizes > 0].min()), "many_groups")
@@ -181,17 +186,34 @@ def offers(table: dict) -> dict:
                 "Chi-square and G-square against an even split.", n, "even_split")
         for b in t.groups[i + 1:]:
             n = int((t.df[a].notna() & t.df[b].notna()).sum())
-            add(f"split|{a}|{b}", "split", f"Does {b} split differently by {a}?",
+            lv = sorted(t.df[b].dropna().astype(str).unique())
+            what = "/".join(lv) if len(lv) == 2 else b
+            add(f"split|{a}|{b}", "split", f"Does the {what} split differ by {a}?",
                 "Chi-square and G-square on the counts, Fisher's exact test when they are small.", n, "split")
     if t.time:
         for g in t.groups:
             if t.df[g].nunique() == 2:
                 n = int(t.df[[t.time, g]].dropna().shape[0])
-                add(f"share_trend|{g}", "over time", f"Is the {g} share shifting over time?",
+                lv = sorted(t.df[g].dropna().astype(str).unique())
+                add(f"share_trend|{g}", "over time", f"Is the {'/'.join(lv)} share shifting over time?",
                     "The share for each period and a trend test on it.", n, "trend")
     order = {"solid": 0, "thin": 1, "too_few": 2}
-    out.sort(key=lambda o: order[o["data"]])
-    return {"columns": {"time": t.time, "numbers": t.numeric, "groups": t.groups}, "offers": out[:MAX_OFFERS]}
+    usable = [o for o in out if o["data"] != "too_few"] or sorted(out, key=lambda o: o["n"], reverse=True)[:1]
+    usable.sort(key=lambda o: order[o["data"]])
+    picked, kinds, seen = [], {}, set()
+    for o in usable:  # round-robin over kinds of test, so one kind can't crowd out the rest
+        o["_r"] = kinds.get(o["id"].split("|")[0], 0)
+        kinds[o["id"].split("|")[0]] = o["_r"] + 1
+    for o in sorted(usable, key=lambda o: (o["_r"], order[o["data"]])):
+        if o["label"] not in seen:
+            seen.add(o["label"])
+            picked.append({k: v for k, v in o.items() if k != "_r"})
+    return {"columns": {"time": t.time, "numbers": t.numeric, "groups": t.groups}, "offers": picked[:MAX_OFFERS]}
+
+
+def short(x, n: int = 48) -> str:
+    x = str(x)
+    return x if len(x) <= n else x[:n - 1].rstrip() + "…"
 
 
 def _series(t: Table, v: str):
@@ -327,8 +349,9 @@ def r_two_groups(t, v, g):
              f"{nb}: {len(b)} values, average {fmt(b.mean())}, middle {fmt(np.median(b))}"]
     if n < 2:
         ratio = a.mean() / b.mean() if b.mean() else float("nan")
-        return _result("two_groups", n, steps + [f"Ratio: {fmt(ratio)}"],
-                       f"{na} is {fmt(a.mean())} and {nb} is {fmt(b.mean())} ({fmt(ratio)} times). One value on a side can't be tested.")
+        return _result("two_groups", 2, steps + [f"Gap: {fmt(a.mean() - b.mean())}", f"Ratio: {fmt(ratio)} times"],
+                       f"{na} is {fmt(a.mean())} and {nb} is {fmt(b.mean())}, {fmt(ratio)} times as much. "
+                       "With one figure each this is the gap, not a test.", data="thin")
     lop = _lopsided(a, b)
     if lop:
         r = stats.mannwhitneyu(a, b)

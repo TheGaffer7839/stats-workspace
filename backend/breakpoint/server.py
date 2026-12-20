@@ -17,6 +17,7 @@ MAX_ROWS = 5000
 class Table(BaseModel):
     columns: list[str] = Field(max_length=40)
     rows: list[list[Any]] = Field(max_length=MAX_ROWS)
+    records: bool = False  # one row per post, sale or event, not a series
 
 
 class RunBody(BaseModel):

@@ -4,7 +4,7 @@ import {useEffect, useState} from "react";
 import {Sigma, Sparkles} from "lucide-react";
 import styles from "./runNumbers.module.css";
 
-export interface DataTable {columns: string[]; rows: (string | number | null)[][]}
+export interface DataTable {columns: string[]; rows: (string | number | null)[][]; records?: boolean}
 type Trust = "solid" | "thin" | "too_few";
 interface Offer {id: string; kind: string; label: string; why: string; n: number; data: Trust; data_note: string}
 interface Result {ok?: boolean; steps?: string[]; sentence: string; data?: Trust; data_note?: string}

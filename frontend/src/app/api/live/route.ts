@@ -21,7 +21,7 @@ function posts(value: unknown): DataTable | null {
     if (k < 3) return typeof v === "string" && v.length <= 40 ? v : null;
     return typeof v === "number" && Number.isFinite(v) ? v : null;
   }));
-  return rows.length ? {columns: POST_COLUMNS, rows} : null;
+  return rows.length ? {columns: POST_COLUMNS, rows, records: true} : null;
 }
 
 /** Trending topics plus what the dig found. Only named fields pass through, so post text can never leak. */
