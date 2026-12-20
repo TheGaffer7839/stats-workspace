@@ -16,9 +16,10 @@ export default function DigConsole({state}: {state: AskState}) {
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, [state.busy]);
-  const started = Math.min(...ORDER.map(s => state.steps[s]?.at ?? Infinity));
+  const startOf = (s: StepName) => state.steps[s]?.start ?? state.steps[s]?.at;
+  const started = Math.min(...ORDER.map(s => startOf(s) ?? Infinity));
   if (!Number.isFinite(started)) return null;
-  const nextAt = (i: number) => ORDER.slice(i + 1).map(s => state.steps[s]?.at).find(Boolean);
+  const finishOf = (s: StepName) => { const e = state.steps[s]; return e && e.state !== "active" ? e.at : undefined; };
   const need = state.need;
   const hosts = [...new Set([...(state.source?.web?.candidates ?? []).map(c => host(c.url)),
     ...((state.answer as {references?: {url?: string}[]} | null)?.references ?? []).map(r => host(r.url ?? ""))].filter(Boolean))].slice(0, 6);
@@ -26,14 +27,15 @@ export default function DigConsole({state}: {state: AskState}) {
   return <aside className={styles.console + (state.busy ? " bp-scan" : "")} aria-label="What the dig is doing">
     <div className={styles.head}>{state.busy ? <span className="bp-live-dot" aria-hidden/> : <Check size={12}/>}
       <b>{state.busy ? "Dig running" : "Dig finished"}</b><time>{((end - started) / 1000).toFixed(1)}s</time></div>
-    <ol className={styles.steps}>{ORDER.map((name, i) => {
+    <ol className={styles.steps}>{ORDER.map(name => {
       const e = state.steps[name];
       const st = e?.state ?? "waiting";
-      const stop = st === "active" ? now : nextAt(i) ?? (st === "done" ? end : undefined);
+      const begin = startOf(name);
+      const stop = st === "active" ? now : finishOf(name);
       return <li key={name} data-state={st}>
         <span className={styles.mark}>{st === "done" ? <Check size={11}/> : st === "error" || st === "stopped" ? <X size={11}/> : <i/>}</span>
         <span>{e?.label ?? STEP_LABELS[name]}</span>
-        <time>{e && stop ? ((stop - e.at) / 1000).toFixed(1) + "s" : "--"}</time></li>;
+        <time>{begin !== undefined && stop ? (Math.max(0, stop - begin) / 1000).toFixed(1) + "s" : "--"}</time></li>;
     })}</ol>
     {need && <dl className={styles.need}>
       <dt>Looking for</dt><dd>{need.measure}{need.unit ? ` (${need.unit})` : ""}</dd>

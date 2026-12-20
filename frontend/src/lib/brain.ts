@@ -75,7 +75,7 @@ export type BrainAnswer =
 
 export type StepName = "interpret" | "source" | "answer" | "open";
 export type StepState = "active" | "done" | "error" | "stopped";
-export interface StepEvent {step: StepName; state: StepState; label: string; detail?: string; at: number}
+export interface StepEvent {step: StepName; state: StepState; label: string; detail?: string; at: number; /** when the step first went active */ start?: number}
 export const STEP_EVENT = "breakpoint:step";
 export const STEP_LABELS: Record<StepName, string> = {
   interpret: "Understanding the question",

@@ -91,7 +91,7 @@ export function useAsk() {
     const update = (fn: (s: AskState) => AskState) => {if (current()) setState(fn);};
     const onStep = (e: StepEvent) => {
       if (e.state === "active") lifetime.startStage(e.step);
-      update(s => ({...s, steps: {...s.steps, [e.step]: e}}));
+      update(s => ({...s, steps: {...s.steps, [e.step]: {...e, start: s.steps[e.step]?.start ?? e.at}}}));
     };
     const before = latest.current;
     setPast(all => [...(before.answer && before.question !== r.question ? [before] : []),
