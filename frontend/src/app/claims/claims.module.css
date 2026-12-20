@@ -3,7 +3,7 @@
 .head h2{margin:0;font-size:23px;font-weight:680;letter-spacing:-.045em}
 .head p{margin:3px 0 0;font-size:13px;color:var(--muted)}
 .modes{display:flex;gap:2px;padding:3px;background:var(--bp-panel);border-radius:11px}
-.modes button{display:flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:620;padding:6px 11px;border-radius:8px;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
+.modes button{display:flex;align-items:center;gap:6px;min-height:34px;border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:620;padding:6px 11px;border-radius:8px;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
 .modes button[aria-pressed=true]{background:var(--bp-panel-3);color:var(--ink);box-shadow:0 1px 3px color-mix(in srgb,var(--bp-ink) 10%,transparent)}
 
 /* ---------- a card ---------- */
@@ -37,9 +37,9 @@
 .backCard{pointer-events:none}
 .backCard .claim,.backCard .cta,.backCard .cardTop{opacity:.35}
 .nav{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:var(--bp-panel);color:var(--ink);cursor:pointer;box-shadow:0 2px 8px color-mix(in srgb,var(--bp-ink) 5%,transparent);transition:border-color .2s,color .2s,transform .2s}
-.nav:hover{border-color:var(--bp-edge);color:var(--accent);transform:scale(1.06)}
+.nav:hover{border-color:var(--bp-accent);color:var(--accent);transform:scale(1.06)}
 .deckFoot{grid-column:1/-1;display:flex;align-items:baseline;justify-content:center;gap:14px;margin-top:22px}
-.count{font-size:13px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.count{font:700 13px var(--bp-digits);color:var(--ink);font-variant-numeric:tabular-nums}
 .count i{font-style:normal;font-weight:550;color:var(--bp-faint)}
 .hint{font-size:12px;color:var(--muted)}
 
@@ -49,7 +49,7 @@
 .drift{display:flex;gap:16px;overflow-x:auto;padding:14px clamp(18px,4vw,50px) 26px;scrollbar-width:none}
 .drift::-webkit-scrollbar{display:none}
 .driftCard{flex:0 0 clamp(250px,26vw,300px);height:190px;transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
-.driftCard:not(:disabled):hover{transform:translateY(-5px)}
+.driftCard:not(:disabled):hover{border-color:var(--deep)}
 .driftCard .claim{font-size:19px}
 
 @media(max-width:640px){
@@ -60,3 +60,4 @@
   .deckFoot{flex-direction:column;align-items:center;gap:2px}
 }
 @media(prefers-reduced-motion:reduce){.glow{animation:none}.deck .card{transition:opacity .2s}}
+@media(max-width:550px){.modes button{min-height:40px;padding:6px 14px}}

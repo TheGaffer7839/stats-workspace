@@ -26,7 +26,7 @@
 
 .people{display:flex;align-items:center;gap:18px}
 .people p{flex:none;margin:0;font-size:13px;color:var(--muted)}
-.people b{display:block;font:700 44px/1.05 var(--bp-digits);letter-spacing:-.07em;color:var(--ink);text-shadow:0 0 24px rgba(var(--bp-glow-rgb),.35)}
+.people b{display:block;font:700 42px/1.05 var(--bp-digits);letter-spacing:-.06em;color:var(--ink)}
 .crowd{flex:1;min-width:0;max-width:330px;height:auto;overflow:visible}
 .crowd text{font-size:11px;fill:var(--muted)}
 .seat{transform:translate(var(--sx),var(--sy));transition:transform 1.9s cubic-bezier(.3,.9,.25,1);transition-delay:var(--delay)}
@@ -48,7 +48,7 @@
 .more a{color:var(--deep);overflow-wrap:anywhere}
 .more a:hover{text-decoration:underline}
 .more svg{display:inline}
-.toggle{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0;border:0;background:transparent;color:var(--deep);font-size:12.5px;font-weight:650;cursor:pointer}
+.toggle{display:inline-flex;align-items:center;gap:5px;min-height:38px;padding:0;border:0;background:transparent;color:var(--deep);font-size:12.5px;font-weight:650;cursor:pointer}
 .toggle svg{transition:transform .3s cubic-bezier(.2,.8,.2,1)}
 .toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 
@@ -56,17 +56,19 @@
 .dots i{width:5px;height:5px;border-radius:50%;background:var(--deep);animation:hop 1.2s ease-in-out infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
 @keyframes hop{0%,60%,100%{transform:none;opacity:.45}30%{transform:translateY(-4px);opacity:1}}
-.ghost{height:420px;border-radius:26px;background:linear-gradient(100deg,var(--bp-wash) 30%,var(--bp-wash) 50%,var(--bp-wash) 70%);background-size:220% 100%;animation:sheen 1.8s linear infinite}
+.ghost{position:relative;overflow:hidden;height:400px;border-radius:26px;background:var(--bp-panel-2);border:1px solid var(--bp-edge)}
+.ghost::after{content:"";position:absolute;inset:0;width:45%;background:rgba(var(--bp-rgb),.07);transform:skewX(-18deg);animation:bp-shimmer 1.6s ease-in-out infinite;pointer-events:none}
 @keyframes sheen{from{background-position:120% 0}to{background-position:-100% 0}}
 
-@media(max-width:480px){.topic{padding:20px}.people{flex-direction:column-reverse;align-items:start;gap:8px}.crowd{width:100%}.people b{display:inline;font-size:34px}}
+@media(max-width:480px){.topic{padding:20px}.people{flex-direction:column-reverse;align-items:start;gap:8px}.crowd{width:100%}.people b{display:inline;font-size:34px;margin-right:7px}.toggle{min-height:42px}}
 @media(prefers-reduced-motion:reduce){.topic{opacity:1;transform:none}.seat{transform:translate(var(--x),var(--y))}}
 .held{margin:0;padding:7px 11px;border-radius:12px;background:var(--bp-glass);font-size:12px;line-height:1.45;color:var(--muted)}
 
 .topics .topic h3 a::after{content:"";position:absolute;inset:0;z-index:2}
 .topics .topic h3 svg{display:inline;color:var(--accent)}
-.topics .topic:hover,.topics .topic:focus-within{border-color:var(--accent);transform:translateY(-3px)}
-.back{display:flex;align-items:center;gap:6px;font-weight:600}
+.topics .topic:hover,.topics .topic:focus-within{border-color:var(--deep)}
+.back{display:inline-flex;align-items:center;gap:6px;min-height:38px;font-weight:600;color:var(--muted)}
+.back:hover{color:var(--accent)}
 .detail{max-width:880px;padding:clamp(14px,4vw,42px) 14px;margin:auto}
 .detail .topic{background:var(--bp-panel);gap:22px;animation:arrive .4s ease}
 .detail h1{font-weight:680;font-size:clamp(24px,4vw,38px);line-height:1.14;letter-spacing:-.045em;text-wrap:balance}

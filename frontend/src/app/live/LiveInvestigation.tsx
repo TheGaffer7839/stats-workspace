@@ -114,8 +114,8 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
       “{topic.claim}” <ArrowUpRight size={18}/></Link></h3>}
     <div className={styles.people}>
       <Crowd agree={topic.agree} n={topic.n}/>
-      <p><b>{share}%</b> {topic.agree} of {topic.n} agree
-        {open && <><br/><b>{100 - share}%</b> {topic.n - topic.agree} disagree</>}</p>
+      <p><b>{share}%</b> {topic.agree} of {topic.n} posts agree
+        {open && <><br/><b>{100 - share}%</b> {topic.n - topic.agree} posts disagree</>}</p>
     </div>
     <div className={styles.verdict} aria-live="polite">
       {verdict && Icon ? <><span className={styles.pill}><Icon size={14}/> {verdict.label}</span>
