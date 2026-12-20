@@ -90,17 +90,24 @@ export default function FindingCards({table, quotes}: {table: Table; quotes?: Qu
     {groups.map(([unit, v]) => <figure key={unit} className={styles.strip}>
       <figcaption>{unit === RATIO_UNIT ? <>Ratios reported by {v.length} sources <span>· 1 means no difference · lines show each range</span></>
         : <>Figures in <b>{unit}</b> across {v.length} sources</>}</figcaption>
-      <div className={styles.axis} data-rows={unit === RATIO_UNIT || undefined} style={unit === RATIO_UNIT ? {height: 18 + v.length * 16} : undefined}>
-        {unit === RATIO_UNIT && <span className={styles.one} style={{left: pos(unit, 1) + "%"}}><small>1</small></span>}
-        {unit === RATIO_UNIT ? v.map(({card, fig, range}, i) => <span key={card.i} className={styles.row} data-side={card.side}
-          style={{top: 10 + i * 16, "--i": i} as React.CSSProperties} title={`${fig.text}${range ? ` (${range[0]}–${range[1]})` : ""} · ${card.source}`}>
-          {range && <span className={styles.whisker} style={{left: pos(unit, range[0]) + "%", width: pos(unit, range[1]) - pos(unit, range[0]) + "%"}}/>}
-          <span className={styles.tick} style={{left: pos(unit, fig.value) + "%"}}/>
-        </span>) : v.map(({card, fig}, i) => <span key={card.i} className={styles.dot} data-side={card.side}
+      {unit === RATIO_UNIT ? <div className={styles.rows}>{v.map(({card, fig, range}, i) =>
+        <div key={card.i} className={styles.row} data-side={card.side} style={{"--i": i} as React.CSSProperties}
+          title={`${fig.text}${range ? ` (${range[0]}–${range[1]})` : ""} · ${card.source}`}>
+          <span className={styles.rowLabel}>{card.url ? host(card.url) : short(card.source, 22)}</span>
+          <span className={styles.track}>
+            <span className={styles.one} style={{left: pos(unit, 1) + "%"}}/>
+            {range && <span className={styles.whisker} style={{left: pos(unit, range[0]) + "%", width: pos(unit, range[1]) - pos(unit, range[0]) + "%"}}/>}
+            <span className={styles.tick} style={{left: pos(unit, fig.value) + "%"}}/>
+          </span>
+          <b className={styles.rowValue}>{fig.value}</b>
+        </div>)}</div>
+      : <div className={styles.axis}>
+        {v.map(({card, fig}, i) => <span key={card.i} className={styles.dot} data-side={card.side}
           style={{left: pos(unit, fig.value) + "%", "--i": i} as React.CSSProperties} title={`${fig.text} · ${card.source}`}>
           <i/><small style={{top: i % 2 ? 16 : -22}}>{fig.text.length > 14 ? fig.value.toLocaleString() + (unit === "%" ? "%" : "") : fig.text}</small></span>)}
-      </div>
-      <div className={styles.ends}><span>{scale.get(unit)!.min.toLocaleString()}</span><span>{scale.get(unit)!.max.toLocaleString()}</span></div>
+      </div>}
+      <div className={styles.ends} data-rows={unit === RATIO_UNIT || undefined}><span>{scale.get(unit)!.min.toLocaleString()}</span>
+        {unit === RATIO_UNIT && <span className={styles.oneLabel} style={{left: pos(unit, 1) + "%"}}>1</span>}<span>{scale.get(unit)!.max.toLocaleString()}</span></div>
     </figure>)}
     <div className={styles.cards}>{cards.map((k, n) => {
       const main = k.figs.find(f => Number.isFinite(f.value)) ?? k.figs[0];

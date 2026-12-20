@@ -42,9 +42,15 @@ a.chip:hover{color:var(--bp-bright);border-color:rgba(var(--bp-glow-rgb),.5)}
 @keyframes in{from{opacity:0;transform:translateY(6px)}}
 @media(prefers-reduced-motion:reduce){.tallySeg,.dot,.card,.bar i{animation:none}}
 .strip figcaption span{color:var(--bp-faint)}
-.axis[data-rows]::before{display:none}
-.one{position:absolute;top:0;bottom:0;width:0;border-left:1.5px dashed var(--bp-muted)}
-.one small{position:absolute;bottom:-17px;left:-3px;font:600 10px var(--bp-digits);color:var(--bp-muted)}
-.row{position:absolute;left:0;right:0;height:10px;animation:in .45s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 60ms)}
 .whisker{position:absolute;top:4px;height:2px;border-radius:2px;background:color-mix(in srgb,var(--side) 70%,transparent)}
 .tick{position:absolute;top:0;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--side);box-shadow:0 0 0 2px var(--bp-panel-2),0 0 10px color-mix(in srgb,var(--side) 60%,transparent)}
+.rows{display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:130px 1fr 44px;align-items:center;gap:10px;height:22px;animation:in .45s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 60ms)}
+.rowLabel{font-size:11px;color:var(--bp-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.rowValue{font:650 11.5px var(--bp-digits);color:var(--bp-ink)}
+.track{position:relative;height:100%;background:linear-gradient(transparent 49%,color-mix(in srgb,var(--bp-muted) 16%,transparent) 49% 51%,transparent 51%)}
+.one{position:absolute;top:0;bottom:0;border-left:1.5px dashed var(--bp-muted)}
+.row .whisker{top:10px}.row .tick{top:6px}
+.ends[data-rows]{position:relative;margin:4px 54px 0 140px}
+.oneLabel{position:absolute;transform:translateX(-50%);font-weight:700;color:var(--bp-muted)}
+@media(max-width:560px){.row{grid-template-columns:84px 1fr 36px;gap:6px}.ends[data-rows]{margin:4px 42px 0 90px}}

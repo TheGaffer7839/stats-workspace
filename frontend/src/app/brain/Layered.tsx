@@ -128,6 +128,6 @@ export function Notes({items}: {items: string[]}) {
 
 /** Figures inside a sentence ("r = -0.73", "45%", "136 places") set in the number font so they read at a glance. */
 export function Figures({text}: {text: string}) {
-  const parts = text.split(/((?:[rp]\s*[=<>]\s*)?[-−+]?\$?\d[\d,]*(?:\.\d+)?\s?(?:%|percent|pp|x\b)?)/g);
+  const parts = text.split(/((?:[rp]\s*[=<>]\s*)?[-−+]?\$?\d[\d,]*(?:\.\d+)?(?:\s?(?:%|percent|pp)|x\b)?)/g);
   return <>{parts.map((p, i) => i % 2 ? <span key={i} className={styles.fig}>{p}</span> : p)}</>;
 }
