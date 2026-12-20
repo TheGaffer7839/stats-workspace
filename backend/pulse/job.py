@@ -304,6 +304,11 @@ def main(*, trends_fn=None, fetch_fn=None, llm=None, brain_fn=None,
             "platforms": platforms,
             "question": claim.question,
             "answer_line": line,
+            # Every labelled post as numbers only, for Breakpoint's own analysis.
+            # Posts are input only: no text, author or link is kept.
+            "posts": {"columns": ["platform", "label", "posted_at", "likes", "comments", "reposts", "views"],
+                      "rows": [[p.platform, label, p.posted_at, p.likes, p.comments, p.reposts, p.views]
+                               for p, label in zip(pool, labels) if label in ("agree", "disagree")]},
         }
 
     existing = load_existing_topics(pulse_file)

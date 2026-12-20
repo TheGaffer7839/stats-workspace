@@ -127,8 +127,10 @@ def test_pipeline_keeps_two_topics_with_correct_schema(tmp_path):
     assert len(doc["topics"]) == 2
     for topic in doc["topics"]:
         assert set(topic) == {"topic", "trend_source", "claim", "share_agree",
-                              "n", "platforms", "question", "answer_line"}
+                              "n", "platforms", "question", "answer_line", "posts"}
         assert topic["n"] == 60
+        assert len(topic["posts"]["rows"]) == 60
+        assert not {"text", "author", "url"} & set(topic["posts"]["columns"])
         assert topic["share_agree"] == pytest.approx(round(40 / 60, 4))
         assert topic["platforms"] == ["x"]
         assert topic["trend_source"] in ("x-trends", "threads-trending")
