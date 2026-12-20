@@ -3,9 +3,10 @@
 // THIS answer (server-side, from the partner's Adjust logic); each change is a step, Python
 // recomputes the sentence, undo drops the last step. Calculations let the person edit their numbers.
 import {useEffect, useMemo, useRef, useState} from "react";
-import {Check, LoaderCircle, RotateCcw, SlidersHorizontal, Undo2, X} from "lucide-react";
+import {Check, LoaderCircle, RotateCcw, SlidersHorizontal, Undo2} from "lucide-react";
 import type {BrainAnswer, Next, Reading} from "@/lib/brain";
 import {adjustApi, type AdjustResult, type AdjustStep, type CalcRef, type Control, type TableView} from "@/lib/adjustAnswer";
+import {limits} from "./range";
 import styles from "./adjust.module.css";
 
 export interface AdjustedView {line: string; table: TableView | null; labels: string[]; note?: string | null; missing?: boolean; chart?: import("./QuickChart").ChartData | null}
@@ -24,7 +25,7 @@ export default function AdjustAnswer({question, reading, answer, onView}: {
   return <section className={styles.adjust} data-open={open ? "yes" : "no"} aria-label="Adjust this answer">
     <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen(o => !o)}
       data-testid="adjust-toggle">
-      <SlidersHorizontal size={14}/> {open ? "Hide adjustments" : "Tweak it"}
+      <SlidersHorizontal size={14}/> {open ? "Hide adjustments" : "Would you like to adjust the inputs?"}
     </button>
     {open && (calc && calc.inputs.length
       ? <CalcPanel calc={calc} onView={onView}/>
@@ -109,7 +110,7 @@ function DataPanel({question, reading, line, next, onView}: {
       <button type="button" className={styles.soft} onClick={reset} disabled={busy}><RotateCcw size={13}/> Reset</button>
     </div>}
     <div className={styles.grid}>
-      {controls.map(c => <ControlRow key={c.kind} control={c} busy={busy} steps={steps} onStep={push}/>)}
+      {controls.map(c => <ControlRow key={JSON.stringify(c)} control={c} busy={busy} steps={steps} onStep={push}/>)}
     </div>
     <TypedTweak busy={busy} onSubmit={typed}/>
     {error && <p className={styles.error} role="alert">{error}</p>}
@@ -142,7 +143,7 @@ function ControlRow({control, busy, steps, onStep}: {
   }
 }
 
-function Row({title, kind, children}: {title: string; kind: string; children: React.ReactNode}) {
+export function Row({title, kind, children}: {title: string; kind: string; children: React.ReactNode}) {
   return <div className={styles.row} data-control={kind}><span className={styles.rowTitle}>{title}</span><div className={styles.rowBody}>{children}</div></div>;
 }
 
@@ -189,31 +190,27 @@ function FilterControl({c, busy, onStep}: {c: Extract<Control, {kind: "filter"}>
   </Row>;
 }
 
-function fmt(n: number) {
-  return Math.abs(n) >= 1000 ? n.toLocaleString(undefined, {maximumFractionDigits: 0}) : String(+n.toPrecision(4));
-}
-
-function CutoffControl({c, busy, onStep}: {c: Extract<Control, {kind: "cutoff"}>; busy: boolean; onStep: (s: AdjustStep) => void}) {
+export function CutoffControl({c, busy, onStep}: {c: Extract<Control, {kind: "cutoff"}>; busy: boolean; onStep: (s: AdjustStep) => void}) {
   const [col, setCol] = useState(c.columns[0].column);
   const column = c.columns.find(x => x.column === col) ?? c.columns[0];
-  const mid = useMemo(() => (column.min + column.max) / 2, [column]);
+  const {step, clamp, mid} = limits(column.min, column.max);
   const [op, setOp] = useState<">=" | "<=">(">=");
-  const [value, setValue] = useState<string>(fmt(mid).replace(/,/g, ""));
-  const n = Number(value);
+  const [value, setValue] = useState<string>(String(mid));
+  const n = clamp(Number(value));
   return <Row title="Cutoff" kind="cutoff">
     <select aria-label="Column to cut" value={column.column} disabled={busy}
-      onChange={e => {setCol(e.target.value); const x = c.columns.find(y => y.column === e.target.value); if (x) setValue(fmt((x.min + x.max) / 2).replace(/,/g, ""));}}>
+      onChange={e => {setCol(e.target.value); const x = c.columns.find(y => y.column === e.target.value); if (x) setValue(String(limits(x.min,x.max).mid));}}>
       {c.columns.map(x => <option key={x.column} value={x.column}>{x.label}</option>)}</select>
     <select aria-label="At least or at most" value={op} onChange={e => setOp(e.target.value as ">=" | "<=")} disabled={busy}>
       <option value=">=">at least</option><option value="<=">at most</option></select>
     <input className={styles.range} type="range" aria-label="Cutoff slider" min={column.min} max={column.max}
-      step={(column.max - column.min) / 100 || 1} value={Number.isFinite(n) ? n : mid} disabled={busy}
-      onChange={e => setValue(String(+Number(e.target.value).toPrecision(4)))}/>
-    <input className={styles.number} type="number" aria-label="Cutoff value" value={value} disabled={busy}
+      step={step} value={Number.isFinite(n) ? n : mid} disabled={busy}
+      onChange={e => setValue(e.target.value)}/>
+    <input className={styles.number} type="number" aria-label="Cutoff value" min={column.min} max={column.max} step={step} onBlur={() => setValue(String(n))} value={value} disabled={busy}
       onChange={e => setValue(e.target.value)}/>
     <button type="button" className={styles.apply} disabled={busy || value === "" || !Number.isFinite(n)}
       onClick={() => onStep({kind: "cutoff", column: column.column, op, value: n})}>Apply</button>
-    <span className={styles.hint}>{fmt(column.min)} – {fmt(column.max)}</span>
+    <span className={styles.hint}>{column.min} – {column.max}</span>
   </Row>;
 }
 
@@ -229,33 +226,33 @@ function GroupControl({c, busy, onStep}: {c: Extract<Control, {kind: "group"}>; 
   </Row>;
 }
 
-function CompareControl({c, busy, onStep}: {c: Extract<Control, {kind: "compare"}>; busy: boolean; onStep: (s: AdjustStep) => void}) {
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const listId = "compare-" + c.column.replace(/\W/g, "");
-  const add = (v: string) => {
-    const hit = c.values.find(x => x.toLowerCase() === v.trim().toLowerCase());
-    if (hit && !picked.includes(hit) && picked.length < 6) setPicked(p => [...p, hit]);
-    setText("");
-  };
-  return <Row title={`Compare ${c.label}`} kind="compare">
-    {picked.map(p => <span key={p} className={styles.applied}>{p}
-      <button type="button" aria-label={`Remove ${p}`} onClick={() => setPicked(x => x.filter(y => y !== p))}><X size={11}/></button></span>)}
-    <input className={styles.search} list={listId} value={text} placeholder={`Add a ${c.label.toLowerCase()}…`} disabled={busy}
-      aria-label={`Add a ${c.label} to compare`} onChange={e => setText(e.target.value)}
-      onKeyDown={e => {if (e.key === "Enter") {e.preventDefault(); add(text);}}}
-      onBlur={() => text && add(text)}/>
-    <datalist id={listId}>{c.values.map(v => <option key={v} value={v}/>)}</datalist>
-    <button type="button" className={styles.apply} disabled={busy || picked.length === 0}
-      onClick={() => {onStep({kind: "compare", values: picked}); setPicked([]);}}>{picked.length > 1 ? "Compare" : "Show"}</button>
+export function CompareControl({c, busy, onStep, pick, onPick}: {
+  c: Extract<Control, {kind: "compare"}>; busy: boolean; onStep: (s: AdjustStep) => void;
+  pick?: string; onPick?: (label: string) => void;
+}) {
+  const [first, setFirst] = useState(c.values[0]);
+  const [second, setSecond] = useState(c.values[1]);
+  const a = pick && c.values.includes(pick) ? pick : first;
+  const others = c.values.filter(v => v !== a);
+  const b = others.includes(second) ? second : others[0];
+  if (!others.length) return null;
+  return <Row title={"Compare " + c.label} kind="compare">
+    <select aria-label={"Compare " + c.label} disabled={busy} value={a}
+      onChange={e => {setFirst(e.target.value); onPick?.(e.target.value);}}>
+      {c.values.map(v => <option key={v}>{v}</option>)}</select>
+    <span>with</span>
+    <select aria-label="Compare with" value={b} disabled={busy} onChange={e => setSecond(e.target.value)}>
+      {others.map(v => <option key={v}>{v}</option>)}</select>
+    <button type="button" className={styles.apply} disabled={busy}
+      onClick={() => onStep({kind: "compare", values: [a,b]})}>Compare</button>
   </Row>;
 }
 
-function TypedTweak({busy, onSubmit}: {busy: boolean; onSubmit: (t: string) => void}) {
+export function TypedTweak({busy, onSubmit}: {busy: boolean; onSubmit: (t: string) => void}) {
   const [text, setText] = useState("");
   return <form className={styles.typed} onSubmit={e => {e.preventDefault(); if (text.trim().length >= 2) {onSubmit(text.trim()); setText("");}}}>
     <input aria-label="Type a tweak" value={text} onChange={e => setText(e.target.value)} maxLength={200} disabled={busy}
-      placeholder="Or type a tweak, e.g. only … · without … · by …"/>
+      placeholder="Type a tweak"/>
     <button type="submit" disabled={busy || text.trim().length < 2}>Apply</button>
   </form>;
 }

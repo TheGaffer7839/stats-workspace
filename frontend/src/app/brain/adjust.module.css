@@ -52,3 +52,7 @@
 .changes{display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 6px}
 @keyframes fresh{0%{opacity:.2;transform:translateY(4px);filter:blur(2px)}100%{opacity:1;transform:none;filter:none}}
 @media (prefers-reduced-motion:reduce){.fresh{animation:none}}
+.rowBody,.rowBody select,.typed input,.row,.body,.grid{min-width:0;max-width:100%}
+.rowTitle{overflow-wrap:anywhere;color:var(--bp-muted)}
+.number{width:144px}
+.hint{font:600 12px var(--bp-digits);letter-spacing:-.04em;color:var(--bp-muted)}
