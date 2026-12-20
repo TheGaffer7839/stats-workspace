@@ -18,12 +18,12 @@
 .answer{border-color:#cfe8da;background:linear-gradient(180deg,#fbfffc,#fff)}
 .missing{border-color:#f1dcc4;background:linear-gradient(180deg,#fffaf4,#fff)}
 .eyebrow{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--accent);margin-bottom:6px}
-.answer .eyebrow{color:#2f7d55}
+.answer .eyebrow{color:var(--bp-accent)}
 .missing .eyebrow{color:#a5662a}
 .restatement{margin:0 0 10px;font-size:18px;font-weight:600;letter-spacing:-.02em;line-height:1.35;color:var(--ink);text-wrap:pretty}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .chip{font-size:11.5px;font-weight:600;color:#4d5466;background:var(--bp-wash);border:1px solid var(--bp-edge);border-radius:999px;padding:3px 10px;transition:transform .2s}
-.chip:hover{transform:translateY(-1px)}
+.chip{border:0;border-radius:4px;background:transparent;padding:2px 4px}
 .chip[data-status=nonexistent]{background:#fff0ee;border-color:#f6cdc7;color:#a33a2e}
 .chip[data-status=unknown]{background:#fff8ea;border-color:#f3e0b6;color:#8a6413}
 .depth{display:inline-flex;margin-left:auto;background:var(--bp-wash);border-radius:999px;padding:3px;gap:2px}
@@ -127,7 +127,7 @@
 .assume button{border:0;background:transparent;color:var(--accent);font-size:12.5px;font-weight:650;padding:0;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--bp-edge)}
 /* Not found: only the label is red, the card stays calm. Answered: green. */
 .missing .eyebrow{color:#c23b3b}
-.answer .eyebrow{color:#2f7d55}
+.answer .eyebrow{color:var(--bp-accent)}
 
 /* ---- Easy to read: one main point, then short lines; everything else folds away ---- */
 .told{display:grid;gap:14px;margin-bottom:6px}

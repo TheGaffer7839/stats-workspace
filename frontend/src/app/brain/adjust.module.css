@@ -65,3 +65,6 @@
 .marks i i{position:absolute;height:100%;background:var(--bp-accent);border-radius:8px}
 .marks button[aria-pressed=true] i i{background:var(--bp-ink)}
 .marks output{text-align:right}
+.toggle,.rowBody select{max-width:100%;overflow-wrap:anywhere}
+.toggle{white-space:normal;text-align:left}
+.marks button{grid-template-columns:minmax(0,1fr) minmax(22%,2fr) minmax(85px,1fr)}

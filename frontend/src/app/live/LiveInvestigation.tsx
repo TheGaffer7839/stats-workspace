@@ -119,11 +119,12 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
         <p className={styles.finding} data-open={open || undefined}>{finding.text}</p>
         {finding.pending && <p className={styles.held}>A newer check leaned “{VERDICT[finding.pending.verdict].label.toLowerCase()}”.
           Holding this read until another check agrees.</p>}
-        {open && <div className={styles.more}>
+        {open && (finding.sources.length > 0 || finding.open.length > 0) && <details className={styles.more}>
+          <summary>Sources ({finding.sources.length}) and open questions</summary>
           {finding.open.length > 0 && <><h4>Still not settled</h4><ul>{finding.open.map(o => <li key={o}>{o}</li>)}</ul></>}
           {finding.sources.length > 0 && <><h4>Sources</h4><ul>{finding.sources.map(s => <li key={s.url}>
             <a href={s.url} target="_blank" rel="noreferrer">{s.title} <ArrowUpRight size={11}/></a></li>)}</ul></>}
-        </div>}
+        </details>}
       </> : <span className={styles.pill}><span className={styles.dots} aria-hidden><i/><i/><i/></span>
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>

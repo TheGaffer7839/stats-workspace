@@ -76,3 +76,7 @@
 .detail .verdict{padding:20px;background:var(--tint);border-radius:18px}
 .detail .more{overflow-wrap:anywhere}
 @keyframes arrive{from{opacity:0;transform:translateY(12px)}}
+.more summary{cursor:pointer;color:var(--bp-ink);font-weight:650;padding-block:8px}
+.detail .topic>section{min-width:0}
+.detail .people b{display:inline-block;min-width:56px}
+.detail .top{letter-spacing:.07em;text-transform:uppercase;font-size:11px}

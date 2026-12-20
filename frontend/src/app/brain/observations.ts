@@ -20,6 +20,7 @@ export function observations(ex: Explorable): Measure[] {
 export function tableMeasures(table?: TableView | null): Measure[] {
   if (!table?.columns || !table.rows?.length) return [];
   const {columns, rows} = table;
+  if (columns.includes("finding") && columns.includes("figures")) return [];
   const unique = (i: number) => new Set(rows.map(r => String(r[i] ?? "").trim()).filter(Boolean)).size === rows.length;
   const ignored = /^(?:id|quote|url|source|unit|raw_value|low|high|rank)$/i;
   const dates = /^(?:day|year|date|month|season|time|period)$/i;

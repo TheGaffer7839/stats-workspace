@@ -238,12 +238,17 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
   const chartRows = tableMeasures(chart?.table);
   const answerRows = tableMeasures(data);
   const rows = (chartRows[0]?.marks.length ?? 0) > (answerRows[0]?.marks.length ?? 0) ? chartRows : answerRows;
+  // A list of research notes is evidence, never a sample of observations.
+  const sample = !view && chart?.table && chartRows.length && rows === chartRows
+    ? chart.table : answer.data ?? (answerRows.length && answer.kind !== "findings" ? table : null);
   const measures = ex ? observations(ex) : answer.kind === "compute" ? [] : rows;
+  const labeled = chart?.title && measures[0]?.name === "value"
+    ? [{...measures[0], name: chart.title}, ...measures.slice(1)] : measures;
   const figureWithSeries = chart?.kind === "figure" && (measures[0]?.marks.length ?? 0) > 1;
   const visual = explore
     ? <Explorer data={explore} chartKind={chart?.kind} analysis={answer.analysis}/>
     : chart && <QuickChart chart={chart}/>;
-  const shape = {chart: Boolean(chart || explore || measures.length || data?.rows.length), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
+  const shape = {chart: Boolean(chart || explore || measures.length || sample?.rows.length), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
   const link = (url?: string | null) => {
     if (!url) return null;
     try {const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password ? u.href : null;}
@@ -264,8 +269,8 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
       </>,
       Visualization: <>
         {figureWithSeries && visual}
-        <ChartAdjust key={view?.line ?? "original"} measures={measures}>{figureWithSeries ? null : visual}</ChartAdjust>
-        {!view && (answer.data || table) && <RunNumbers sources={[{name: "this answer's data", table: answer.data ?? (table as DataTable | null)}]}/>}
+        <ChartAdjust key={view?.line ?? "original"} measures={labeled}>{figureWithSeries ? null : visual}</ChartAdjust>
+        {!view && sample && <RunNumbers sources={[{name: "this answer's data", table: sample as DataTable}]}/>}
       </>,
       Observations: table && <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
