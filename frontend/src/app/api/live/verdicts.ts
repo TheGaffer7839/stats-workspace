@@ -2,6 +2,7 @@ import {mkdir, readFile, rename, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type {DataTable, LiveFinding, LiveSource, Verdict} from "@/app/live/types";
+import {hold} from "./hold";
 
 /**
  * The dig takes minutes, so each claim is checked once and its finding kept on disk.
@@ -10,6 +11,8 @@ import type {DataTable, LiveFinding, LiveSource, Verdict} from "@/app/live/types
 const FILE = process.env.LIVE_VERDICTS_FILE ?? path.join(os.tmpdir(), "breakpoint-live-verdicts.json");
 const DIG = process.env.LIVE_DIG_URL ?? process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 const RETRY_MS = 3600_000;
+/** A standing verdict is looked at again this often; the hold rule decides whether it changes. */
+export const RECHECK_MS = 6 * 3600_000;
 const VERDICTS: Verdict[] = ["supported", "contradicted", "mixed", "inconclusive"];
 
 let store: Record<string, LiveFinding> | null = null;
@@ -104,9 +107,8 @@ export async function check(claim: string) {
       finding.text = "The dig found nothing that measures this yet. It will look again.";
     }
     const all = await load();
-    // A verdict is a snapshot: once one stands, a later run only adds the data it worked on, never a new decision.
-    const kept = all[claim];
-    all[claim] = kept?.sources.length ? {...kept, data: kept.data ?? finding.data, dig: kept.dig ?? finding.dig} : finding;
+    // Hold the read: a single run that disagrees is noted; the verdict moves only when runs keep agreeing.
+    all[claim] = hold(all[claim], finding);
     await mkdir(path.dirname(FILE), {recursive: true});
     await writeFile(FILE + ".tmp", JSON.stringify(all, null, 1));
     await rename(FILE + ".tmp", FILE);

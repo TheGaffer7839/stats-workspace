@@ -61,3 +61,4 @@
 
 @media(max-width:480px){.topic{padding:20px}.people{flex-direction:column-reverse;align-items:start;gap:8px}.crowd{width:100%}.people b{display:inline;font-size:34px}}
 @media(prefers-reduced-motion:reduce){.topic{opacity:1;transform:none}.seat{transform:translate(var(--x),var(--y))}}
+.held{margin:0;padding:7px 11px;border-radius:12px;background:#ffffffa8;font-size:12px;line-height:1.45;color:var(--muted)}

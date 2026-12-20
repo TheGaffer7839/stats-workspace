@@ -1,6 +1,6 @@
 import {after, connection} from "next/server";
 import type {DataTable, LiveFeed, LiveTopic} from "@/app/live/types";
-import {check, findingFor, isChecking, reserve} from "./verdicts";
+import {check, findingFor, isChecking, RECHECK_MS, reserve} from "./verdicts";
 
 const FEED = process.env.LIVE_FEED_URL ?? "http://127.0.0.1:8500";
 /** Fewer opinions than this say nothing about what people think. Same floor as the live investigation's own runs. */
@@ -44,7 +44,8 @@ export async function GET() {
       platforms: Array.isArray(t.platforms) ? t.platforms.filter(p => typeof p === "string") : [],
       state: finding ? "done" : "waiting", finding, posts: posts(t.posts)});
   }
-  const next = reserve(topics.filter(t => !t.finding?.sources.length || !t.finding.dig).map(t => t.claim));
+  const next = reserve(topics.filter(t => !t.finding?.sources.length || !t.finding.dig
+    || Date.now() - Date.parse(t.finding.checked ?? "") > RECHECK_MS || !t.finding.checked).map(t => t.claim));
   if (next) after(() => check(next));
   for (const t of topics) if (isChecking(t.claim)) t.state = "checking";
   const feed: LiveFeed = {updated: typeof raw.generated_at === "string" ? raw.generated_at : null, topics};

@@ -81,6 +81,8 @@ function Topic({topic}: {topic: LiveTopic}) {
     <div className={styles.verdict} aria-live="polite">
       {verdict && Icon ? <><span className={styles.pill}><Icon size={14}/> {verdict.label}</span>
         <p className={styles.finding} data-open={open || undefined}>{finding.text}</p>
+        {finding.pending && <p className={styles.held}>A newer check leaned “{VERDICT[finding.pending.verdict].label.toLowerCase()}”.
+          Holding this read until another check agrees.</p>}
         {open && <div className={styles.more}>
           {finding.open.length > 0 && <><h4>Still not settled</h4><ul>{finding.open.map(o => <li key={o}>{o}</li>)}</ul></>}
           {finding.sources.length > 0 && <><h4>Sources</h4><ul>{finding.sources.map(s => <li key={s.url}>
