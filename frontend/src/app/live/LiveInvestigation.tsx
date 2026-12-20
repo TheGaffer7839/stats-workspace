@@ -1,6 +1,10 @@
 "use client";
 import {useEffect, useMemo, useRef, useState} from "react";
-import {ArrowUpRight, Check, ChevronDown, CircleHelp, Scale, X, type LucideIcon} from "lucide-react";
+import {ArrowUpRight, Check, ArrowLeft, CircleHelp, Scale, X, type LucideIcon} from "lucide-react";
+import Link from "next/link";
+import {useSearchParams} from "next/navigation";
+import Brand from "../Brand";
+import start from "../start.module.css";
 import type {LiveFeed, LiveTopic, Verdict} from "./types";
 import styles from "./live.module.css";
 import RunNumbers from "@/app/breakpoint/RunNumbers";
@@ -15,7 +19,7 @@ const VERDICT: Record<Verdict, {label: string; icon: LucideIcon}> = {
 };
 
 /** Trending topics: what people say, how many agree, and what the dig found. */
-export default function LiveInvestigation() {
+function useFeed(readOnly = false) {
   const [feed, setFeed] = useState<LiveFeed | null>(null);
   const [gone, setGone] = useState(false);
 
@@ -24,7 +28,7 @@ export default function LiveInvestigation() {
     const load = async () => {
       let again = false;
       try {
-        const response = await fetch("/api/live", {cache: "no-store"});
+        const response = await fetch(readOnly ? "/api/live?snapshot=1" : "/api/live", {cache: "no-store"});
         if (!response.ok) throw new Error(String(response.status));
         const next = await response.json() as LiveFeed;
         if (stopped) return;
@@ -39,10 +43,24 @@ export default function LiveInvestigation() {
     };
     void load();
     return () => {stopped = true; window.clearTimeout(timer);};
-  }, []);
+  }, [readOnly]);
+  return {feed, gone};
+}
 
+export default function LiveInvestigation() {
+  const {feed, gone} = useFeed();
+  const list = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const main = list.current?.closest("main");
+    if (!main || !feed) return;
+    const top = sessionStorage.getItem("live-scroll");
+    if (top !== null) {
+      main.scrollTop = Number(top);
+      sessionStorage.removeItem("live-scroll");
+    }
+  }, [feed]);
   if (gone || feed?.topics.length === 0) return null;
-  return <section className={styles.live} aria-labelledby="live-title" data-testid="live">
+  return <section ref={list} className={styles.live} aria-labelledby="live-title" data-testid="live">
     <div className={styles.head}>
       <h2 id="live-title"><span className={styles.beat} aria-hidden/>Live investigation</h2>
       <p>What people are arguing about online, and what the evidence says.</p>
@@ -54,10 +72,23 @@ export default function LiveInvestigation() {
   </section>;
 }
 
-function Topic({topic}: {topic: LiveTopic}) {
+export function InvestigationPage() {
+  const claim = useSearchParams().get("claim");
+  const {feed, gone} = useFeed(true);
+  const topic = feed?.topics.find(t => t.claim === claim);
+  return <main className={start.page}>
+    <header className={start.header}><Brand/><Link href="/" className={styles.back}><ArrowLeft size={16}/> Investigations</Link></header>
+    <div className={styles.detail}>
+      {topic ? <Topic key={topic.claim} topic={topic} open/> :
+        <p role="status">{gone ? "The feed is unavailable." : feed ? "This claim has left the live feed." : "Reading the investigation…"}</p>}
+    </div>
+  </main>;
+}
+
+function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
   const ref = useRef<HTMLElement>(null);
   const [seen, setSeen] = useState(false);
-  const [open, setOpen] = useState(false);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -65,18 +96,21 @@ function Topic({topic}: {topic: LiveTopic}) {
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  const finding = topic.state === "done" ? topic.finding : null;
+  const finding = topic.finding;
   const share = Math.round(topic.agree / topic.n * 100);
   const verdict = finding && VERDICT[finding.verdict];
   const Icon = verdict?.icon;
-  return <article ref={ref} className={styles.topic} data-verdict={finding?.verdict ?? "checking"} data-seen={seen || undefined}>
+  return <article ref={ref} className={styles.topic} data-verdict={finding?.verdict ?? "checking"} data-seen={open || seen || undefined}>
     <span className={styles.glow} aria-hidden/>
     <div className={styles.top}><span>{topic.topic}</span>
       <span className={styles.platforms}>{topic.platforms.map(p => PLATFORM[p] ?? p).join(" · ")}</span></div>
-    <h3>“{topic.claim}”</h3>
+    {open ? <h1>“{topic.claim}”</h1> : <h3><Link prefetch={false} href={{pathname: "/live", query: {claim: topic.claim}}}
+      onClick={e => sessionStorage.setItem("live-scroll", String(e.currentTarget.closest("main")?.scrollTop ?? 0))}>
+      “{topic.claim}” <ArrowUpRight size={18}/></Link></h3>}
     <div className={styles.people}>
       <Crowd agree={topic.agree} n={topic.n}/>
-      <p><b>{share}%</b> of {topic.n} agree</p>
+      <p><b>{share}%</b> {topic.agree} of {topic.n} agree
+        {open && <><br/><b>{100 - share}%</b> {topic.n - topic.agree} disagree</>}</p>
     </div>
     <div className={styles.verdict} aria-live="polite">
       {verdict && Icon ? <><span className={styles.pill}><Icon size={14}/> {verdict.label}</span>
@@ -88,12 +122,10 @@ function Topic({topic}: {topic: LiveTopic}) {
           {finding.sources.length > 0 && <><h4>Sources</h4><ul>{finding.sources.map(s => <li key={s.url}>
             <a href={s.url} target="_blank" rel="noreferrer">{s.title} <ArrowUpRight size={11}/></a></li>)}</ul></>}
         </div>}
-        {finding.sources.length > 0 && <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen(o => !o)}>
-          {open ? "Show less" : "See what it found"} <ChevronDown size={14}/></button>}
       </> : <span className={styles.pill}><span className={styles.dots} aria-hidden><i/><i/><i/></span>
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>
-    {seen && <RunNumbers sources={[{name: "the posts", table: topic.posts}, {name: "the dig's data", table: finding?.data}]}
+    {open && <RunNumbers sources={[{name: "the posts", table: topic.posts}, {name: "the dig's data", table: finding?.data}]}
       share={{agree: topic.agree, n: topic.n, label: `Is ${share}% agreeing really different from an even split?`}}/>}
   </article>;
 }

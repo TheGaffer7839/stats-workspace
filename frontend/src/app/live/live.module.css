@@ -62,3 +62,17 @@
 @media(max-width:480px){.topic{padding:20px}.people{flex-direction:column-reverse;align-items:start;gap:8px}.crowd{width:100%}.people b{display:inline;font-size:34px}}
 @media(prefers-reduced-motion:reduce){.topic{opacity:1;transform:none}.seat{transform:translate(var(--x),var(--y))}}
 .held{margin:0;padding:7px 11px;border-radius:12px;background:#ffffffa8;font-size:12px;line-height:1.45;color:var(--muted)}
+
+.topics .topic h3 a::after{content:"";position:absolute;inset:0;z-index:2}
+.topics .topic h3 svg{display:inline;color:var(--accent)}
+.topics .topic:hover,.topics .topic:focus-within{border-color:var(--accent);transform:translateY(-3px)}
+.back{display:flex;align-items:center;gap:6px;font-weight:600}
+.detail{max-width:880px;padding:clamp(14px,4vw,42px) 14px;margin:auto}
+.detail .topic{background:white;gap:22px;animation:arrive .4s ease}
+.detail h1{font-weight:680;font-size:clamp(24px,4vw,38px);line-height:1.14;letter-spacing:-.045em;text-wrap:balance}
+.detail .people{border-block:1px solid var(--line);padding:16px 0;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-evenly}
+.detail .people p{text-align:left;line-height:2}
+.detail .people b{font:700 20px var(--font-geist-mono);letter-spacing:-.06em}
+.detail .verdict{padding:20px;background:var(--tint);border-radius:18px}
+.detail .more{overflow-wrap:anywhere}
+@keyframes arrive{from{opacity:0;transform:translateY(12px)}}

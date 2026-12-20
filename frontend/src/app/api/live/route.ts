@@ -25,7 +25,7 @@ function posts(value: unknown): DataTable | null {
 }
 
 /** Trending topics plus what the dig found. Only named fields pass through, so post text can never leak. */
-export async function GET() {
+export async function GET(request: Request) {
   await connection();
   let raw: {generated_at?: unknown; topics?: RawTopic[]};
   try {
@@ -44,7 +44,7 @@ export async function GET() {
       platforms: Array.isArray(t.platforms) ? t.platforms.filter(p => typeof p === "string") : [],
       state: finding ? "done" : "waiting", finding, posts: posts(t.posts)});
   }
-  const next = reserve(topics.filter(t => !t.finding?.sources.length || !t.finding.dig
+  const next = new URL(request.url).searchParams.has("snapshot") ? null : reserve(topics.filter(t => !t.finding?.sources.length || !t.finding.dig
     || Date.now() - Date.parse(t.finding.checked ?? "") > RECHECK_MS || !t.finding.checked).map(t => t.claim));
   if (next) after(() => check(next));
   for (const t of topics) if (isChecking(t.claim)) t.state = "checking";
