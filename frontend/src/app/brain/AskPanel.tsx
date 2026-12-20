@@ -198,10 +198,9 @@ export function ReadingCard({reading, need, busy, onCorrect, onPick, onDepth}: {
   </section>;
 }
 
-export function AnswerCard({question, reading, answer, source, busy, alternatives, onOffer, onPick, onFollowUp, onOpen}: {
+export function AnswerCard({question, reading, answer, source, busy, onOffer, onFollowUp, onOpen}: {
   question: string; reading: Reading | null;
-  answer: BrainAnswer; source: SourceResult | null; busy: boolean; alternatives: string[];
-  onPick: (option: string) => void;
+  answer: BrainAnswer; source: SourceResult | null; busy: boolean;
   onOffer: (q: string) => void; onFollowUp: (q: string) => void; onOpen: (n: Next) => void;
 }) {
   const [follow, setFollow] = useState("");
@@ -277,21 +276,15 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
       </>,
       Limitations: <Notes items={answer.caveats}/>,
     }}/>
-    {!view && (answer.offers.length > 0 || alternatives.length > 0) && <div className={styles.deeper}>
-      <span>{answer.chart ? "Explore another question" : "Go deeper"}</span>
-      <div>{answer.offers.map(o => <button key={o.question} type="button" disabled={busy} onClick={() => onOffer(o.question)}
-        title={o.question}><b>{o.label}</b><small>{o.question}</small><ArrowRight size={14}/></button>)}
-        {alternatives.map(o => <Choice key={"alt-" + o} option={o} label="Other reading" busy={busy} onPick={onPick}/>)}</div>
-    </div>}
     {hasAdjust(answer) && <AdjustAnswer question={question} reading={reading} answer={answer} onView={setView}/>}
     <div className={styles.links}>
       {answer.next && <button type="button" className={styles.ghost} disabled={busy} onClick={() => onOpen(answer.next as Next)}>
-        <Table2 size={14}/> Open the full table</button>}
+        <Table2 size={14}/> Would you like to open the full table?</button>}
     </div>
     {!view && <form className={styles.correct} onSubmit={e => {e.preventDefault(); if (follow.trim().length >= 3) {onFollowUp(follow.trim()); setFollow("");}}}>
       <label htmlFor="follow-up" className="sr-only">Ask a follow-up</label>
       <input id="follow-up" value={follow} onChange={e => setFollow(e.target.value)} maxLength={300}
-        placeholder="Ask a follow-up, e.g. what about last year?"/>
+        placeholder="Ask a follow-up"/>
       <button type="submit" disabled={follow.trim().length < 3 || busy}>Ask <ArrowRight size={13}/></button>
     </form>}
   </section>;
@@ -321,8 +314,6 @@ export default function AskPanel({flow}: {flow: ReturnType<typeof useAsk>}) {
     {state.busy&&<Working steps={state.steps}/>}
     {state.answer && <AnswerCard key={state.question + "|" + (state.answer.status === "answered" ? state.answer.line : state.answer.status)}
       question={state.question} reading={state.reading} answer={state.answer} source={state.source} busy={state.busy}
-      alternatives={(state.reading?.issues ?? []).filter(i => !i.stop).flatMap(i => i.options).slice(0, 3)}
-      onPick={option => again({correction: "I meant: " + option})}
       onOffer={q => run({question: q, previous:state.reading ?? {question:state.question}})}
       onFollowUp={q => run({question: q, previous: state.reading ?? {question:state.question}})}
       onOpen={n => {setOpenErr(""); open(n, state.question).catch(e => setOpenErr(e instanceof Error ? e.message : "Could not open."));}}/>}

@@ -126,7 +126,7 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>
     {open && <RunNumbers sources={[{name: "the posts", table: topic.posts}, {name: "the dig's data", table: finding?.data}]}
-      share={{agree: topic.agree, n: topic.n, label: `Is ${share}% agreeing really different from an even split?`}}/>}
+      share={{agree: topic.agree, n: topic.n, label: `Would you like to test ${share}% agreement against an even split?`}}/>}
   </article>;
 }
 

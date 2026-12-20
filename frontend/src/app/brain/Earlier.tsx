@@ -29,8 +29,8 @@ function Turn({turn, busy, onAsk, onOpen}: {turn: AskState; busy: boolean; onAsk
     <button type="button" className={styles.top} aria-expanded={open} onClick={() => setOpen(o => !o)}>
       <span><b>{turn.question}</b>{!open && <small>{answer.layers?.headline || answer.line}</small>}</span><ChevronDown size={17}/></button>
     {open && <div className={styles.body}>
-      <AnswerCard question={turn.question} reading={turn.reading} answer={answer} source={turn.source} busy={busy} alternatives={[]}
-        onPick={option => onAsk(option, previous)} onOffer={q => onAsk(q, previous)} onFollowUp={q => onAsk(q, previous)}
+      <AnswerCard question={turn.question} reading={turn.reading} answer={answer} source={turn.source} busy={busy}
+        onOffer={q => onAsk(q, previous)} onFollowUp={q => onAsk(q, previous)}
         onOpen={next => {setProblem(""); onOpen(next, turn.question).catch(e => setProblem(e instanceof Error ? e.message : "Could not open."));}}/>
       {problem && <p role="alert">{problem}</p>}
       <Suggestions claim={turn.question} digging={busy || answer.status !== "answered" || answer.kind === "clarify" || Boolean(turn.reading?.blocking)} onDig={q => onAsk(q)}/>

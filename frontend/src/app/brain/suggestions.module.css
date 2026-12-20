@@ -37,3 +37,6 @@
 .card button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 16px color-mix(in srgb,var(--bp-accent) 17%,transparent)}
 .card a{display:inline-flex;align-items:center;gap:3px;font-size:12px;color:var(--muted)}
 .card a:hover{color:var(--accent)}
+.card{position:relative}
+.card footer button::after{content:"";position:absolute;inset:0}
+.card footer a{position:relative;z-index:2}

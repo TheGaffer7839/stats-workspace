@@ -48,7 +48,8 @@ export default function Suggestions({claim, digging, onDig}: {claim: string; dig
 function Near({item, digging, onDig}: {item: NearBy; digging: boolean; onDig: (question: string) => void}) {
   const place = /^(unknown|many|)$/i.test(item.place.trim()) ? "" : item.place;
   return <article className={styles.card}>
-    <h4>{item.question}</h4>
+    <h4>Would you like to investigate {item.measure}{place ? " in " + place : ""}?</h4>
+    <p>{item.question}</p>
     {item.assumes && <p className={styles.assumes}>{item.assumes}</p>}
     <Mini item={item}/>
     <p className={styles.figures}><b>{item.change}</b> {item.measure}{place ? `, ${place}` : ""}</p>

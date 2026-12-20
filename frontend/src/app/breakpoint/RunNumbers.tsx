@@ -10,6 +10,25 @@ interface Offer {id: string; kind: string; label: string; why: string; n: number
 interface Result {ok?: boolean; steps?: string[]; sentence: string; data?: Trust; data_note?: string}
 interface Pick {key: string; label: string; source: string; run: () => Promise<Result>}
 
+// Offer ids describe the operation and its real arguments in this table.
+function invitation(o: Offer) {
+  const [op, a, b] = o.id.split("|");
+  const series = b ? a + " for " + b : a;
+  const actions: Record<string, string> = {
+    change: "measure the change in " + series,
+    trend: "test the trend in " + series,
+    breakpoint: "look for a turning point in " + series,
+    two_groups: "compare " + a + " by " + b,
+    many_groups: "compare " + a + " across " + b,
+    shape: "see the spread of " + a,
+    relationship: "check whether " + a + " and " + b + " move together",
+    even_split: "test for an even split across " + a,
+    split: "compare the " + b + " split by " + a,
+    share_trend: "track the share by " + a + " over time",
+  };
+  return "Would you like to " + (actions[op] ?? "check “" + o.label + "”") + "?";
+}
+
 const FIRST = 4;
 const TRUST: Record<Trust, string> = {solid: "Enough data", thin: "Thin data", too_few: "Too few"};
 
@@ -49,12 +68,12 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
         if (!s.table?.rows.length) continue;
         try {
           const o = await call({op: "offers", table: s.table}) as {offers?: Offer[]};
-          for (const offer of o.offers ?? []) found.push({key: `${s.name}|${offer.id}`, label: offer.label, source: s.name,
+          for (const offer of o.offers ?? []) found.push({key: `${s.name}|${offer.id}`, label: invitation(offer), source: s.name,
             trust: offer.data, note: offer.data_note, why: offer.why,
             run: async () => await call({op: "run", table: s.table, id: offer.id}) as Result});
         } catch {/* no offers from this table */}
       }
-      if (!stopped) setPicks(found);
+      if (!stopped) setPicks(found.filter(p => p.trust !== "too_few"));
     })();
     return () => {stopped = true;};
   // eslint-disable-next-line react-hooks/exhaustive-deps
