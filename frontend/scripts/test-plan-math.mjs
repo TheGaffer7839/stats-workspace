@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-const module={exports:{}};
-new Function("exports","module",ts.transpileModule(readFileSync(new URL("../src/app/plan-math.ts", import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(module.exports,module);
-const {optimize,firstLongTermSwitch,fixedCost}=module.exports;
+const harness={exports:{}};
+new Function("exports","module",ts.transpileModule(readFileSync(new URL("../src/app/plan-math.ts", import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(harness.exports, harness);
+const {optimize,firstLongTermSwitch,fixedCost}=harness.exports;
 const plans=[{months:1,cents:399},{months:3,cents:799},{months:12,cents:1999}];
 assert.deepEqual(optimize(plans,6),{cents:1598,covered:6,counts:[0,2,0]});
 assert.deepEqual(optimize(plans,7),{cents:1997,covered:7,counts:[1,2,0]});
@@ -20,7 +20,7 @@ for(let m=1;m<=24;m++){
  assert.equal(optimize(plans,m).cents,best);
 }
 console.log("31 subscription calculation checks passed");
-const {longestTermCeiling}=module.exports;
+const {longestTermCeiling}=harness.exports;
 const short=plans.slice(0,2);
 for(let m=1;m<=24;m++){
   const threshold=longestTermCeiling(plans,m);

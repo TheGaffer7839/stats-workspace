@@ -5,9 +5,9 @@ import ts from "typescript";
 
 const require=createRequire(import.meta.url);
 const source=readFileSync(new URL("../src/app/investigation-spec.ts",import.meta.url),"utf8");
-const module={exports:{}};
-new Function("require","exports","module",ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(require,module.exports,module);
-const {validReport,defaultProgram,planProgram,footballProgram}=module.exports;
+const harness={exports:{}};
+new Function("require","exports","module",ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(require,harness.exports, harness);
+const {validReport,defaultProgram,planProgram,footballProgram}=harness.exports;
 for(const text of [
  defaultProgram,
  'root = Report([v,w,b], "split")\nv = Verdict()\nw = Weighting()\nb = SeasonBars()',
@@ -49,8 +49,8 @@ assert.equal(validReport(footballProgram),false);
 assert.equal(validReport(defaultProgram,"football"),false);
 assert.equal(validReport(planProgram,"football"),false);
 console.log("12 football report checks passed");
-assert.equal(validReport(module.exports.liveRateProgram,"rates",true),true);
-assert.equal(validReport(module.exports.livePlanProgram,"plans",true),true);
+assert.equal(validReport(harness.exports.liveRateProgram,"rates",true),true);
+assert.equal(validReport(harness.exports.livePlanProgram,"plans",true),true);
 assert.equal(validReport(defaultProgram,"rates",true),false);
 assert.equal(validReport('root = Report([Pair([Verdict(), Weighting()]), EvidenceAudit(), Pair([Records(), Exposure()])])',"rates",true),true);
 assert.equal(validReport('root = Report([Pair([Verdict(), Weighting(), Records()]), EvidenceAudit()])',"rates",true),false);
@@ -58,7 +58,7 @@ assert.equal(validReport('root = Report([Pair([Verdict(), Weighting()]), Weighti
 assert.equal(validReport('root = Report([Pair([Verdict(), PlanBudget()]), Weighting(), EvidenceAudit()])',"rates",true),false);
 console.log("7 nested OpenUI and evidence checks passed");
 assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict()]), Records()])'),true);
-assert.equal(validReport(module.exports.livePlanProgram,"plans",true),true);
+assert.equal(validReport(harness.exports.livePlanProgram,"plans",true),true);
 assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict(), Records()]), EvidenceAudit()])',"rates",true),true);
 assert.equal(validReport('root = Report([Focus(Weighting(), [Verdict(), Records(), Exposure()])])'),false);
 assert.equal(validReport('root = Report([Focus(Weighting(), []), Verdict()])'),false);

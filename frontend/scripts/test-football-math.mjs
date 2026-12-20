@@ -2,26 +2,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
-const module = { exports: {} };
+const harness = { exports: {} };
 new Function(
   "exports", "module",
   ts.transpileModule(readFileSync(new URL("../src/app/football-math.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText,
-)(module.exports, module);
+)(harness.exports, harness);
 const {
   gridPoint, blend, tierMix, isFootballQuestion, weightLabel, formatPct, formatPp, formatCutoff,
-} = module.exports;
+} = harness.exports;
 
 const close = (actual, expected, eps = 1e-12) =>
   assert.ok(Math.abs(actual - expected) < eps, `${actual} != ${expected}`);
 
 // Values written by backend/evidence/football.py from the StatsBomb pack.
-const tiers = [
-  { id: 0, label: "Top 6" },
-  { id: 1, label: "Middle 8" },
-  { id: 2, label: "Bottom 6" },
-];
 const p42_5 = {
   threshold: 42.5,
   above: { n: 545, wins: 202, rate: 0.3706422018348624 },
