@@ -27,19 +27,41 @@ MAX_OFFERS = 6
 NEED = {
     "trend": (3, 8), "change": (2, 2), "breakpoint": (6, 12), "two_groups": (2, 8), "many_groups": (2, 5),
     "relationship": (4, 10), "split": (10, 30), "even_split": (10, 30), "share": (5, 30), "shape": (8, 20),
-    "benford": (50, 300),
+    "benford": (50, 300), "paired": (2, 6),
 }
+MEASURE_NAMES = re.compile(r"^(measure|metric|nutrient|attribute|feature|stat|statistic)$", re.I)
+ROUNDED_HINT = re.compile(r"price|cost|fee|fare|wage|salary|income|rent|\$|€|£|¥|₹|usd|eur|gbp|dollar|euro|pound|rate|average|mean|per\b|ratio|index", re.I)
 
 
 # ------------------------------------------------------------------ reading the table
+# A number as it is written in a table cell: "$2.769", "US$1.29/gal", "2.50 EUR", "12.5 g", "1,234.5", "2,50 €", "1.2 million".
+# A short currency or unit may sit before or after it; anything with a second number in it (dates, ranges) is not one number.
+CELL = re.compile(r"(?:[^\w\s\-−+]{1,2}|[A-Za-z]{1,3}[$€£¥₹]|[A-Z]{3})?\s?([-−+]?\d[\d,]*(?:\.\d+)?)\s?(%|[^\d\s][^\d]{0,22})?")
+SCALE = (("trillion", 1e12), ("billion", 1e9), ("million", 1e6), ("thousand", 1e3), ("bn", 1e9), ("mn", 1e6))
+
+
 def _num(v) -> float | None:
     if v is None or isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
         return float(v) if math.isfinite(v) else None
-    s = str(v).strip().lower().replace(",", "").replace("$", "").replace("€", "").replace("£", "").replace("%", "")
-    m = re.fullmatch(r"-?\d+(\.\d+)?", s)
-    return float(s) if m else None
+    s = str(v).strip().replace("\u00a0", " ").replace("\u2009", "")
+    m = CELL.fullmatch(s)
+    if not m:
+        return None
+    raw, rest = m.group(1).replace("−", "-"), (m.group(2) or "").strip().lower()
+    if re.fullmatch(r"[-+]?\d+,\d{1,2}", raw):           # decimal comma: "2,50"
+        raw = raw.replace(",", ".")
+    elif "," in raw and not re.fullmatch(r"[-+]?\d{1,3}(,\d{3})+(\.\d+)?", raw):
+        return None                                          # "1,2,3" is a list, not a number
+    try:
+        x = float(raw.replace(",", ""))
+    except ValueError:
+        return None
+    for word, k in SCALE:
+        if rest == word or rest.startswith(word + " "):
+            return x * k
+    return x if math.isfinite(x) else None
 
 
 def _when(v) -> float | None:
@@ -132,6 +154,17 @@ def offers(table: dict) -> dict:
     """Every analysis that fits the data in hand, best first, each with how far its data can be trusted."""
     t = read(table)
     out: list[dict] = []
+    measure = _measure_col(t)
+    if measure:
+        things = [c for c in t.numeric][:3]
+        for i, a in enumerate(things):
+            for b in things[i + 1:]:
+                n = int((col(t, a).notna() & col(t, b).notna()).sum())
+                status, note = enough("paired", n)
+                out.append({"id": f"paired|{a}|{b}", "kind": "comparing things", "label": f"How do {short(a, 30)} and {short(b, 30)} compare across the measures?",
+                            "why": "Gap per measure, who is higher on each, a sign test and a Wilcoxon test on the ratios, so units never mix.",
+                            "n": n, "data": status, "data_note": note})
+        return {"columns": {"time": t.time, "numbers": t.numeric, "groups": t.groups, "measure": measure}, "offers": out[:MAX_OFFERS]}
 
     def add(id_: str, kind: str, label: str, why: str, n: int, need: str):
         status, note = enough(need, n)
@@ -211,6 +244,12 @@ def offers(table: dict) -> dict:
     return {"columns": {"time": t.time, "numbers": t.numeric, "groups": t.groups}, "offers": picked[:MAX_OFFERS]}
 
 
+def _measure_col(t: Table) -> str | None:
+    """A matched table: one row per measure, a column per thing. Its columns are things, never one measure."""
+    m = next((c for c in t.df.columns if MEASURE_NAMES.match(str(c))), None)
+    return m if m and len(t.numeric) >= 2 else None
+
+
 def short(x, n: int = 48) -> str:
     x = str(x)
     return x if len(x) <= n else x[:n - 1].rstrip() + "…"
@@ -240,7 +279,20 @@ def run(table: dict, offer_id: str) -> dict:
     except Exception as exc:  # noqa: BLE001 - a failed analysis is reported, never raised
         return {"ok": False, "sentence": f"That analysis could not run on this data ({type(exc).__name__})."}
     res.setdefault("ok", True)
+    used = [a for a in args if a in t.numeric]
+    if any(_rounded(t, c) for c in used):
+        res["rounded"] = True
+        res["data_note"] = ("These figures arrived as whole numbers, so smaller moves may be hidden: read this as rounded data. "
+                            + (res.get("data_note") or "")).strip()
     return res
+
+
+def _rounded(t: Table, c: str) -> bool:
+    """Whole numbers where the measure is normally written with decimals (a price, an average, a rate)."""
+    x = col(t, c).dropna()
+    if len(x) < 3 or not (x == x.round()).all() or x.abs().max() >= 100:
+        return False
+    return bool(ROUNDED_HINT.search(f"{c} {t.unit}"))
 
 
 def _result(kind, n, steps, sentence, data=None, numbers=None, chart=None, note=None):
@@ -279,8 +331,10 @@ def r_change(t, v, g=""):
             sentence += f", about {fmt(abs(cagr) * 100, 1)}% a year {'up' if cagr > 0 else 'down'}; at that pace it {'doubles' if cagr > 0 else 'halves'} every {fmt(years, 1)} years"
         idx = (s["y"] / y0 * 100).round(1).tolist()
         steps.append("Indexed to 100 at the start: " + ", ".join(fmt(i, 1) for i in idx[:12]))
+    fit = np.polyval(np.polyfit(s["x"], s["y"], 1), s["x"]).tolist() if len(s) >= 3 else None
     return _result("change", len(s), steps, sentence + ".", numbers=nums,
-                   chart={"kind": "line", "x": s["x"].tolist(), "y": s["y"].tolist()})
+                   chart={"kind": "line", "x": s["x"].tolist(), "y": s["y"].tolist(), "fit": fit,
+                          "start": [float(x0), float(y0)], "end": [float(x1), float(y1)], "rate": nums.get("yearly_rate")})
 
 
 def r_trend(t, v, g=""):
@@ -332,7 +386,18 @@ def r_breakpoint(t, v, g=""):
     sentence = (f"The trend breaks around {at}: from {fmt(sb)} a year before to {fmt(sa)} a year after, a break that is {strength(p)} ({pv(p)})."
                 if p < 0.05 else f"The likeliest break is around {at}, but with {n} points it {strength(p)} ({pv(p)}).")
     return _result("breakpoint", n, steps, sentence, numbers={"at": float(x[best]), "p": p, "slope_before": sb, "slope_after": sa},
-                   chart={"kind": "line", "x": x.tolist(), "y": y.tolist(), "break": float(x[best])})
+                   chart={"kind": "line", "x": x.tolist(), "y": y.tolist(), "break": float(x[best]),
+                          "levels": {"before": float(before.mean()), "after": float(after.mean())}})
+
+
+def _ci(a) -> list[float]:
+    """Average with its 95% interval (t distribution); one value is its own interval."""
+    a = np.asarray(a, dtype=float)
+    m = float(a.mean())
+    if len(a) < 2 or np.ptp(a) == 0:
+        return [m, m, m]
+    h = float(stats.t.ppf(0.975, len(a) - 1) * a.std(ddof=1) / math.sqrt(len(a)))
+    return [m, m - h, m + h]
 
 
 def _groups(t, v, g):
@@ -371,7 +436,7 @@ def r_two_groups(t, v, g):
     sentence = (f"{hi} is higher than {lo}, and the gap is {strength(p)} ({pv(p)})." if p < 0.05
                 else f"{hi} looks higher than {lo}, but the gap {strength(p)} ({pv(p)}).")
     return _result("two_groups", n, steps, sentence, numbers={"p": p, "effect": eff},
-                   chart={"kind": "box", "groups": {na: a.tolist(), nb: b.tolist()}})
+                   chart={"kind": "box", "groups": {na: a.tolist(), nb: b.tolist()}, "ci": {na: _ci(a), nb: _ci(b)}})
 
 
 def r_many_groups(t, v, g):
@@ -391,7 +456,7 @@ def r_many_groups(t, v, g):
     sentence = (f"The groups really differ ({pv(r.pvalue)}); {top} is highest." if r.pvalue < 0.05
                 else f"The groups look different, but that {strength(r.pvalue)} ({pv(r.pvalue)}).")
     return _result("many_groups", n, steps, sentence, numbers={"p": r.pvalue},
-                   chart={"kind": "box", "groups": {k: s.tolist() for k, s in gs.items()}})
+                   chart={"kind": "box", "groups": {k: s.tolist() for k, s in gs.items()}, "ci": {k: _ci(s) for k, s in gs.items()}})
 
 
 def r_relationship(t, a, b):
@@ -413,7 +478,8 @@ def r_relationship(t, a, b):
     sentence = (f"{a} and {b} move {way} (r = {fmt(pr.statistic, 2)}), {strength(p)}. That is not proof one causes the other."
                 if p < 0.05 else f"Any link between {a} and {b} {strength(p)} ({pv(p)}).")
     return _result("relationship", n, steps, sentence, numbers=nums,
-                   chart={"kind": "scatter", "x": d["a"].tolist(), "y": d["b"].tolist()})
+                   chart={"kind": "scatter", "x": d["a"].tolist(), "y": d["b"].tolist(), "fit": [float(lr.intercept), float(lr.slope)],
+                          "xlabel": a, "ylabel": b})
 
 
 def _gsq(table: np.ndarray, expected: np.ndarray) -> tuple[float, float, int]:
@@ -447,7 +513,8 @@ def r_split(t, a, b):
     return _result("split", n, steps, sentence, data="thin" if small and n >= NEED["split"][0] else None,
                    note="Some platforms or groups have only a few counts, so read it with care." if small else None,
                    numbers={"chi2": chi, "g2": g, "p": p},
-                   chart={"kind": "stacked", "rows": shares.index.tolist(), "cols": shares.columns.tolist(), "values": shares.values.tolist()})
+                   chart={"kind": "stacked", "rows": shares.index.tolist(), "cols": shares.columns.tolist(), "values": shares.values.tolist(),
+                          "ci": [[v * 100 for v in _wilson(int(ct.iloc[i, 0]), int(ct.iloc[i].sum()))] for i in range(len(ct))]})
 
 
 def r_even_split(t, a):
@@ -500,7 +567,13 @@ def r_shape(t, v):
     lop = "lopsided, with a long tail " + ("up" if sk > 0 else "down") if abs(sk) > 1 else "fairly even"
     sentence = f"The middle value is {fmt(np.median(x))}; the spread is {lop}" + (f", with {out} outliers." if out else ".")
     return _result("shape", n, steps, sentence, numbers={"median": float(np.median(x)), "skew": sk, "outliers": out},
-                   chart={"kind": "histogram", "values": x.tolist()})
+                   chart={"kind": "histogram", "values": x.tolist(), "median": float(np.median(x)),
+                          "bins": [[float(lo), float(hi), int(c)] for c, lo, hi in zip(*_bins(x))]})
+
+
+def _bins(x):
+    counts, edges = np.histogram(x, bins=min(16, max(4, int(math.sqrt(len(x))))))
+    return counts, edges[:-1], edges[1:]
 
 
 BENFORD = np.log10(1 + 1 / np.arange(1, 10))
@@ -524,7 +597,75 @@ def r_benford(t, v):
                           "expected": (BENFORD * 100).tolist()})
 
 
-RUNNERS = {"change": r_change, "trend": r_trend, "breakpoint": r_breakpoint, "two_groups": r_two_groups,
+ENERGY = re.compile(r"\b(kcal|calories?|cal|kj|kilojoules?|energy)\b", re.I)
+COST = re.compile(r"\b(price|cost|fee|fare)\b|[$€£¥₹]|\b(usd|eur|gbp)\b", re.I)
+AMOUNT = re.compile(r"\b(serving|portion|weight|mass|size|amount)\b", re.I)
+
+
+def r_paired(t, a, b):
+    """Two things side by side across several measures. Each measure is compared only with itself (its own unit), and the
+    tests run on ratios, which have no unit, so grams are never weighed against calories."""
+    m = _measure_col(t)
+    unit = t.df["unit"].astype(str) if "unit" in t.df else pd.Series([""] * len(t.df))
+    d = pd.DataFrame({"measure": t.df[m].astype(str), "unit": unit.replace({"nan": "", "None": ""}), "a": col(t, a), "b": col(t, b)}).dropna()
+    d = d[d["measure"].str.strip() != ""].drop_duplicates("measure")
+    k = len(d)
+    if k == 0:
+        return _result("paired", 0, [], f"No measure has a value for both {a} and {b}, so they cannot be compared yet.")
+    rows, steps = [], []
+    for r in d.itertuples():
+        gap = (r.a - r.b) / abs(r.b) * 100 if r.b else float("nan")
+        lead = a if r.a > r.b else b if r.b > r.a else ""
+        rows.append({"measure": r.measure, "unit": r.unit, "a": float(r.a), "b": float(r.b),
+                     "gap_pct": gap if math.isfinite(gap) else None, "lead": lead})
+        u = f" {r.unit}" if r.unit else ""
+        steps.append(f"{r.measure}: {a} {fmt(r.a)}{u} vs {b} {fmt(r.b)}{u}" + (f" → {lead} higher by {fmt(abs(gap), 1)}%" if lead and math.isfinite(gap) else " → level" if not lead else ""))
+    na, nb = sum(r["lead"] == a for r in rows), sum(r["lead"] == b for r in rows)
+    nums = {"a_leads": na, "b_leads": nb, "ties": k - na - nb}
+    p = None
+    if na + nb:
+        p = float(stats.binomtest(na, na + nb, 0.5).pvalue)
+        nums["sign_p"] = p
+        steps.append(f"Sign test: {a} higher on {na}, {b} on {nb} → {pv(p)}")
+    pos = d[(d["a"] > 0) & (d["b"] > 0)]
+    if len(pos):
+        logr = np.log(pos["a"].to_numpy() / pos["b"].to_numpy())
+        gm = float(np.exp(logr.mean()))
+        nums["typical_ratio"] = gm
+        steps.append(f"Typical ratio across {len(pos)} measures (geometric mean of {a} ÷ {b}): {fmt(gm, 2)}×")
+        if len(pos) >= 2 and np.any(logr != 0):
+            w = stats.wilcoxon(logr)
+            nums["wilcoxon_p"] = float(w.pvalue)
+            steps.append(f"Wilcoxon signed-rank on the log ratios: W = {fmt(w.statistic)}, {pv(w.pvalue)}")
+    bases = []
+    for name, rx, per in (("energy", ENERGY, 100.0), ("cost", COST, 1.0), ("amount", AMOUNT, 100.0)):
+        base = d[d.apply(lambda r: bool(rx.search(f"{r['measure']} {r['unit']}")), axis=1) & (d["a"] > 0) & (d["b"] > 0)]
+        if base.empty:
+            continue
+        ba, bb, bu = float(base.iloc[0]["a"]), float(base.iloc[0]["b"]), str(base.iloc[0]["unit"]).strip()
+        others = d.drop(base.index)
+        if others.empty:
+            continue
+        label = f"per {fmt(per, 0)} {bu}".strip() if bu else f"per {name}"
+        brows = [{"measure": r.measure, "unit": f"{r.unit} {label}".strip(), "a": float(r.a / ba * per), "b": float(r.b / bb * per),
+                  "lead": a if r.a / ba > r.b / bb else b if r.b / bb > r.a / ba else ""} for r in others.itertuples()]
+        bases.append({"name": label, "rows": brows})
+        ka = sum(r["lead"] == a for r in brows)
+        steps.append(f"Fair basis {label}: {a} higher on {ka} of {len(brows)}, {b} on {sum(r['lead'] == b for r in brows)}")
+    if na == nb:
+        sentence = f"{a} and {b} split the measures {na}–{nb}; neither leads overall."
+    else:
+        hi_, lo_, nh = (a, b, na) if na > nb else (b, a, nb)
+        sentence = f"{hi_} is higher on {nh} of {k} measures, {lo_} on {min(na, nb)}"
+        sentence += (f"; a consistent lead ({pv(p)})." if p is not None and p < 0.05
+                     else f"; with {k} measures that pattern {strength(p if p is not None else 1)} ({pv(p if p is not None else 1)}).")
+    sentence += " Higher is not always better: read each measure."
+    return _result("paired", k, steps, sentence, numbers=nums,
+                   chart={"kind": "butterfly", "things": [a, b], "rows": rows, "bases": bases,
+                          "score": {a: na, b: nb, "tie": k - na - nb}})
+
+
+RUNNERS = {"paired": r_paired, "change": r_change, "trend": r_trend, "breakpoint": r_breakpoint, "two_groups": r_two_groups,
            "many_groups": r_many_groups, "relationship": r_relationship, "split": r_split, "even_split": r_even_split,
            "share_trend": r_share_trend, "shape": r_shape, "benford": r_benford}
 
@@ -543,7 +684,8 @@ def share(agree: int, n: int, against: float = 0.5) -> dict:
     sentence = (f"{fmt(p_hat * 100, 0)}% agree; the true share is likely between {fmt(lo * 100, 0)}% and {fmt(hi * 100, 0)}%, "
                 + ("so the lean is real." if test.pvalue < 0.05 else "so it could still be an even split."))
     return {"steps": steps, "sentence": sentence, "data": status, "data_note": note,
-            "numbers": {"share": p_hat, "low": lo, "high": hi, "p": test.pvalue}, "ok": True}
+            "numbers": {"share": p_hat, "low": lo, "high": hi, "p": test.pvalue}, "ok": True,
+            "chart": {"kind": "share", "share": p_hat * 100, "low": lo * 100, "high": hi * 100, "agree": agree, "n": n}}
 
 
 def _wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:

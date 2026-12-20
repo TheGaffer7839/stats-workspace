@@ -69,3 +69,40 @@ assert bp.share(2, 3)["data"] == "too_few"
 assert bp.run(posts, "nope|x")["ok"] is False
 assert bp.run(posts, "two_groups|missing|label")["ok"] is False
 print("PASS breakpoint: kinds detected, thin data worked on, tests computed, posts' text never used")
+
+# ---- Round 5: decimals survive however the cell is written; a matched table gets the paired comparison.
+for cell, want in [("$2.769", 2.769), ("US$1.29/gal", 1.29), ("2.50 EUR", 2.5), ("12.5 g", 12.5), ("1,234.5", 1234.5),
+                   ("2,50 €", 2.5), ("1.2 million", 1.2e6), ("−0.75%", -0.75), (3.49, 3.49)]:
+    assert abs(bp._num(cell) - want) < 1e-9, (cell, bp._num(cell))
+for cell in ["2010-06-30", "3-5", "1,2,3", "Q1 2024", "", None, "n/a"]:
+    assert bp._num(cell) is None, (cell, bp._num(cell))
+prices = {"columns": ["year", "price"], "rows": [[str(2010 + i), f"US${v}/gal"] for i, v in enumerate([1.29, 4.15, 2.07, 2.31, 3.6])]}
+r = bp.run(prices, "change|price|")
+assert r["numbers"]["first"] == 1.29 and r["numbers"]["last"] == 3.6 and not r.get("rounded"), r
+assert r["chart"]["start"] == [2010.0, 1.29] and len(r["chart"]["fit"]) == 5, r["chart"]
+whole = {"columns": ["year", "price (USD)"], "rows": [[str(2010 + i), v] for i, v in enumerate([1, 4, 2, 2, 3])]}
+r = bp.run(whole, "change|price (USD)|")
+assert r.get("rounded") and "rounded data" in r["data_note"], r
+counts = {"columns": ["year", "goals"], "rows": [[str(2010 + i), v] for i, v in enumerate([1, 4, 2, 2, 3])]}
+assert not bp.run(counts, "change|goals|").get("rounded")
+
+paired = {"columns": ["measure", "unit", "Lentils", "Chickpeas"],
+          "rows": [["Protein", "g", "9.0", "8.9"], ["Fiber", "g", "7.9", "7.6"], ["Energy", "kcal", "116", "164"],
+                   ["Iron", "mg", "3.3", "2.9"], ["Fat", "g", "0.4", "2.6"]]}
+o = bp.offers(paired)
+assert [x["id"] for x in o["offers"]] == ["paired|Lentils|Chickpeas"], o
+r = bp.run(paired, "paired|Lentils|Chickpeas")
+assert r["ok"] and r["numbers"]["a_leads"] == 3 and r["numbers"]["b_leads"] == 2, r["numbers"]
+assert "wilcoxon_p" in r["numbers"] and "sign_p" in r["numbers"], r["numbers"]
+c = r["chart"]
+assert c["kind"] == "butterfly" and c["score"] == {"Lentils": 3, "Chickpeas": 2, "tie": 0}, c["score"]
+assert {row["unit"] for row in c["rows"]} == {"g", "kcal", "mg"} and c["rows"][2]["lead"] == "Chickpeas", c["rows"]
+energy = next(b for b in c["bases"] if "kcal" in b["name"])
+prot = next(x for x in energy["rows"] if x["measure"] == "Protein")
+assert abs(prot["a"] - 9.0 / 116 * 100) < 1e-9 and prot["lead"] == "Lentils", prot
+one = bp.run({"columns": ["measure", "A", "B"], "rows": [["Speed", "3", "4"]]}, "paired|A|B")
+assert one["ok"] and one["data"] == "too_few", one
+
+share = bp.share(30, 80)
+assert share["chart"]["kind"] == "share" and share["chart"]["low"] < share["chart"]["share"] < share["chart"]["high"]
+print("PASS round 5: decimals, rounded flag, paired comparison, share chart")
