@@ -35,6 +35,10 @@ const mixed = matchedTable(["lentils", "chickpeas"], ["Dry lentils have 24.6 g p
 assert.equal(mixed, null);
 const paren = matchedTable(["lentils", "chickpeas"], ["Cooked, lentils have fewer calories (116 vs 164 kcal) and more iron (3.3 vs 2.9 mg), with protein (9.0 vs 8.9 g) nearly tied."]);
 assert.deepEqual(paren.rows.map(r => [r.measure, r.values.lentils, r.values.chickpeas]), [["energy", 116, 164], ["iron", 3.3, 2.9], ["protein", 9, 8.9]]);
+// A third domain, written "A leads X at n versus m for B".
+const prius = matchedTable(["Toyota Prius", "Honda Civic Hybrid"], ["Prius leads fuel economy at 57 mpg combined versus 49 for Civic Hybrid, and cargo at 24 cu ft versus 14.8 cu ft."]);
+assert.deepEqual(prius?.rows.map(r => [r.measure, r.unit, ...Object.values(r.values)]), [["fuel economy", "mpg", 57, 49], ["cargo", "cu ft", 24, 14.8]]);
+assert.equal(headlineValue("57.0 mpg / hp / cu ft"), null);
 // Nothing to match: no table.
 assert.equal(matchedTable(["x", "y"], ["Nothing here has numbers."]), null);
 // The headline stat is one value with its own unit, or nothing.

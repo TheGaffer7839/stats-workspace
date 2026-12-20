@@ -28,7 +28,8 @@ const CURRENCY: Record<string, string> = {"$": "$", "€": "€", "£": "£", "�
 const UNITS = new Set(("% percent per-cent pp percentage-point percentage-points g mg mcg µg ug kg lb lbs oz kcal cal calories calorie kj " +
   "ml l litre litres liter liters gallon gallons gal km m cm mm mi mile miles mph km/h kmh kph hour hours hr hrs h minute minutes min mins " +
   "second seconds sec secs s day days week weeks month months year years yr yrs mmhg mmol/l mg/dl bpm °c °f degrees tonne tonnes ton tons t " +
-  "kwh mwh gwh twh w kw mw gw usd eur gbp dollars dollar euros euro pounds cents cent times x-fold fold iu").split(" ").map(u => u.replace(/-/g, " ")));
+  "kwh mwh gwh twh w kw mw gw usd eur gbp dollars dollar euros euro pounds cents cent times x-fold fold iu " +
+  "mpg mpge hp bhp horsepower ps nm lb-ft rpm psi ft feet in inches yd yards ha acres gb tb mb mbps gbps ghz mah wh px").split(" ").map(u => u.replace(/-/g, " ")));
 const SCALE = new Set(["thousand", "million", "billion", "trillion", "bn", "mn"]);
 const STOP = new Set(("a an the of in on at for to from by with and or vs versus than per its their his her this that these those is are was were be " +
   "been has have had fewer about around roughly nearly almost over under up down more less higher lower each every same both average mean median total " +
@@ -72,12 +73,16 @@ function backPhrase(ws: string[]): string {
     const c = clean(w);
     if (!c || /^\d/.test(c) || STOP.has(c) || UNITS.has(c) || /[,.;:)(]$/.test(w)) break;
     out.unshift(c);
-    if (out.length === 3) break;
+    if (out.length === 2) break;
   }
   return out.join(" ");
 }
 
+const MULTI = /^\s?(cu\.? ?ft|cubic (?:feet|foot|metres|meters)|sq\.? ?(?:ft|m|km|mi)|square (?:feet|metres|meters|miles|kilometres|kilometers)|l\/100 ?km|kwh\/100 ?km|miles per gallon|km per litre|km\/l|percentage points?)\b/i;
+
 function unitAfter(rest: string): {unit: string; len: number} {
+  const multi = MULTI.exec(rest);
+  if (multi) return {unit: multi[1].toLowerCase().replace(/\./g, "").replace(/^cubic (feet|foot)$/, "cu ft").replace(/^square feet$/, "sq ft"), len: multi[0].length};
   const bare = /^\s?(?:\/|per\s)\s?([\p{L}]+)/u.exec(rest);       // "$2.94/gal", "$3 per gallon"
   if (bare && UNITS.has(bare[1].toLowerCase())) return {unit: "/" + bare[1].toLowerCase(), len: bare[0].length};
   const m = /^\s?(%|percentage points?|per ?cent|[\p{L}°µ/]+(?:\/[\p{L}]+)?)/u.exec(rest);
@@ -137,11 +142,14 @@ export function labelFigures(text: string): Figure[] {
     if (!ratio) {
       const fwd = rest.slice(len);
       const of = /^\s+(?:of\s+)?(?:the\s+)?([\p{L}][\p{L}\s-]{1,60})/u.exec(fwd);
+      // "9 g of protein" / "6.3 g protein", else "fuel economy at 57 mpg". A verb form ("reported", "combined") is never a measure.
+      const ok = (m: string) => !!m && !/[^e]ed$/.test(m.split(" ").at(-1)!);
       if (of && (unit && !unit.startsWith("$") || /^\s+of\s/.test(fwd))) measure = phrase(words(of[1]));
-      if (!measure) {
+      if (!ok(measure)) {
         const back = text.slice(Math.max(0, at - 70), at).replace(/\s+$/, "");
         const b = /([\p{L}][\p{L}\s-]{1,60}?)\s*(?:\bof|\bwas|\bwere|\bis|\bare|\bat|\breached|\baveraged|\bstood at|\brose to|\bfell to|\bincreased to|\bdecreased to|\bdropped to|\bclimbed to|:|=|\()\s*(?:about|around|roughly|nearly|almost|over|under|some|only|just)?\s*$/u.exec(back);
-        if (b) measure = backPhrase(words(b[1]));
+        measure = b ? backPhrase(words(b[1])) : "";
+        if (!ok(measure)) measure = "";
       }
       // An energy figure names its own measure.
       if (!measure && /^(?:kcal|cal|calories|calorie|kj)(?:\/|$)/.test(after)) measure = "energy";
@@ -157,8 +165,10 @@ export function labelFigures(text: string): Figure[] {
   for (let i = 0; i + 1 < out.length; i++) {
     const a = out[i], b = out[i + 1];
     const between = text.slice(a.at + a.text.length, b.at);
-    if (!/^\s*(?:vs\.?|versus|v\.|against|compared (?:to|with))\s*$/i.test(between)) continue;
+    // "57 mpg combined versus 49", "116 vs 164 kcal": up to two words may sit before the "versus".
+    if (!/^\s*(?:[\p{L}-]+\s+){0,2}(?:vs\.?|versus|v\.|against|compared (?:to|with))\s*$/iu.test(between)) continue;
     if (!a.unit && !a.ratio) { a.unit = b.unit; a.measure = b.measure || a.measure; }
+    else if (!b.unit && !b.ratio && a.unit) { b.unit = a.unit; b.measure = a.measure; }
     if (!b.measure && a.measure && a.unit === b.unit) b.measure = a.measure;
     if (a.measure && !b.measure) continue;
     if (a.unit === b.unit) { a.pair = 0; b.pair = 1; a.measure = b.measure; }
@@ -185,11 +195,19 @@ export interface Matched {
   rows: {measure: string; unit: string; values: Record<string, number>}[];
 }
 
-const mentions = (text: string, thing: string) => {
-  const base = clean(thing).replace(/s$/, "");
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const find = (text: string, name: string) => {
+  const base = clean(name).replace(/s$/, "");
   if (base.length < 2) return [] as number[];
-  const re = new RegExp(`\\b${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:e?s)?\\b`, "giu");
-  return [...text.matchAll(re)].map(m => m.index!);
+  return [...text.matchAll(new RegExp(`\\b${esc(base)}(?:e?s)?\\b`, "giu"))].map(m => m.index!);
+};
+/** Where a thing is named: its full name, else its distinctive words ("Toyota Prius" is "Prius" when no other thing says Prius). */
+let ALL: string[] = [];
+const mentions = (text: string, thing: string) => {
+  const full = find(text, thing);
+  if (full.length) return full;
+  const others = new Set(ALL.filter(t => t !== thing).flatMap(t => clean(t).split(" ")));
+  return [...new Set(clean(thing).split(" ").filter(w => w.length >= 4 && !STOP.has(w) && !others.has(w)).flatMap(w => find(text, w)))].sort((a, b) => a - b);
 };
 
 /** The named thing a figure belongs to: the one named in the same clause, else the nearest one before it. */
@@ -222,6 +240,7 @@ function pairOwner(text: string, at: number, things: string[], side: 0 | 1): str
 export function matchedTable(things: string[], texts: string[]): Matched | null {
   const named = [...new Set(things.map(t => t.trim()).filter(t => t.length > 1))].slice(0, 4);
   if (named.length < 2) return null;
+  ALL = named;
   const rows = new Map<string, {measure: string; unit: string; values: Record<string, number>}>();
   // A row is taken only from one sentence that gives the measure for two or more things: figures from different
   // sentences may be on different bases (raw vs cooked, one year vs another), so they are never paired up.
@@ -267,6 +286,9 @@ export function thingsOf(question: string, named: string[]): string[] {
 export function headlineValue(v: string | null | undefined): string | null {
   const text = String(v ?? "").trim();
   if (!text || /[;|]/.test(text)) return null;
+  // "57.0 mpg / hp / cu ft": several units joined into one label.
+  const after = text.replace(/^[^\d]*\d[\d,.]*/, "");
+  if (/\s\/\s|,|\band\b/.test(after)) return null;
   const units = new Set(labelFigures(text).map(f => f.unit.replace(/\/.*$/, "")).filter(Boolean));
   return units.size > 1 ? null : text;
 }
