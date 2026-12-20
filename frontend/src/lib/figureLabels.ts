@@ -31,7 +31,7 @@ const UNITS = new Set(("% percent per-cent pp percentage-point percentage-points
   "kwh mwh gwh twh w kw mw gw usd eur gbp dollars dollar euros euro pounds cents cent times x-fold fold iu").split(" ").map(u => u.replace(/-/g, " ")));
 const SCALE = new Set(["thousand", "million", "billion", "trillion", "bn", "mn"]);
 const STOP = new Set(("a an the of in on at for to from by with and or vs versus than per its their his her this that these those is are was were be " +
-  "been has have had about around roughly nearly almost over under up down more less higher lower each every same both average mean median total " +
+  "been has have had fewer about around roughly nearly almost over under up down more less higher lower each every same both average mean median total " +
   "only just also while whereas but which who where when as into across between among some all any most least compared").split(" "));
 const RATIO = [
   {re: /\b(?:hazard ratios?|HRs?|aHRs?)\b/i, type: "hazard ratio"},
@@ -140,7 +140,7 @@ export function labelFigures(text: string): Figure[] {
       if (of && (unit && !unit.startsWith("$") || /^\s+of\s/.test(fwd))) measure = phrase(words(of[1]));
       if (!measure) {
         const back = text.slice(Math.max(0, at - 70), at).replace(/\s+$/, "");
-        const b = /([\p{L}][\p{L}\s-]{1,60}?)\s*(?:\bof|\bwas|\bwere|\bis|\bare|\bat|\breached|\baveraged|\bstood at|\brose to|\bfell to|\bincreased to|\bdecreased to|\bdropped to|\bclimbed to|:|=)\s*(?:about|around|roughly|nearly|almost|over|under|some|only|just)?\s*$/u.exec(back);
+        const b = /([\p{L}][\p{L}\s-]{1,60}?)\s*(?:\bof|\bwas|\bwere|\bis|\bare|\bat|\breached|\baveraged|\bstood at|\brose to|\bfell to|\bincreased to|\bdecreased to|\bdropped to|\bclimbed to|:|=|\()\s*(?:about|around|roughly|nearly|almost|over|under|some|only|just)?\s*$/u.exec(back);
         if (b) measure = backPhrase(words(b[1]));
       }
       // An energy figure names its own measure.
@@ -158,8 +158,10 @@ export function labelFigures(text: string): Figure[] {
     const a = out[i], b = out[i + 1];
     const between = text.slice(a.at + a.text.length, b.at);
     if (!/^\s*(?:vs\.?|versus|v\.|against|compared (?:to|with))\s*$/i.test(between)) continue;
-    if (!a.unit && !a.ratio) { a.unit = b.unit; a.measure = b.measure; }
-    if (a.unit === b.unit) { a.pair = 0; b.pair = 1; }
+    if (!a.unit && !a.ratio) { a.unit = b.unit; a.measure = b.measure || a.measure; }
+    if (!b.measure && a.measure && a.unit === b.unit) b.measure = a.measure;
+    if (a.measure && !b.measure) continue;
+    if (a.unit === b.unit) { a.pair = 0; b.pair = 1; a.measure = b.measure; }
   }
   return out;
 }
@@ -210,7 +212,10 @@ function ownerOf(text: string, at: number, things: string[]): string | null {
 function pairOwner(text: string, at: number, things: string[], side: 0 | 1): string | null {
   const before = text.slice(0, at);
   const order = things.map(t => ({t, i: mentions(before, t)[0] ?? -1})).filter(x => x.i >= 0).sort((a, b) => a.i - b.i);
-  return order.length === 2 ? order[side].t : null;
+  if (order.length === 2) return order[side].t;
+  // "lentils have fewer calories (116 vs 164 kcal)": the one named thing comes first, the other is the second.
+  if (order.length === 1 && things.length === 2) return side === 0 ? order[0].t : things.find(t => t !== order[0].t)!;
+  return null;
 }
 
 /** One row per measure, one column per thing, every value with its unit and every value read from the texts given. */
@@ -218,8 +223,12 @@ export function matchedTable(things: string[], texts: string[]): Matched | null 
   const named = [...new Set(things.map(t => t.trim()).filter(t => t.length > 1))].slice(0, 4);
   if (named.length < 2) return null;
   const rows = new Map<string, {measure: string; unit: string; values: Record<string, number>}>();
-  for (const text of texts) {
+  // A row is taken only from one sentence that gives the measure for two or more things: figures from different
+  // sentences may be on different bases (raw vs cooked, one year vs another), so they are never paired up.
+  const sentences = texts.flatMap(t => (t ?? "").split(/(?<=[.!?\]])\s+(?=[A-Z(\[])/));
+  for (const text of sentences) {
     if (!text || text.length > 2000) continue;
+    const here = new Map<string, {measure: string; unit: string; values: Record<string, number>}>();
     for (const f of labelFigures(text)) {
       if (f.ratio || !f.measure || !f.unit) continue;
       if (!inText(f.value, text)) continue;          // guard: the number must be in the text it came from
@@ -228,10 +237,11 @@ export function matchedTable(things: string[], texts: string[]): Matched | null 
       // The measure must not just be the thing's own name.
       if (named.some(t => keyOf(t) === keyOf(f.measure))) continue;
       const key = keyOf(f.measure) + "|" + f.unit;
-      const row = rows.get(key) ?? {measure: f.measure, unit: f.unit, values: {}};
+      const row = here.get(key) ?? {measure: f.measure, unit: f.unit, values: {}};
       if (!(owner in row.values)) row.values[owner] = f.value;
-      rows.set(key, row);
+      here.set(key, row);
     }
+    for (const [key, row] of here) if (!rows.has(key) && Object.keys(row.values).length >= 2) rows.set(key, row);
   }
   const full = [...rows.values()].filter(r => Object.keys(r.values).length >= 2);
   const present = named.filter(t => full.filter(r => t in r.values).length >= 2);

@@ -30,6 +30,11 @@ for (const r of m.rows) for (const v of Object.values(r.values)) assert.ok([line
 const cars = matchedTable(["Model A", "Model B"], ["Model A reaches a top speed of 155 mph and a range of 310 miles, while Model B has a top speed of 140 mph and a range of 358 miles."]);
 assert.deepEqual(cars.rows.map(r => [r.measure, r.unit, r.values["Model A"], r.values["Model B"]]),
   [["top speed", "mph", 155, 140], ["range", "miles", 310, 358]]);
+// Different sentences may be on different bases (cooked vs dry): never paired up.
+const mixed = matchedTable(["lentils", "chickpeas"], ["Dry lentils have 24.6 g protein and 352 kcal.", "Cooked chickpeas have 9 g protein and 164 kcal."]);
+assert.equal(mixed, null);
+const paren = matchedTable(["lentils", "chickpeas"], ["Cooked, lentils have fewer calories (116 vs 164 kcal) and more iron (3.3 vs 2.9 mg), with protein (9.0 vs 8.9 g) nearly tied."]);
+assert.deepEqual(paren.rows.map(r => [r.measure, r.values.lentils, r.values.chickpeas]), [["energy", 116, 164], ["iron", 3.3, 2.9], ["protein", 9, 8.9]]);
 // Nothing to match: no table.
 assert.equal(matchedTable(["x", "y"], ["Nothing here has numbers."]), null);
 // The headline stat is one value with its own unit, or nothing.
