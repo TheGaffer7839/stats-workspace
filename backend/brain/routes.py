@@ -476,7 +476,7 @@ def register(app, *, store, discovery, parse):
         from . import analysis
         item, question = saved["item"], saved["question"]
         if (answer.get("status") == "answered" and analysis.wants_series(item) and analysis.points(answer) <= 1
-                and not saved.get("reference")):
+                and not saved.get("reference") and not analysis.complete_annual_series(answer, item)):
             # "Since X" / "over time" with one point: go and fetch the series before answering.
             try:
                 found = reader.answer(client(), question, item, app.state.http, getattr(discovery, "monid", None))

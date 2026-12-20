@@ -117,6 +117,40 @@ def wants_series(item) -> bool:
     return getattr(item, "comparison", "") == "over time" or (getattr(item, "shape", "") == "over time" and asked_span)
 
 
+def complete_annual_series(answer: dict, item) -> bool:
+    """A workbench trend keeps observations in data and prose in table.
+
+    Only suppress a second search when each annual sequence covers the
+    explicit request. A missing year or finer-grained request still retries.
+    """
+    from .interpret import row_head
+
+    if answer.get("kind") != "findings" or not answer.get("dig"):
+        return False
+    span = item.time
+    if (not span.start or not span.end or span.default_used
+            or span.end.year - span.start.year < 2 or row_head(item.need.row) != "year"):
+        return False
+    data = answer.get("data") or {}
+    columns = data.get("columns") or []
+    if len(columns) != 3 or columns[:2] != ["place", "year"]:
+        return False
+    series = {}
+    for row in data.get("rows") or []:
+        if not isinstance(row, (list, tuple)) or len(row) != 3:
+            return False
+        place, year, value = row
+        if (not isinstance(place, str) or not place or type(year) is not int
+                or type(value) not in (int, float) or not math.isfinite(value)):
+            return False
+        years = series.setdefault(place, set())
+        if year in years:
+            return False
+        years.add(year)
+    expected = set(range(span.start.year, span.end.year + 1))
+    return bool(series) and all(expected <= years for years in series.values())
+
+
 def points(answer: dict) -> int:
     """How many distinct dated readings an answer holds."""
     years = set()
