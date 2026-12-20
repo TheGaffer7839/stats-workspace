@@ -105,7 +105,8 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
   const share = Math.round(topic.agree / topic.n * 100);
   const verdict = finding && VERDICT[finding.verdict];
   const Icon = verdict?.icon;
-  const [lead, ...points] = sentences(finding?.text ?? "");
+  const text = finding?.text.replace(/^\s*(supported|contradicted|mixed|inconclusive)\s*[.:]\s+/i, "") ?? "";
+  const [lead, ...points] = sentences(text);
   return <article ref={ref} className={styles.topic} data-verdict={finding?.verdict ?? "checking"} data-seen={open || seen || undefined}>
     <span className={styles.glow} aria-hidden/>
     <div className={styles.top}><span>{topic.topic}</span>
@@ -123,7 +124,7 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
     </div>}
     <div className={styles.verdict} aria-live="polite">
       {verdict && Icon ? <><span className={styles.pill}><Icon size={14}/> {verdict.label}</span>
-        <p className={styles.finding} data-open={open || undefined}>{open ? <Figures text={lead ?? finding.text}/> : finding.text}</p>
+        <p className={styles.finding} data-open={open || undefined}>{open ? <Figures text={lead ?? finding.text}/> : text}</p>
         {open && <EvidenceSteps items={points}/>}
         {finding.pending && <p className={styles.held}><CircleDashed size={14}/> New check · {VERDICT[finding.pending.verdict].label} · awaiting confirmation</p>}
         {open && <SourceChips sources={finding.sources.map(x => ({name: x.title, url: x.url}))}/>}

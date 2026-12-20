@@ -13,11 +13,17 @@ export default function Assembly({state}: {state: AskState}) {
   const pieces: {k: string; kind: string; text: string}[] = [];
   if (need) {
     pieces.push({k: "m", kind: "Measure", text: need.measure + (need.unit ? ` (${need.unit})` : "")});
-    need.entities.slice(0, 4).forEach(e => pieces.push({k: "e" + e, kind: "About", text: e}));
+    [...new Set(need.entities)].slice(0, 4).forEach(e => pieces.push({k: "e" + e, kind: "About", text: e}));
     if (need.window) pieces.push({k: "w", kind: "Period", text: need.window});
   }
   if (src?.catalogue) pieces.push({k: "c", kind: "Dataset", text: src.catalogue.name});
-  (src?.web?.candidates ?? []).slice(0, 6).forEach(c => pieces.push({k: "u" + c.url, kind: "Source", text: c.title || host(c.url)}));
+  const pages = new Set<string>();
+  for (const c of src?.web?.candidates ?? []) {
+    if (pages.has(c.url)) continue;
+    pages.add(c.url);
+    pieces.push({k: "u" + c.url, kind: "Source", text: c.title || host(c.url)});
+    if (pages.size === 6) break;
+  }
   return <div className={styles.assembly} aria-hidden>
     <div className={styles.blocks}>{ORDER.map((name, i) => {
       const st = state.steps[name]?.state ?? "waiting";

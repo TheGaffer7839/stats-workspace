@@ -82,11 +82,20 @@ export function sentences(text: string): string[] {
   let start = 0;
   for (const m of text.matchAll(/[.!?]["”’)]?\s+(?=["“(]?[A-Z0-9])/g)) {
     const end = m.index + m[0].length;
-    if (/(?:\b[A-Z]|\b(?:vs|approx|no|st|dr|mr|mrs|ms|prof|inc|ltd|e\.g|i\.e))\.\s+$/i.test(text.slice(start, end))) continue;
-    out.push(text.slice(start, end).trim());
+    if (/(?:\b[A-Z]|\b(?:vs|approx|no|mt|st|dr|mr|mrs|ms|prof|inc|ltd|e\.g|i\.e))\.\s+$/i.test(text.slice(start, end))) continue;
+    // Parenthesized references and source titles belong to the preceding claim.
+    const fragment = text.slice(start, end).trim();
+    if (fragment.lastIndexOf("(") > fragment.lastIndexOf(")") ||
+        fragment.lastIndexOf("[") > fragment.lastIndexOf("]")) continue;
+    if (out.length && /^\([^()]+\)[.!?]?$/.test(fragment)) out[out.length - 1] += " " + fragment;
+    else out.push(fragment);
     start = end;
   }
   const rest = text.slice(start).trim();
+  if (out.length && /^\([^()]+\)[.!?]?$/.test(rest)) {
+    out[out.length - 1] += " " + rest;
+    return out;
+  }
   return rest ? [...out, rest] : out;
 }
 
