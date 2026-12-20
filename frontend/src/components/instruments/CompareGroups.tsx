@@ -128,7 +128,7 @@ export function CompareGroups({
           type: "histogram",
           x: singleValues,
           marker: {
-            color: "rgba(45, 212, 191, 0.55)",
+            color: "rgba(var(--bp-rgb), 0.55)",
             line: { color: LAB_COLORS.runA, width: 1 },
           },
         } as Data,
@@ -171,8 +171,8 @@ export function CompareGroups({
         boxmean: true,
         fillcolor:
           idx === 0
-            ? "rgba(45, 212, 191, 0.10)"
-            : "rgba(167, 139, 250, 0.10)",
+            ? "rgba(var(--bp-rgb), 0.10)"
+            : "rgba(var(--bp-rgb), 0.10)",
         line: { color: c, width: 1.5 },
         marker: {
           color: c,

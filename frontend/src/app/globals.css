@@ -1,6 +1,18 @@
 @import "tailwindcss";
 
 :root {
+  --bp-rgb: 0, 102, 195;
+  --bp-accent: rgb(var(--bp-rgb));
+  --bp-deep: #064477;
+  --bp-bright: #54a9ed;
+  --bp-ink: #182532;
+  --bp-muted: #536474;
+  --bp-edge: #c8ddf0;
+  --bp-wash: #edf6ff;
+  --bp-paper: #f8fafc;
+  --bp-digits: var(--font-geist-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  accent-color: var(--bp-accent);
   --bg-0: #07090c;
   --bg-grid: #151b23;
   --bg-1: #0d1117;
@@ -9,9 +21,9 @@
   --text-hi: #e6edf3;
   --text-mid: #8b98a8;
   --text-lo: #55606e;
-  --accent: #d4ff3a;
-  --run-a: #2dd4bf;
-  --run-b: #a78bfa;
+  --accent: var(--bp-bright);
+  --run-a: var(--bp-bright);
+  --run-b: var(--bp-edge);
   --ok: #4ade80;
   --warn: #fbbf24;
   --fail: #fb7185;
@@ -147,5 +159,13 @@ input[type="range"].lab-slider::-moz-range-thumb {
 }
 
 /* Keyboard entry points across the light Breakpoint workspaces. */
-.bp-skip{position:fixed;left:16px;top:8px;transform:translateY(-180%);z-index:100;display:block;background:#27263c;color:#fff!important;padding:10px 14px;border-radius:8px;font-weight:650;text-decoration:none}
-.bp-skip:focus-visible{transform:translateY(0);outline:3px solid #a69bff;outline-offset:2px}
+.bp-skip{position:fixed;left:16px;top:8px;transform:translateY(-180%);z-index:100;display:block;background:var(--bp-ink);color:#fff!important;padding:10px 14px;border-radius:8px;font-weight:650;text-decoration:none}
+.bp-skip:focus-visible{transform:translateY(0);outline:3px solid var(--bp-edge);outline-offset:2px}
+
+main :is(input[type=number],output,td,[data-testid=run-numbers] ol,[data-testid=run-numbers] [aria-live] p,
+  [data-testid=answer] b,[data-testid=answer] strong,[data-testid=answer] svg text,[data-testid=adjust-panel] input[type=number]){
+  font-family:var(--bp-digits);font-variant-numeric:tabular-nums;font-weight:650;letter-spacing:-.035em
+}
+main :is([data-testid=run-numbers] h4,[data-control]>span:first-child,[data-testid=near] h3){
+  font-size:11px;font-weight:740;text-transform:uppercase;letter-spacing:.095em
+}

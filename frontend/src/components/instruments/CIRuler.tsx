@@ -46,8 +46,8 @@ export function CIRuler({
     accentColor === "run-b" ? "bg-run-b" : "bg-run-a";
   const dotColor =
     accentColor === "run-b"
-      ? "bg-run-b shadow-[0_0_10px_rgba(167,139,250,0.65)]"
-      : "bg-run-a shadow-[0_0_10px_rgba(45,212,191,0.65)]";
+      ? "bg-run-b shadow-[0_0_10px_rgba(var(--bp-rgb),0.65)]"
+      : "bg-run-a shadow-[0_0_10px_rgba(var(--bp-rgb),0.65)]";
 
   return (
     <div className="rounded-lg border border-line bg-bg-0/70 px-3.5 py-3 space-y-2">

@@ -124,7 +124,7 @@ export function SweepCard({
         y: okPoints.map((p) => p.ci_upper),
         line: { width: 0 },
         fill: "tonexty",
-        fillcolor: "rgba(212, 255, 58, 0.10)",
+        fillcolor: "rgba(var(--bp-rgb), 0.10)",
         hoverinfo: "skip",
         showlegend: false,
         connectgaps: false,

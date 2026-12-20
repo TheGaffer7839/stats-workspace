@@ -4,7 +4,7 @@ import {ArrowRight, ArrowUpRight, RotateCcw, Sparkles, TrendingUp} from "lucide-
 import {explorable, fmt, trend, xLabel, type Analysis, type DataTable, type Explorable, type Point} from "./explore";
 import styles from "./explorer.module.css";
 
-const COLORS = ["#5b4fd1", "#1f8f7a", "#d1813a", "#3f7fc4", "#b5508a", "#7a8a2e"];
+const COLORS = ["var(--bp-accent)", "var(--bp-ink)", "var(--bp-bright)", "#667788", "#155280", "#88afcb", "#394957", "#bad1e2"];
 const W = 720, H = 300, PAD = {l: 54, r: 18, t: 18, b: 34};
 
 /** True when the answer carries enough of its own data to explore in the page. */

@@ -1,7 +1,7 @@
 .earlier{display:grid;gap:10px;margin-top:14px}
 .earlier h3{margin:0 4px 2px;font-size:13px;font-weight:650;color:var(--muted)}
-.turn{border-radius:20px;background:#ffffffb8;border:1px solid #e6e5f1;box-shadow:0 8px 24px -14px #27233e2b;animation:settle .6s cubic-bezier(.2,.8,.2,1) both;transition:background .3s,box-shadow .3s}
-.turn:hover,.turn[data-open]{background:#fff;box-shadow:0 12px 30px -14px #27233e38}
+.turn{border-radius:20px;background:#ffffffb8;border:1px solid var(--bp-edge);box-shadow:0 8px 24px -14px color-mix(in srgb,var(--bp-ink) 17%,transparent);animation:settle .6s cubic-bezier(.2,.8,.2,1) both;transition:background .3s,box-shadow .3s}
+.turn:hover,.turn[data-open]{background:#fff;box-shadow:0 12px 30px -14px color-mix(in srgb,var(--bp-ink) 22%,transparent)}
 @keyframes settle{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
 .top{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:15px 18px;border:0;background:transparent;text-align:left;color:var(--ink)}
 .top span{min-width:0}

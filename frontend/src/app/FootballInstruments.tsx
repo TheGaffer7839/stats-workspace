@@ -30,9 +30,9 @@ function useFootball(): FootballState {
   return value;
 }
 
-const ABOVE = "#4f5bd5";
+const ABOVE = "var(--bp-accent)";
 const RAW = "#98a2b3";
-const TIER_COLORS = ["#2f3d9e", "#7b87e3", "#f2b279"];
+const TIER_COLORS = ["var(--bp-accent)", "var(--bp-bright)", "#f2b279"];
 
 export function FootballVerdictView() {
   const { data, threshold, weight } = useFootball();
@@ -46,7 +46,7 @@ export function FootballVerdictView() {
     <p>Win rate · completed-pass share cutoff {formatCutoff(point.threshold)}</p>
     <div className={styles.scoreList}>
       <div className={styles.score}>
-        <span><i style={{ background: "#9eaaff" }} /><b>≥ {formatCutoff(point.threshold)} pass share<small>{point.above.n} team-matches</small></b></span>
+        <span><i style={{ background: "var(--bp-edge)" }} /><b>≥ {formatCutoff(point.threshold)} pass share<small>{point.above.n} team-matches</small></b></span>
         <strong>{formatPct(view.above)}</strong>
       </div>
       <div className={styles.score}>
@@ -104,7 +104,7 @@ export function CutoffCurveView() {
       </g>)}
       <path d={path(p => p.raw_gap)} fill="none" stroke={RAW} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
       <path d={path(equalGap)} fill="none" stroke={ABOVE} strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
-      <path d={`M${x(point.threshold)} ${T}V${B}`} stroke="#24283a" strokeWidth="1.2" opacity=".32" />
+      <path d={`M${x(point.threshold)} ${T}V${B}`} stroke="var(--bp-ink)" strokeWidth="1.2" opacity=".32" />
       <circle cx={x(point.threshold)} cy={y(point.raw_gap)} r="3.6" fill="white" stroke={RAW} strokeWidth="2" />
       <circle cx={x(point.threshold)} cy={y(equalGap(point))} r="3.8" fill="white" stroke={ABOVE} strokeWidth="2.2" />
       <circle cx={x(point.threshold)} cy={y(view.gap)} r="5.4" fill="#20283b" stroke="white" strokeWidth="2" />
@@ -136,7 +136,7 @@ export function AdjustmentControlView() {
     <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Sensitivity</span><h2>Reweight opponent strength</h2></div><span className={styles.number}>{weightLabel(view.weight)}</span></div>
     <p>0% uses every team-match as played. 100% gives each opponent tier equal weight (Top 6, Middle 8, Bottom 6).</p>
     <div className={styles.legend}>
-      <span><i style={{ background: "#4f5bd5" }} />≥ {formatCutoff(point.threshold)} pass share</span>
+      <span><i style={{ background: "var(--bp-accent)" }} />≥ {formatCutoff(point.threshold)} pass share</span>
       <span><i style={{ background: "#cf672e" }} />&lt; {formatCutoff(point.threshold)} pass share</span>
     </div>
     <svg className={styles.chart} viewBox="0 0 500 190" role="img" aria-label="Win rates above and below the cutoff as the opponent-tier adjustment moves from matches as played to equal tier weights.">
@@ -148,14 +148,14 @@ export function AdjustmentControlView() {
         <path d={`M${x(crossing)} 17V151`} stroke="#9ea6b8" strokeDasharray="4 4" />
         <text x={Math.min(448, x(crossing) + 7)} y="13" fontSize="10" fill="#606a7c">Tie</text>
       </g>}
-      <path d={`M${x(view.weight)} 19V151`} stroke="#24283a" opacity=".45" />
+      <path d={`M${x(view.weight)} 19V151`} stroke="var(--bp-ink)" opacity=".45" />
       <g stroke="#cf672e" strokeWidth="3.2" strokeLinecap="round" fill="none">
         <path d={`M59 ${y(point.below.rate)} L475 ${y(equal.below)}`} />
       </g>
-      <g stroke="#4f5bd5" strokeWidth="3.2" strokeLinecap="round" fill="none">
+      <g stroke="var(--bp-accent)" strokeWidth="3.2" strokeLinecap="round" fill="none">
         <path d={`M59 ${y(point.above.rate)} L475 ${y(equal.above)}`} />
       </g>
-      <circle cx={x(view.weight)} cy={y(view.above)} r="5.6" fill="white" stroke="#4f5bd5" strokeWidth="3.2" />
+      <circle cx={x(view.weight)} cy={y(view.above)} r="5.6" fill="white" stroke="var(--bp-accent)" strokeWidth="3.2" />
       <circle cx={x(view.weight)} cy={y(view.below)} r="5.6" fill="white" stroke="#cf672e" strokeWidth="3.2" />
       <text x="59" y="173" fontSize="11" fill="#6b7280">As played</text>
       <text x="475" y="173" fontSize="11" textAnchor="end" fill="#6b7280">Equal opponent tiers</text>

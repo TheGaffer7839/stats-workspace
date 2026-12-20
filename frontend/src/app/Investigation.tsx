@@ -44,7 +44,7 @@ function VerdictView(){
     <div className={styles.cardHeader}><span className={styles.eyebrow}>Current answer</span><span className={styles.mode}>{t===0?"Original":t===1?"Equal "+segments(c):"Adjusted"}</span></div>
     <h2>{Math.abs(delta)<1e-12?"The rates are tied":c.groups[delta>0?0:1]+" leads"}</h2>
     <p>{metric(c)}</p>
-    <div className={styles.scoreList}>{scores.map((v,i)=><div className={styles.score} key={i}><span><i style={{background:i?"#ed9b67":"#9eaaff"}}/>{c.groups[i]}</span><strong>{rate(v)}</strong></div>)}</div>
+    <div className={styles.scoreList}>{scores.map((v,i)=><div className={styles.score} key={i}><span><i style={{background:i?"#ed9b67":"var(--bp-edge)"}}/>{c.groups[i]}</span><strong>{rate(v)}</strong></div>)}</div>
     <div className={styles.verdictFoot}><span>Difference</span><strong>{(Math.abs(delta)*100).toFixed(3)} pts</strong></div>
   </section>;
 }
@@ -61,12 +61,12 @@ function WeightView(){
   return <section className={styles.weight}>
     <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Sensitivity</span><h2>What changes the answer?</h2></div><span className={styles.number}>{(100*t).toFixed(1)}%</span></div>
     <p>0% uses all recorded attempts. 100% gives every {segment(c).toLowerCase()} equal weight.</p>
-    <div className={styles.legend}>{c.groups.map((g,i)=><span key={g}><i style={{background:i?"#cf672e":"#4f5bd5"}}/>{g}</span>)}</div>
+    <div className={styles.legend}>{c.groups.map((g,i)=><span key={g}><i style={{background:i?"#cf672e":"var(--bp-accent)"}}/>{g}</span>)}</div>
     <svg className={styles.chart} viewBox="0 0 500 190" role="img" aria-label="Rates from pooled attempts to equally weighted segments">
       {ticks.map((v,i)=><g key={i}><text x="48" y={y(v)+4} textAnchor="end" fill="#677386" fontSize="10">{(v*100).toFixed(2)}%</text><path d={`M59 ${y(v)}H475`} stroke="#e4e6ee"/></g>)}
       {c.crossing!==null&&<g><path d={`M${x(c.crossing)} 17V151`} stroke="#9ea6b8" strokeDasharray="4 4"/><text x={Math.min(448,x(c.crossing)+7)} y="13" fontSize="10" fill="#606a7c">Tie</text></g>}
-      <path d={`M${x(t)} 19V151`} stroke="#24283a" opacity=".5"/>
-      {c.pooled.map((v,i)=><g key={i} stroke={i?"#cf672e":"#4f5bd5"} strokeWidth="3.5" strokeLinecap="round">
+      <path d={`M${x(t)} 19V151`} stroke="var(--bp-ink)" opacity=".5"/>
+      {c.pooled.map((v,i)=><g key={i} stroke={i?"#cf672e":"var(--bp-accent)"} strokeWidth="3.5" strokeLinecap="round">
         <path d={`M59 ${y(v)} L475 ${y(c.equal[i])}`}/>
         <circle cx={x(t)} cy={y(v+(c.equal[i]-v)*t)} r="5.5" fill="white"/>
       </g>)}
@@ -116,7 +116,7 @@ function ExposureView(){
     </div>)}
   </section>
 }
-const mixColor=(i:number)=>["#3559d9","#d85e32","#418d80","#8c61bc","#c29338","#697386"][i%6];
+const mixColor=(i:number)=>["#3559d9","#d85e32","#418d80","var(--bp-accent)","#c29338","#697386"][i%6];
 const Exposure=defineComponent({name:"Exposure",description:descriptions.Exposure,props:z.object({}),component:ExposureView});
 const SeasonBars=defineComponent({name:"SeasonBars",description:descriptions.SeasonBars,props:z.object({}),component:SeasonBarsView});
 const Verdict=defineComponent({name:"Verdict",description:descriptions.Verdict,props:z.object({}),component:VerdictView});

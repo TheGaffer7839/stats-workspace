@@ -45,7 +45,7 @@ function CutoffView() {
     <div className={styles.sliderBlock}>
       <input type="range" min={0} max={grid.points.length-1} step={1} value={index}
         aria-label={`Cutoff for ${metric}`} aria-valuetext={label(t)}
-        style={{background:`linear-gradient(90deg, #5148bd ${pos(t)}%, #e6e7ee ${pos(t)}%)`}}
+        style={{background:`linear-gradient(90deg, var(--bp-accent) ${pos(t)}%, var(--bp-edge) ${pos(t)}%)`}}
         onChange={e=>setT(grid.points[Number(e.target.value)].t)}/>
       <div className={styles.sliderMarks} aria-hidden="true">
         {cross && <span className={styles.crossMark} style={{left:pos(cross.estimated)+"%"}}/>}

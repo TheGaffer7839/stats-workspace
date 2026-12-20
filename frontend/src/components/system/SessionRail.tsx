@@ -129,9 +129,9 @@ export function SessionRail({
                       <span
                         className={`h-2 w-2 shrink-0 rounded-full ${
                           isActive
-                            ? "bg-run-a shadow-[0_0_8px_rgba(45,212,191,0.7)]"
+                            ? "bg-run-a shadow-[0_0_8px_rgba(var(--bp-rgb),0.7)]"
                             : isCompare
-                              ? "bg-run-b shadow-[0_0_8px_rgba(167,139,250,0.7)]"
+                              ? "bg-run-b shadow-[0_0_8px_rgba(var(--bp-rgb),0.7)]"
                               : statusDotClass(run.status)
                         }`}
                       />

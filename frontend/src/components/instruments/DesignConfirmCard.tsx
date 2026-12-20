@@ -695,7 +695,7 @@ export function DesignConfirmCard({
                   type="checkbox"
                   checked={samplingConfirmed}
                   onChange={(e) => setSamplingConfirmed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[#D4FF3A]"
+                  className="mt-0.5 h-4 w-4 accent-[var(--bp-bright)]"
                 />
                 <span>
                   I confirm sampling is{" "}

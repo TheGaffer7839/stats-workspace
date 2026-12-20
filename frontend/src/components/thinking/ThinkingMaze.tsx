@@ -229,7 +229,7 @@ export function ThinkingMaze({ step, status, label, message, size = "md", classN
           <defs>
             <radialGradient id={`floor-${gid}`} cx="45%" cy="40%" r="70%">
               <stop offset="0" stopColor="#ffffff" />
-              <stop offset="1" stopColor="#efedfb" />
+              <stop offset="1" stopColor="var(--bp-wash)" />
             </radialGradient>
             <radialGradient id={`ball-${gid}`} cx="35%" cy="32%" r="75%">
               <stop offset="0" stopColor="var(--tm-ball-hi)" />
@@ -237,8 +237,8 @@ export function ThinkingMaze({ step, status, label, message, size = "md", classN
               <stop offset="1" stopColor="var(--tm-ball-lo)" />
             </radialGradient>
             <radialGradient id={`well-${gid}`} cx="50%" cy="50%" r="50%">
-              <stop offset="0" stopColor="#5148bd" stopOpacity=".28" />
-              <stop offset="1" stopColor="#5148bd" stopOpacity="0" />
+              <stop offset="0" stopColor="var(--bp-accent)" stopOpacity=".28" />
+              <stop offset="1" stopColor="var(--bp-accent)" stopOpacity="0" />
             </radialGradient>
             <filter id={`soft-${gid}`} x="-50%" y="-50%" width="200%" height="200%">
               <feGaussianBlur stdDeviation="1.6" />

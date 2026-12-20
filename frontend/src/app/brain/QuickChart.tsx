@@ -16,8 +16,8 @@ type Extra =
   | {kind:"box";marks:(Segment & {position:number})[]}
   | {kind:"map";regions:{path:string;label?:string;display?:string;band?:number}[];coverage:string;low:string;high:string};
 
-const colors=["#5342c5","#169791","#ee9460","#9584ed","#528ac9","#cc6689","#a18749","#538157"];
-const shades=["#d8dcff","#b1b6f9","#8683ee","#5c50cd","#352588"];
+const colors = ["var(--bp-accent)", "var(--bp-ink)", "var(--bp-bright)", "#667788", "#155280", "#88afcb", "#394957", "#bad1e2"];
+const shades=["#e1effb","#a6cff1","#569ddd","var(--bp-accent)","var(--bp-deep)"];
 const names={scatter:"Scatter + fit",points:"Scatter",histogram:"Histogram",box:"Box plot",pair:"Paired bars",bars:"Bars",dots:"Dot plot",line:"Line",steps:"Steps",figure:"Big number",map:"Map",donut:"Pie",lines:"Lines",multiples:"Small multiples",stacked:"Stacked bars",area:"Area"};
 
 function Legend({items}:{items:{label:string;display?:string}[]}) {
@@ -34,7 +34,7 @@ function Trends({c}:{c:Timeline}) {
         {tracks.map((s,j)=>{
           const d=s.points.map(p=>p.x+","+p.y).join(" ");
           return <g key={j}>
-            {c.kind==="area"&&<polygon points={"0,100 "+d+" 100,100"} fill="#e0ddff"/>}
+            {c.kind==="area"&&<polygon points={"0,100 "+d+" 100,100"} fill="var(--bp-wash)"/>}
             <polyline points={d} stroke={colors[i+j]} vectorEffect="non-scaling-stroke" strokeWidth="2.6" fill="none"/>
             {s.points.map((p,k)=><line key={k} x1={p.x} x2={p.x} y1={p.y} y2={p.y+.01} strokeLinecap="round" stroke={colors[i+j]} strokeWidth="6" vectorEffect="non-scaling-stroke"><title>{s.label+" · "+c.times[k]+" · "+p.display}</title></line>)}
           </g>})}

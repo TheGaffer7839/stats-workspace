@@ -539,7 +539,7 @@ function ConditionalChart({ result }: { result: Result }) {
       {groups.some((g) => (num(g.n) ?? 0) < SMALL_N) && (
         <div className={styles.legend}>
           <span>
-            <i style={{ background: "repeating-linear-gradient(135deg,#c9cdf2 0 3px,#e4e6f8 3px 6px)" }} /> fewer than {SMALL_N} rows: close to a guess
+            <i style={{ background: "repeating-linear-gradient(135deg,var(--bp-edge) 0 3px,var(--bp-wash) 3px 6px)" }} /> fewer than {SMALL_N} rows: close to a guess
           </span>
         </div>
       )}
@@ -766,7 +766,7 @@ function FragmentRow({
       {cols.map((c) => {
         const n = num(cells.find((x) => String(x.row) === label && String(x.col) === c)?.count) ?? 0;
         return (
-          <span key={c} className={styles.tile} style={{ background: `rgba(79,91,213,${0.08 + 0.42 * (n / max)})` }}>
+          <span key={c} className={styles.tile} style={{ background: `rgba(var(--bp-rgb),${0.08 + 0.42 * (n / max)})` }}>
             {n}
           </span>
         );
