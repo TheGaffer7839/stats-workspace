@@ -92,7 +92,7 @@ function Topic({topic}: {topic: LiveTopic}) {
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>
     {seen && <RunNumbers sources={[{name: "the posts", table: topic.posts}, {name: "the dig's data", table: finding?.data}]}
-      share={{agree: topic.agree, n: topic.n, label: `Is the ${share}% lean real, or could it be an even split?`}}/>}
+      share={{agree: topic.agree, n: topic.n, label: `Is ${share}% agreeing really different from an even split?`}}/>}
   </article>;
 }
 
