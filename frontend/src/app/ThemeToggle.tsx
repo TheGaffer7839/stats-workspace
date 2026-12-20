@@ -6,12 +6,12 @@ import styles from "./brand.module.css";
 type Theme = "dark" | "light";
 const KEY = "bp-theme";
 const listeners = new Set<() => void>();
-const read = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+const read = (): Theme => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 function subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; }
 
-/** Header switch between the dark instrument look and the light look. The choice is applied before paint by the script in layout.tsx. */
+/** Header switch between the clean light look and the dark instrument look. The choice is applied before paint by the script in layout.tsx. */
 export default function ThemeToggle() {
-  const theme = useSyncExternalStore(subscribe, read, () => "dark" as Theme);
+  const theme = useSyncExternalStore(subscribe, read, () => "light" as Theme);
   const next: Theme = theme === "dark" ? "light" : "dark";
   return <button type="button" className={styles.toggle} aria-label={`Switch to ${next} theme`} title={`Switch to ${next} theme`}
     onClick={() => {

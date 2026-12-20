@@ -326,9 +326,9 @@ function StatBox({
       <div className={styles.statName}>{statLabel(s.name, result)}</div>
       <div className={styles.statValue}>
         {show}
-        {!pct && s.unit ? <small style={{ fontSize: 12, fontWeight: 500 }}> {s.unit}</small> : null}
+        {!pct && s.unit ? <small style={{ fontSize: 12, fontWeight: 500, marginLeft: 5 }}>{s.unit}</small> : null}
         {!pct && !s.unit && unit && /mean|median|^50%|difference|slope|change/.test(s.name) ? (
-          <small style={{ fontSize: 12, fontWeight: 500 }}> {unit}</small>
+          <small style={{ fontSize: 12, fontWeight: 500, marginLeft: 5 }}>{unit}</small>
         ) : null}
       </div>
       {ci && (
@@ -390,7 +390,11 @@ export function ResultView({
           </div>
           {result.test && (
             <p className={styles.testLine}>
-              p = <b>{fmtP(result.test.p)}</b>
+              {fmtP(result.test.p).startsWith("<") ? (
+                <>p <b>{fmtP(result.test.p)}</b></>
+              ) : (
+                <>p = <b>{fmtP(result.test.p)}</b></>
+              )}
               {result.test.p_adjusted != null && (
                 <>
                   {" "}· adjusted <b>{fmtP(result.test.p_adjusted)}</b> ({result.test.correction})

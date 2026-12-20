@@ -2,7 +2,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {ArrowRight, ArrowUpRight, Check, CircleAlert, Info, LoaderCircle, Pencil, SearchX, Sparkles, Table2} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Check, ChevronDown, CircleAlert, Info, LoaderCircle, Pencil, SearchX, ShieldCheck, Sparkles, Table2} from "lucide-react";
 import {API_BASE_URL} from "@/lib/api";
 import {catalogue, saveSourceSnapshot, type SourceSnapshot} from "@/lib/catalogue";
 import {
@@ -18,6 +18,7 @@ import {observations, tableMeasures, plotMeasures} from "./observations";
 import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
+import {receiptTotals} from "../receipt-math";
 import AdjustAnswer, {hasAdjust, type AdjustedView} from "./AdjustAnswer";
 import adjustStyles from "./adjust.module.css";
 import {FactChips, Notes, Searched, Suggestion, Told, layersOf} from "./Layered";
@@ -210,6 +211,7 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
 }) {
   const [follow, setFollow] = useState("");
   const [view, setView] = useState<AdjustedView | null>(null);   // the answer after "Tweak it" changes
+  const [showReceipts, setShowReceipts] = useState(false);
   if (answer.status === "analysis") {
     return <section className={styles.answer} aria-label="Answer"><p className={styles.line}>
       <LoaderCircle className={styles.spin} size={16}/> Opening the data for the full analysis…</p></section>;
@@ -233,6 +235,7 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
   const table = view ? view.table : answer.table;
   const receipts = [...(answer.receipts ?? []), ...(source?.web?.receipts ?? [])]
     .filter((r, i, all) => !r.run_id || all.findIndex(k => k.run_id === r.run_id) === i);
+  const monidTotals = receipts.length ? receiptTotals(receipts) : null;
   const evidence = Boolean(answer.source || answer.references?.length || answer.quotes?.length || receipts.length);
   const ex = !view && explorable(answer.data, chart?.kind);
   const explore = ex ? answer.data : null;
@@ -264,6 +267,15 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
           {view && <span className={adjustStyles.adjustedTag} data-testid="adjusted">Adjusted</span>}</div>}
         {view ? <p className={`${styles.line} ${adjustStyles.fresh}`} key={view.line}>{view.line}</p>
           : <Told text={layers.headline} verdict={answer.verdict}/>}
+        {monidTotals && <div className={styles.monidBar}>
+          <button type="button" className={styles.monidStrip} aria-expanded={showReceipts} onClick={() => setShowReceipts(s => !s)}>
+            <span className={styles.monidLeft}><ShieldCheck size={14}/><b>Monid verified</b>
+              <span className={styles.monidMeta}>{monidTotals.unique} run{monidTotals.unique === 1 ? "" : "s"} · USD {monidTotals.recorded.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 4})}</span>
+            </span>
+            <span className={styles.monidAction}>{showReceipts ? "Hide receipts" : "View receipts"} <ChevronDown size={13}/></span>
+          </button>
+          {showReceipts && <div className={styles.monidBody}><ReceiptTrail receipts={receipts}/></div>}
+        </div>}
         {!view && <FactChips notFound={layers.not_found}/>}
         {view && view.labels.length > 0 && <div className={adjustStyles.changes}>{view.labels.map((l, i) =>
           <span key={i} className={styles.chip}>{l}</span>)}</div>}
@@ -276,7 +288,7 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
       </>,
       Observations: table && <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
-        <div style={{overflowX:"auto"}}><table cellPadding={6}>
+        <div className={styles.dataTableWrap}><table className={styles.dataTable}>
           <thead><tr>{table.columns.map((c,i)=><th key={i} scope="col">{c}</th>)}</tr></thead>
           <tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{String(v ?? "—")}</td>)}</tr>)}</tbody>
         </table></div>
@@ -290,7 +302,6 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
         {!!answer.quotes?.length && <details className={styles.small}><summary>Read source quotes ({answer.quotes.length})</summary>
           {answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11}/></a> : r.title}</p>)}
         </details>}
-        {!!receipts.length && <details className={styles.small}><summary>Monid evidence receipts ({receipts.length})</summary><ReceiptTrail receipts={receipts}/></details>}
         {!view && <Searched items={layers.searched}/>}
       </>,
       Limitations: <Notes items={answer.caveats}/>,

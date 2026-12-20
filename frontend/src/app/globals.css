@@ -1,96 +1,105 @@
 @import "tailwindcss";
 
-:root {
-  /* Breakpoint instrument theme: dark ink, one glowing electric-blue accent, no purple. */
-  --bp-rgb: 47, 125, 246;
-  --bp-accent: rgb(var(--bp-rgb));
-  --bp-glow-rgb: 92, 200, 255;
-  --bp-bright: rgb(var(--bp-glow-rgb));
-  --bp-deep: #a9d6ff;
-  --bp-ink: #e6eef7;
-  --bp-muted: #8da0b5;
-  --bp-faint: #5d6e80;
-  --bp-edge: #1c2836;
-  --bp-edge-hi: #2b3b4e;
-  --bp-wash: rgba(var(--bp-glow-rgb), .08);
-  --bp-paper: #05080c;
-  --bp-panel: #0b1118;
-  --bp-panel-2: #101822;
-  --bp-panel-3: #17212d;
-  --bp-glass: rgba(11, 17, 24, .78);
-  --bp-glow: 0 0 0 1px rgba(var(--bp-glow-rgb), .28), 0 0 22px -6px rgba(var(--bp-glow-rgb), .45);
-  --bp-solid: var(--bp-accent);
+:root,
+html[data-theme="light"] {
+  /* Breakpoint crisp light theme: white panels, refined indigo-purple accent, measured tabular numbers. */
+  --bp-rgb: 81, 72, 189;
+  --bp-accent: #5148bd;
+  --bp-glow-rgb: 81, 72, 189;
+  --bp-bright: #5148bd;
+  --bp-deep: #3d349c;
+  --bp-ink: #1b2032;
+  --bp-muted: #5a6275;
+  --bp-faint: #848d9f;
+  --bp-edge: #e4e6ee;
+  --bp-edge-hi: #cfd4e2;
+  --bp-wash: #f2f1fc;
+  --bp-paper: #f6f7fa;
+  --bp-panel: #ffffff;
+  --bp-panel-2: #f8f9fc;
+  --bp-panel-3: #eeeff6;
+  --bp-glass: rgba(255, 255, 255, .92);
+  --bp-glow: 0 0 0 1px rgba(81, 72, 189, .22), 0 6px 18px -8px rgba(30, 34, 53, .12);
+  --bp-solid: #5148bd;
+  --bp-solid-hover: #4338ca;
   --bp-digits: var(--font-geist-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   accent-color: var(--bp-accent);
-  --bg-0: #05080c;
-  --bg-grid: #122030;
-  --bg-1: #0b1118;
-  --bg-2: #101822;
-  --line: #1c2836;
-  --text-hi: #e6eef7;
-  --text-mid: #8da0b5;
-  --text-lo: #5d6e80;
-  --accent: var(--bp-bright);
-  --run-a: var(--bp-bright);
-  --run-b: #3d5a78;
+  --bg-0: #f6f7fa;
+  --bg-grid: #e4e6ee;
+  --bg-1: #ffffff;
+  --bg-2: #f8f9fc;
+  --line: #e4e6ee;
+  --text-hi: #1b2032;
+  --text-mid: #5a6275;
+  --text-lo: #848d9f;
+  --accent: #5148bd;
+  --run-a: #5148bd;
+  --run-b: #c7c4ee;
+  --ok: #15803d;
+  --warn: #b45309;
+  --fail: #be123c;
+  --unknown: #64748b;
+  color-scheme: light;
+}
+
+/* Dark theme (header toggle): dark instrument look through the same shared tokens. */
+html[data-theme="dark"] {
+  --bp-rgb: 118, 108, 232;
+  --bp-accent: #7c72f0;
+  --bp-glow-rgb: 139, 130, 246;
+  --bp-bright: #988ff8;
+  --bp-deep: #6458d6;
+  --bp-ink: #eef1f7;
+  --bp-muted: #94a0b4;
+  --bp-faint: #637085;
+  --bp-edge: #212836;
+  --bp-edge-hi: #303a4d;
+  --bp-wash: rgba(124, 114, 240, .12);
+  --bp-paper: #0b0e14;
+  --bp-panel: #121620;
+  --bp-panel-2: #171c28;
+  --bp-panel-3: #1e2536;
+  --bp-glass: rgba(18, 22, 32, .9);
+  --bp-glow: 0 0 0 1px rgba(124, 114, 240, .35), 0 8px 20px -8px rgba(0, 0, 0, .5);
+  --bp-solid: #5b52d6;
+  --bp-solid-hover: #6d64e8;
+  --bg-0: #0b0e14;
+  --bg-grid: #1a2130;
+  --bg-1: #121620;
+  --bg-2: #171c28;
+  --line: #212836;
+  --text-hi: #eef1f7;
+  --text-mid: #94a0b4;
+  --text-lo: #637085;
+  --accent: #988ff8;
+  --run-a: #988ff8;
+  --run-b: #3a4560;
   --ok: #4ade80;
   --warn: #fbbf24;
   --fail: #fb7185;
   --unknown: #94a3b8;
-}
-
-
-/* Light theme: the earlier light look, through the same tokens. The Analysis lab canvas stays dark. */
-html[data-theme="light"] {
-  --bp-rgb: 0, 102, 195;
-  --bp-glow-rgb: 0, 102, 195;
-  --bp-bright: rgb(0, 102, 195);
-  --bp-deep: #064477;
-  --bp-ink: #182532;
-  --bp-muted: #536474;
-  --bp-faint: #8592a3;
-  --bp-edge: #e1e5ec;
-  --bp-edge-hi: #c9d0da;
-  --bp-wash: #edf6ff;
-  --bp-paper: #f8fafc;
-  --bp-panel: #ffffff;
-  --bp-panel-2: #f5f7fa;
-  --bp-panel-3: #e8ecf2;
-  --bp-glass: rgba(255, 255, 255, .8);
-  --bp-solid: #182532;
-  --bp-glow: 0 0 0 1px rgba(0, 102, 195, .22), 0 6px 18px -8px rgba(0, 102, 195, .35);
-  --bg-0: #f8fafc;
-  --bg-grid: #e3e8ef;
-  --bg-1: #ffffff;
-  --bg-2: #f5f7fa;
-  --line: #e1e5ec;
-  --text-hi: #182532;
-  --text-mid: #536474;
-  --text-lo: #8592a3;
-  --accent: rgb(0, 102, 195);
-  --run-a: rgb(0, 102, 195);
-  --run-b: #c8ddf0;
-  --ok: #1f7a50;
-  --warn: #94600f;
-  --fail: #b3261e;
-  color-scheme: light;
+  color-scheme: dark;
 }
 html[data-theme="light"],
 html[data-theme="light"] body {
   color-scheme: light;
-  background-image:
-    linear-gradient(rgba(0, 102, 195, .035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 102, 195, .035) 1px, transparent 1px);
-  background-size: 32px 32px, 32px 32px;
+  background-color: var(--bg-0);
+  background-image: none;
+}
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  color-scheme: dark;
+  background-color: var(--bg-0);
+  background-image: none;
 }
 html[data-theme="light"] .instrument-canvas {
-  --bp-rgb: 47, 125, 246; --bp-glow-rgb: 92, 200, 255; --bp-bright: rgb(92, 200, 255);
-  --bp-ink: #e6eef7; --bp-muted: #8da0b5; --bp-faint: #5d6e80; --bp-edge: #1c2836; --bp-edge-hi: #2b3b4e;
-  --bp-panel: #0b1118; --bp-panel-2: #101822; --bp-panel-3: #17212d; --bp-glass: rgba(11, 17, 24, .78);
-  --bg-0: #05080c; --bg-grid: #122030; --bg-1: #0b1118; --bg-2: #101822; --line: #1c2836;
-  --text-hi: #e6eef7; --text-mid: #8da0b5; --text-lo: #5d6e80; --accent: rgb(92, 200, 255);
-  --run-a: rgb(92, 200, 255); --run-b: #3d5a78; --ok: #4ade80; --warn: #fbbf24; --fail: #fb7185;
+  --bp-rgb: 118, 108, 232; --bp-accent: #7c72f0; --bp-glow-rgb: 139, 130, 246; --bp-bright: #988ff8;
+  --bp-ink: #eef1f7; --bp-muted: #94a0b4; --bp-faint: #637085; --bp-edge: #212836; --bp-edge-hi: #303a4d;
+  --bp-panel: #121620; --bp-panel-2: #171c28; --bp-panel-3: #1e2536; --bp-glass: rgba(18, 22, 32, .9);
+  --bg-0: #0b0e14; --bg-grid: #1a2130; --bg-1: #121620; --bg-2: #171c28; --line: #212836;
+  --text-hi: #eef1f7; --text-mid: #94a0b4; --text-lo: #637085; --accent: #988ff8;
+  --run-a: #988ff8; --run-b: #3a4560; --ok: #4ade80; --warn: #fbbf24; --fail: #fb7185;
   color-scheme: dark; color: var(--text-hi);
 }
 
@@ -116,15 +125,8 @@ html[data-theme="light"] .instrument-canvas {
 html,
 body {
   background-color: var(--bg-0);
-  background-image:
-    linear-gradient(rgba(var(--bp-glow-rgb), .035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(var(--bp-glow-rgb), .035) 1px, transparent 1px),
-    radial-gradient(1200px 600px at 70% -10%, rgba(var(--bp-rgb), .16), transparent 60%);
-  background-size: 32px 32px, 32px 32px, 100% 100%;
-  background-attachment: fixed;
   color: var(--text-hi);
   font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
-  color-scheme: dark;
 }
 
 .instrument-canvas {
@@ -240,17 +242,15 @@ main :is([data-testid=run-numbers] h4,[data-control]>span:first-child,[data-test
   font-size:11px;font-weight:740;text-transform:uppercase;letter-spacing:.095em
 }
 
-/* Instrument feel, applied everywhere through tokens. */
-main :is(section,article,aside,details)[class]{transition:border-color .35s ease,box-shadow .35s ease,background-color .35s ease}
-main :is(section,article,aside)[class]:hover{border-color:rgba(var(--bp-glow-rgb),.32)}
-main button{transition:background-color .2s ease,border-color .2s ease,box-shadow .25s ease,transform .15s ease,color .2s ease}
-main button:not(:disabled):hover{box-shadow:var(--bp-glow)}
+/* Tactile, clean component polish without distracting glare. */
+main :is(section,article,aside,details)[class]{transition:border-color .2s ease,background-color .2s ease}
+main button{transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .12s ease,color .18s ease}
 main button:not(:disabled):active{transform:translateY(1px)}
-:focus-visible{outline:2px solid var(--bp-bright);outline-offset:2px}
-::selection{background:rgba(var(--bp-glow-rgb),.3);color:#fff}
-@keyframes bp-pulse{0%,100%{opacity:.55;box-shadow:0 0 0 0 rgba(var(--bp-glow-rgb),.5)}50%{opacity:1;box-shadow:0 0 0 5px rgba(var(--bp-glow-rgb),0)}}
-.bp-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--bp-bright);animation:bp-pulse 2.2s ease-in-out infinite}
-@keyframes bp-scan{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+:focus-visible{outline:2px solid var(--bp-accent);outline-offset:2px}
+::selection{background:rgba(var(--bp-rgb),.18);color:var(--bp-ink)}
+@keyframes bp-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.bp-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#e11d48;animation:bp-pulse 2s ease-in-out infinite}
+@keyframes bp-shimmer{0%{transform:translateX(-120%)}100%{transform:translateX(220%)}}
 .bp-scan{position:relative;overflow:hidden}
-.bp-scan::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(var(--bp-glow-rgb),.08),transparent);animation:bp-scan 3.6s ease-in-out infinite;pointer-events:none}
+.bp-scan::after{content:"";position:absolute;inset:0;width:45%;background:rgba(var(--bp-rgb),.08);transform:skewX(-18deg);animation:bp-shimmer 1.6s ease-in-out infinite;pointer-events:none}
 @media (prefers-reduced-motion: reduce){.bp-live-dot,.bp-scan::after{animation:none}}
