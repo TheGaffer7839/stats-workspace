@@ -10,6 +10,7 @@ interface Offer {id: string; kind: string; label: string; why: string; n: number
 interface Result {ok?: boolean; steps?: string[]; sentence: string; data?: Trust; data_note?: string}
 interface Pick {key: string; label: string; source: string; run: () => Promise<Result>}
 
+const FIRST = 4;
 const TRUST: Record<Trust, string> = {solid: "Enough data", thin: "Thin data", too_few: "Too few"};
 
 async function call(body: unknown): Promise<unknown> {
@@ -32,6 +33,7 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
   const [result, setResult] = useState<Result | null>(null);
   const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(false);
   const tables = JSON.stringify(sources.map(s => s.table ?? null));
 
   useEffect(() => {
@@ -75,10 +77,12 @@ export default function RunNumbers({sources, share, title = "Run the numbers"}: 
   return <section className={styles.run} data-testid="run-numbers">
     <header><Sigma size={15}/><h4>{title}</h4><span>Pick one and watch Breakpoint work it out from the data it has.</span></header>
     <div className={styles.chips}>
-      {picks.map((p, i) => <button key={p.key} type="button" className={styles.chip} style={{"--i": i} as React.CSSProperties}
+      {(all ? picks : picks.slice(0, FIRST)).map((p, i) => <button key={p.key} type="button" className={styles.chip} style={{"--i": i} as React.CSSProperties}
         data-active={active === p.key || undefined} data-trust={p.trust} onClick={() => go(p)} disabled={busy} title={`${p.why} ${p.note}`.trim()}>
         <span>{p.label}</span><small>{TRUST[p.trust]} · from {p.source}</small>
       </button>)}
+      {picks.length > FIRST && <button type="button" className={styles.more} onClick={() => setAll(a => !a)}>
+        {all ? "Fewer tests" : `${picks.length - FIRST} more tests`}</button>}
     </div>
     {active && <div className={styles.work} aria-live="polite">
       {busy && <p className={styles.thinking}><span className={styles.beads} aria-hidden><i/><i/><i/></span>Calculating</p>}
