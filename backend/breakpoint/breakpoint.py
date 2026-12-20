@@ -243,9 +243,11 @@ def run(table: dict, offer_id: str) -> dict:
     return res
 
 
-def _result(kind, n, steps, sentence, data=None, numbers=None, chart=None):
-    status, note = enough(kind, n)
-    return {"steps": steps, "sentence": sentence, "data": data or status, "data_note": note,
+def _result(kind, n, steps, sentence, data=None, numbers=None, chart=None, note=None):
+    status, plain = enough(kind, n)
+    if data and data != status and not note:
+        note = "Some parts rest on very few values, so read it with care." if data == "thin" else plain
+    return {"steps": steps, "sentence": sentence, "data": data or status, "data_note": note or plain,
             "numbers": numbers or {}, "chart": chart}
 
 
@@ -439,9 +441,11 @@ def r_split(t, a, b):
         p = fp
     elif small:
         steps.append("Some expected counts are under 5, so read these with care")
-    sentence = (f"{b} splits differently by {a}, and that is {strength(p)} ({pv(p)})." if p < 0.05
-                else f"{b} splits about the same way across {a}; any difference {strength(p)} ({pv(p)}).")
+    what = "The " + "/".join(ct.columns) + " split" if len(ct.columns) == 2 else b
+    sentence = (f"{what} differs by {a}, and that is {strength(p)} ({pv(p)})." if p < 0.05
+                else f"{what} is about the same across {a}; any difference {strength(p)} ({pv(p)}).")
     return _result("split", n, steps, sentence, data="thin" if small and n >= NEED["split"][0] else None,
+                   note="Some platforms or groups have only a few counts, so read it with care." if small else None,
                    numbers={"chi2": chi, "g2": g, "p": p},
                    chart={"kind": "stacked", "rows": shares.index.tolist(), "cols": shares.columns.tolist(), "values": shares.values.tolist()})
 
