@@ -123,6 +123,7 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
         {finding.pending && <p className={styles.held}>A newer check leaned “{VERDICT[finding.pending.verdict].label.toLowerCase()}”.
           Holding this read until another check agrees.</p>}
         {open && <SourceChips sources={finding.sources.map(x => ({name: x.title, url: x.url}))}/>}
+        {open && finding.open.length > 0 && <p className={styles.openHead}>Still not settled <b>{finding.open.length}</b></p>}
         {open && finding.open.length > 0 && <ul className={styles.openList} aria-label="Still not settled">
           {finding.open.map(o => <li key={o}><CircleDashed size={14}/>{o}</li>)}</ul>}
       </> : <span className={styles.pill}><span className={styles.dots} aria-hidden><i/><i/><i/></span>
