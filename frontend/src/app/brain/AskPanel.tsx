@@ -22,6 +22,7 @@ import Choice, {TypeIt} from "./Choice";
 import Suggestions from "./Suggestions";
 import Earlier from "./Earlier";
 import styles from "./ask.module.css";
+import RunNumbers, {type DataTable} from "@/app/breakpoint/RunNumbers";
 
 export interface AskRun {question: string; previous?: Pick<Reading,"question"> | null; correction?: string; depth?: Depth}
 
@@ -249,9 +250,12 @@ export function AnswerCard({question, reading, answer, source, busy, alternative
           <span key={i} className={styles.chip}>{l}</span>)}</div>}
         {view?.note && <p className={styles.small}>{view.note}</p>}
       </>,
-      Visualization: explore
-        ? <Explorer data={explore} chartKind={answer.chart?.kind} analysis={answer.analysis} busy={busy} onAsk={onOffer}/>
-        : chart && <QuickChart chart={chart}/>,
+      Visualization: <>
+        {explore
+          ? <Explorer data={explore} chartKind={answer.chart?.kind} analysis={answer.analysis} busy={busy} onAsk={onOffer}/>
+          : chart && <QuickChart chart={chart}/>}
+        {!view && (answer.data || table) && <RunNumbers sources={[{name: "this answer's data", table: answer.data ?? (table as DataTable | null)}]}/>}
+      </>,
       Observations: table && <details className={styles.small}>
         <summary>{answer.kind === "compute" ? "Show calculation steps" : "Show the numbers"}</summary>
         <div style={{overflowX:"auto"}}><table cellPadding={6}>

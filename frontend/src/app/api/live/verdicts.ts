@@ -1,7 +1,7 @@
 import {mkdir, readFile, rename, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type {LiveFinding, LiveSource, Verdict} from "@/app/live/types";
+import type {DataTable, LiveFinding, LiveSource, Verdict} from "@/app/live/types";
 
 /**
  * The dig takes minutes, so each claim is checked once and its finding kept on disk.
@@ -25,7 +25,10 @@ async function load() {
 }
 
 export async function findingFor(claim: string): Promise<LiveFinding | null> {
-  return (await load())[claim] ?? null;
+  const found = (await load())[claim];
+  if (!found) return null;
+  const {dig, ...shown} = found;  // the whole answer stays on disk; the page gets the verdict and the rows
+  return {...shown, data: shown.data ?? null, dig: dig ? true : undefined};
 }
 
 export function isChecking(claim: string) {return running === claim;}
@@ -72,7 +75,16 @@ export function toFinding(answer: Record<string, unknown>): LiveFinding | null {
   const unsettled = "Not settled by the evidence found: ";
   const open = (answer.caveats as string[] ?? []).filter(c => c.startsWith(unsettled))
     .flatMap(c => c.slice(unsettled.length).replace(/\.$/, "").split("; "));
-  return {verdict, text, open, sources};
+  return {verdict, text, open, sources, data: table(answer.data), dig: answer};
+}
+
+/** The rows the dig computed on, only when they are a real table. */
+export function table(value: unknown): DataTable | null {
+  const t = value as {columns?: unknown; rows?: unknown} | null;
+  if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows) || !t.rows.length) return null;
+  const columns = t.columns.map(String);
+  const rows = t.rows.filter((r): r is (string | number | null)[] => Array.isArray(r) && r.length === columns.length);
+  return rows.length ? {columns, rows: rows.slice(0, 5000)} : null;
 }
 
 /** Run one reserved claim through the dig and keep what it found. */

@@ -3,6 +3,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {ArrowUpRight, Check, ChevronDown, CircleHelp, Scale, X, type LucideIcon} from "lucide-react";
 import type {LiveFeed, LiveTopic, Verdict} from "./types";
 import styles from "./live.module.css";
+import RunNumbers from "@/app/breakpoint/RunNumbers";
 
 const PLATFORM: Record<string, string> = {x: "X", tiktok: "TikTok", reddit: "Reddit", youtube: "YouTube",
   threads: "Threads", instagram: "Instagram", facebook: "Facebook"};
@@ -90,6 +91,8 @@ function Topic({topic}: {topic: LiveTopic}) {
       </> : <span className={styles.pill}><span className={styles.dots} aria-hidden><i/><i/><i/></span>
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>
+    {seen && <RunNumbers sources={[{name: "the posts", table: topic.posts}, {name: "the dig's data", table: finding?.data}]}
+      share={{agree: topic.agree, n: topic.n, label: `Is the ${share}% lean real, or could it be an even split?`}}/>}
   </article>;
 }
 

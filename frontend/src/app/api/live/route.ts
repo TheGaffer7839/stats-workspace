@@ -1,12 +1,28 @@
 import {after, connection} from "next/server";
-import type {LiveFeed, LiveTopic} from "@/app/live/types";
+import type {DataTable, LiveFeed, LiveTopic} from "@/app/live/types";
 import {check, findingFor, isChecking, reserve} from "./verdicts";
 
 const FEED = process.env.LIVE_FEED_URL ?? "http://127.0.0.1:8500";
 /** Fewer opinions than this say nothing about what people think. Same floor as the live investigation's own runs. */
 const MIN_OPINIONS = 50;
 
-interface RawTopic {topic?: unknown; claim?: unknown; share_agree?: unknown; n?: unknown; platforms?: unknown}
+interface RawTopic {topic?: unknown; claim?: unknown; share_agree?: unknown; n?: unknown; platforms?: unknown; posts?: unknown}
+
+const POST_COLUMNS = ["platform", "label", "posted_at", "likes", "comments", "reposts", "views"];
+
+/** Each post as numbers and short labels only; anything else in the feed is dropped. */
+function posts(value: unknown): DataTable | null {
+  const t = value as {columns?: unknown; rows?: unknown} | null;
+  if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows)) return null;
+  const at = POST_COLUMNS.map(c => (t.columns as unknown[]).indexOf(c));
+  if (at.some(i => i < 0)) return null;
+  const rows = t.rows.filter(Array.isArray).slice(0, 5000).map(r => at.map((i, k) => {
+    const v = (r as unknown[])[i];
+    if (k < 3) return typeof v === "string" && v.length <= 40 ? v : null;
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  }));
+  return rows.length ? {columns: POST_COLUMNS, rows} : null;
+}
 
 /** Trending topics plus what the dig found. Only named fields pass through, so post text can never leak. */
 export async function GET() {
@@ -26,9 +42,9 @@ export async function GET() {
     const finding = await findingFor(t.claim);
     topics.push({topic: t.topic, claim: t.claim, n: t.n, agree: Math.round(t.share_agree * t.n),
       platforms: Array.isArray(t.platforms) ? t.platforms.filter(p => typeof p === "string") : [],
-      state: finding ? "done" : "waiting", finding});
+      state: finding ? "done" : "waiting", finding, posts: posts(t.posts)});
   }
-  const next = reserve(topics.filter(t => !t.finding?.sources.length).map(t => t.claim));
+  const next = reserve(topics.filter(t => !t.finding?.sources.length || !t.finding.dig).map(t => t.claim));
   if (next) after(() => check(next));
   for (const t of topics) if (isChecking(t.claim)) t.state = "checking";
   const feed: LiveFeed = {updated: typeof raw.generated_at === "string" ? raw.generated_at : null, topics};
