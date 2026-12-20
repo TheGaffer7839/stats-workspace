@@ -1,7 +1,7 @@
 """Evidence-backed derived measures and scoped lookups."""
 
 import re
-from concurrent.futures import ThreadPoolExecutor
+from brain.timing import TracedPool as ThreadPoolExecutor, timed
 from decimal import Decimal, DecimalException
 
 import pandas as pd
@@ -79,6 +79,7 @@ def combine(plan, question, parts):
     }
 
 
+@timed("derived")
 def derived(plan, question, item, client, http, lookup):
     if plan.crossover or plan.prices or len(plan.parts) < 2:
         return None
@@ -202,6 +203,7 @@ class Search:
         }
 
 
+@timed("retry_parts")
 def retry_parts(question, client, plan):
     from .decision import PROMPT, Decision
 

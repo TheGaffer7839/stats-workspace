@@ -7,10 +7,10 @@ against the data need; (c) otherwise a plain what's-missing answer.
 """
 from __future__ import annotations
 
-from brain.timing import timed
+from brain.timing import timed, TracedPool as ThreadPoolExecutor
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import wait
 from threading import Lock
 from datetime import date, timedelta
 from typing import Literal

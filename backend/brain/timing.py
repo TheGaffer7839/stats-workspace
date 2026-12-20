@@ -38,7 +38,7 @@ def timed(name):
     def decorate(fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
-            if not os.getenv("BRAIN_TIMINGS"):
+            if os.getenv("BRAIN_TIMINGS") != "1":
                 return fn(*args, **kwargs)
             parent = _current.get()
             trace = parent["trace"] if parent else uuid4().hex
