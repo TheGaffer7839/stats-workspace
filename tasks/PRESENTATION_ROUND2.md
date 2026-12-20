@@ -2,7 +2,13 @@
 
 Owner tried ui/presentation (36eb77b) on the preview and loves it. **We publish within 2 hours** (ops 127), so keep every change small and safe. Work on `ui/presentation` in small commits. Frontend only; the brain is frozen. Never show post text or usernames.
 
-Do these in order. If time gets short, stop after the item you're on and report.
+**First, free memory (owner approved).** The server's swap is full. Stop the two old backends that nothing uses anymore:
+- `:8000`, uvicorn pid 4111745: the original backend
+- `:8400`, uvicorn pid 36549: the old lead brain
+
+The UI chat checked that nothing depends on them. Both sites run with `BACKEND_URL=http://127.0.0.1:8600`, nginx doesn't point at them and nothing is connected to them. Stop each by its pid (`kill <pid>`). Don't kill any tmux session (`stats` holds other windows) and touch nothing else. Afterwards confirm the public site, the preview and :8600/:8700/:8711/:8500 still answer, and report `free -m` before and after.
+
+Then do these in order. If time gets short, stop after the item you're on and report.
 
 1. **Light/dark switch.** Add a visible toggle in the header. Dark is the new look. Light is the previous light look, done through the same shared tokens so every page switches together. Remember the choice (localStorage), and don't flash the wrong theme on load. The accent stays non-purple in both.
 2. **Thin data is a warning, not an error.** On the live investigation pages, "Breakpoint analysis is not reachable yet" shows when a claim's data is thin. First confirm whether that's the real cause, or whether the analysis service isn't being reached. If it's thin data, show a clear, calm thin-data note instead ("Not much data on this one yet, so read this with care"), plus whatever can still be shown. If the service is unreachable, fix the wiring and say what it was.
