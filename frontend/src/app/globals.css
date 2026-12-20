@@ -232,7 +232,7 @@ input[type="range"].lab-slider::-moz-range-thumb {
 .bp-skip{position:fixed;left:16px;top:8px;transform:translateY(-180%);z-index:100;display:block;background:var(--bp-solid);color:#fff!important;padding:10px 14px;border-radius:8px;font-weight:650;text-decoration:none}
 .bp-skip:focus-visible{transform:translateY(0);outline:3px solid var(--bp-edge);outline-offset:2px}
 
-main :is(input[type=number],output,td,[data-testid=run-numbers] ol,[data-testid=run-numbers] [aria-live] p,
+main :is(input[type=number],output,td,[data-testid=run-numbers] ol,
   [data-testid=answer] b,[data-testid=answer] strong,[data-testid=answer] svg text,[data-testid=adjust-panel] input[type=number]){
   font-family:var(--bp-digits);font-variant-numeric:tabular-nums;font-weight:650;letter-spacing:-.035em
 }
