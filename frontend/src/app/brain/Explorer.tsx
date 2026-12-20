@@ -1,6 +1,7 @@
 "use client";
-import {useMemo, useRef, useState} from "react";
-import {ArrowRight, ArrowUpRight, RotateCcw, Sparkles, TrendingUp} from "lucide-react";
+import {PickMark} from "./PickMark";
+import {useContext, useMemo, useRef, useState} from "react";
+import {ArrowUpRight, RotateCcw, Sparkles, TrendingUp} from "lucide-react";
 import {explorable, fmt, trend, xLabel, type Analysis, type DataTable, type Explorable, type Point} from "./explore";
 import styles from "./explorer.module.css";
 
@@ -10,19 +11,19 @@ const W = 720, H = 300, PAD = {l: 54, r: 18, t: 18, b: 34};
 /** True when the answer carries enough of its own data to explore in the page. */
 export function canExplore(data?: DataTable | null, chartKind?: string | null) {return Boolean(explorable(data, chartKind));}
 
-export default function Explorer({data, chartKind, analysis, onAsk, busy}: {
-  data: DataTable; chartKind?: string | null; analysis?: Analysis | null; onAsk: (question: string) => void; busy: boolean;
+export default function Explorer({data, chartKind, analysis}: {
+  data: DataTable; chartKind?: string | null; analysis?: Analysis | null;
 }) {
   const ex = useMemo(() => explorable(data, chartKind), [data, chartKind]);
   if (!ex) return null;
   return ex.mode === "time"
-    ? <TimeExplorer ex={ex} analysis={analysis} onAsk={onAsk} busy={busy}/>
+    ? <TimeExplorer ex={ex} analysis={analysis}/>
     : <CompareExplorer ex={ex} analysis={analysis}/>;
 }
 
 /* ---------------------------------------- over time ---------------------------------------- */
 
-function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: Analysis | null; onAsk: (q: string) => void; busy: boolean}) {
+function TimeExplorer({ex, analysis}: {ex: Explorable; analysis?: Analysis | null;}) {
   const xs = useMemo(() => [...new Set(ex.series.flatMap(s => s.points.map(p => p.x)))].sort((a, b) => a - b), [ex]);
   const [range, setRange] = useState<[number, number]>([0, xs.length - 1]);
   const [shown, setShown] = useState<string[]>(() => ex.series.slice(0, 4).map(s => s.thing));
@@ -55,7 +56,7 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
   const xTicks = pickTicks(all.map(p => p.x));
   const fit = !hasRanges && showTrend && view === "values" && visible[0] ? trend(visible[0].points) : null;
   const du = ex.unit === "%" ? " points" : ex.unit;   // a change in a percentage is in points
-  const drill = analysis?.offers.find(o => o.kind === "drill") as {label: string; question: string} | undefined;
+  const choose = useContext(PickMark);
   const hoverX = hover === null ? null : nearest(all.map(p => p.x), hover);
   const summary = visible.map(s => {
     const a = s.points[0], b = s.points[s.points.length - 1];
@@ -70,11 +71,15 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
     const vx = ((e.clientX - box.left) / box.width) * W;
     setHover(xMin + ((vx - PAD.l) / (W - PAD.l - PAD.r)) * (xMax - xMin));
   };
+  const select = (thing: string, p: Point) => {
+    setPicked({thing,p});
+    choose(ex.series.length === 1 ? p.label : thing + " · " + p.label);
+  };
   const onClick = () => {
     if (hoverX === null) return;
     const s = visible[0];
     const p = s?.points.find(q => q.x === hoverX);
-    if (p) setPicked({thing: s.thing, p});
+    if (p) select(s.thing,p);
   };
 
   return <div className={styles.explorer}>
@@ -104,13 +109,14 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
           const bw = Math.max(4, Math.min(26, (W - PAD.l - PAD.r) / (s.points.length * visible.length) - 4));
           const x = sx(p.x) - (bw * visible.length) / 2 + si * bw;
           return <rect key={s.thing + p.x} x={x} width={bw - 2} y={Math.min(sy(p.y), sy(0))} height={Math.abs(sy(p.y) - sy(0))}
-            rx={3} fill={s.color} className={styles.barRect} opacity={hoverX === p.x ? 1 : .78}/>;
+            onClick={e=>{e.stopPropagation();select(s.thing,p);}} rx={3} fill={s.color} className={styles.barRect} opacity={hoverX === p.x ? 1 : .78}/>;
         })) : visible.map(s => <g key={s.thing + lo + hi}>
           <path d={area(s.points, sx, sy, yMin)} fill={s.color} className={styles.area}/>
           <path d={line(s.points, sx, sy)} stroke={s.color} className={styles.line} pathLength={1}/>
           {s.points.map(p => p.low !== undefined && <line key={`range-${p.x}`} x1={sx(p.x)} x2={sx(p.x)} y1={sy(p.low)} y2={sy(p.high!)} stroke={s.color} strokeWidth={3}/>)}
-          {s.points.map(p => <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} r={hoverX === p.x ? 5.5 : 3}
-            fill="#fff" stroke={s.color} strokeWidth={2} className={styles.dot}/>)}
+          {s.points.map(p => <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} style={{cursor:"pointer"}} onClick={e=>{e.stopPropagation();select(s.thing,p);}}
+            r={picked?.p.x === p.x && picked.thing === s.thing ? 7 : hoverX === p.x ? 5.5 : 3}
+            fill="#fff" stroke={s.color} strokeWidth={2} className={styles.dot}><title>{s.thing} · {p.label} · {p.y} {ex.unit}</title></circle>)}
         </g>)}
         {fit && <line x1={sx(xMin)} x2={sx(xMax)} y1={sy(fit.at(xMin))} y2={sy(fit.at(xMax))} className={styles.trend}/>}
         {hoverX !== null && <line x1={sx(hoverX)} x2={sx(hoverX)} y1={PAD.t} y2={H - PAD.b} className={styles.cross}/>}
@@ -118,8 +124,8 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
       {hoverX !== null && <div className={styles.tip} style={{left: `${(sx(hoverX) / W) * 100}%`}}>
         <b>{xLabel(hoverX)}</b>
         {visible.map(s => {const p = s.points.find(q => q.x === hoverX); return p &&
-          <span key={s.thing}><i style={{background: s.color}}/>{visible.length > 1 && <>{s.thing}: </>}{view === "change" ? signed(p.y, du) : displayPoint(p, ex.unit)}</span>;})}
-        {view === "values" && <small>Click for the source</small>}
+          <span key={s.thing}><i style={{background: s.color}}/>{visible.length > 1 && <>{s.thing}: </>}{view === "change" ? signed(p.y, du) : p.low !== undefined ? displayPoint(p, ex.unit) : p.y + " " + ex.unit}</span>;})}
+        {view === "values" && <small>Click to select and compare</small>}
       </div>}
     </div>
 
@@ -150,8 +156,6 @@ function TimeExplorer({ex, analysis, onAsk, busy}: {ex: Explorable; analysis?: A
       <div><b>{picked.thing}, {xLabel(picked.p.x)}: {displayPoint(picked.p, ex.unit)}</b>
         {picked.p.quote && !/\|.*\|/.test(picked.p.quote) && <q>{picked.p.quote.length > 160 ? picked.p.quote.slice(0, 160) + "…" : picked.p.quote}</q>}
         {picked.p.url && <a href={picked.p.url} target="_blank" rel="noreferrer">{picked.p.source || "Source"} <ArrowUpRight size={11}/></a>}</div>
-      {drill && <button type="button" disabled={busy} onClick={() => onAsk(retarget(drill.question, picked.p.x))}>
-        See {xLabel(picked.p.x)} month by month <ArrowRight size={13}/></button>}
       <button type="button" className={styles.close} aria-label="Close" onClick={() => setPicked(null)}>×</button>
     </div>}
   </div>;
@@ -165,10 +169,13 @@ function CompareExplorer({ex, analysis}: {ex: Explorable; analysis?: Analysis | 
   const max = Math.max(...items.map(i => i.p.high ?? i.p.y));
   const spreadLow = Math.min(...items.map(i => i.p.low ?? i.p.y));
   const a = items.find(i => i.thing === pair[0])!, b = items.find(i => i.thing === pair[1])!;
-  const toggle = (t: string) => setPair(p => p.includes(t) ? p : [p[1], t]);
+  const choose = useContext(PickMark);
+  const toggle = (t: string) => {choose(t); setPair(p => [t, p[0] === t ? p[1] : p[0]]);};
   return <div className={styles.explorer}>
     <ul className={styles.bars}>
-      {items.map((it, n) => <li key={it.thing} data-on={pair.includes(it.thing)} onClick={() => toggle(it.thing)}
+      {items.map((it, n) => <li key={it.thing} role="button" tabIndex={0} aria-pressed={it.thing===pair[0]} data-on={pair.includes(it.thing)}
+        title={it.thing + " · " + (it.p.low !== undefined ? displayPoint(it.p,ex.unit) : it.p.y + " " + ex.unit)}
+        onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle(it.thing);}}} onClick={() => toggle(it.thing)}
         style={{"--c": it.color, "--w": `${(it.p.y / max) * 100}%`, animationDelay: `${n * 70}ms`} as React.CSSProperties}>
         <span className={styles.barLabel}>{it.thing}</span>
         <span className={styles.barTrack}><span className={styles.barFill}/>
@@ -225,9 +232,4 @@ function ratio(a: number, b: number) {
   if (!a || !b) return "—";
   const r = a / b;
   return r >= 1 ? `${r.toFixed(2)}× as much` : `${(1 / r).toFixed(2)}× less`;
-}
-/** Re-aim a drill question at the clicked year: "...in 2007 by month" -> "...in 2012 by month". */
-function retarget(question: string, x: number) {
-  const year = String(Math.floor(x));
-  return /\b(1[89]\d\d|20\d\d)\b/.test(question) ? question.replace(/\b(1[89]\d\d|20\d\d)\b/, year) : `${question} (${year})`;
 }

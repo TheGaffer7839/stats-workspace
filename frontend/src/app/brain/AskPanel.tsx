@@ -11,7 +11,10 @@ import {
   type StepEvent, type StepName,
 } from "@/lib/brain";
 import QuickChart from "./QuickChart";
-import Explorer, {canExplore} from "./Explorer";
+import Explorer from "./Explorer";
+import {explorable} from "./explore";
+import ChartAdjust from "./ChartAdjust";
+import {observations, tableMeasures} from "./observations";
 import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
@@ -229,8 +232,15 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
   const receipts = [...(answer.receipts ?? []), ...(source?.web?.receipts ?? [])]
     .filter((r, i, all) => !r.run_id || all.findIndex(k => k.run_id === r.run_id) === i);
   const evidence = Boolean(answer.source || answer.references?.length || answer.quotes?.length || receipts.length);
-  const explore = !view && answer.data && canExplore(answer.data, answer.chart?.kind) ? answer.data : null;
-  const shape = {chart: Boolean(chart || explore), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
+  const ex = !view && explorable(answer.data, chart?.kind);
+  const explore = ex ? answer.data : null;
+  const data = view ? table : answer.data ?? table;
+  const chartRows = tableMeasures(chart?.table);
+  const measures = ex ? observations(ex) : answer.kind === "compute" ? [] : chartRows.length ? chartRows : tableMeasures(data);
+  const visual = explore
+    ? <Explorer data={explore} chartKind={chart?.kind} analysis={answer.analysis}/>
+    : chart && <QuickChart chart={chart}/>;
+  const shape = {chart: Boolean(chart || explore || measures.length || data?.rows.length), table: Boolean(table), evidence, caveats: answer.caveats.length > 0};
   const link = (url?: string | null) => {
     if (!url) return null;
     try {const u = new URL(url); return ["http:", "https:"].includes(u.protocol) && !u.username && !u.password ? u.href : null;}
@@ -250,9 +260,7 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
         {view?.note && <p className={styles.small}>{view.note}</p>}
       </>,
       Visualization: <>
-        {explore
-          ? <Explorer data={explore} chartKind={answer.chart?.kind} analysis={answer.analysis} busy={busy} onAsk={onOffer}/>
-          : chart && <QuickChart chart={chart}/>}
+        <ChartAdjust key={view?.line ?? "original"} measures={measures}>{visual}</ChartAdjust>
         {!view && (answer.data || table) && <RunNumbers sources={[{name: "this answer's data", table: answer.data ?? (table as DataTable | null)}]}/>}
       </>,
       Observations: table && <details className={styles.small}>

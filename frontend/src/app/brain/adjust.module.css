@@ -56,3 +56,12 @@
 .rowTitle{overflow-wrap:anywhere;color:var(--bp-muted)}
 .number{width:144px}
 .hint{font:600 12px var(--bp-digits);letter-spacing:-.04em;color:var(--bp-muted)}
+.lens{min-width:0;margin:14px 0}
+.lens>header{display:flex;justify-content:space-between;gap:14px;color:var(--bp-muted);font-size:12px}
+.marks{max-height:420px;overflow:auto;margin-top:8px}
+.marks button{width:100%;border:0;background:white;display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(22%,2fr) minmax(0,1fr);gap:10px;border-radius:12px;padding:10px;text-align:left;cursor:pointer;transition:background .25s;overflow-wrap:anywhere}
+.marks button:hover,.marks button[aria-pressed=true],.pill[aria-pressed=true]{background:var(--bp-wash);color:var(--bp-deep)}
+.marks button>i{height:10px;background:#eef1f4;position:relative;border-radius:8px}
+.marks i i{position:absolute;height:100%;background:var(--bp-accent);border-radius:8px}
+.marks button[aria-pressed=true] i i{background:var(--bp-ink)}
+.marks output{text-align:right}

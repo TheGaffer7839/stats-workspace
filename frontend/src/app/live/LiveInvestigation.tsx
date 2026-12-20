@@ -7,6 +7,8 @@ import Brand from "../Brand";
 import start from "../start.module.css";
 import type {LiveFeed, LiveTopic, Verdict} from "./types";
 import styles from "./live.module.css";
+import ChartAdjust from "../brain/ChartAdjust";
+import {tableMeasures} from "../brain/observations";
 import RunNumbers from "@/app/breakpoint/RunNumbers";
 
 const PLATFORM: Record<string, string> = {x: "X", tiktok: "TikTok", reddit: "Reddit", youtube: "YouTube",
@@ -125,6 +127,7 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
       </> : <span className={styles.pill}><span className={styles.dots} aria-hidden><i/><i/><i/></span>
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>
+    {open && finding?.data && <ChartAdjust measures={tableMeasures(finding.data)}/>}
     {open && <RunNumbers sources={[{name: "the posts", table: topic.posts}, {name: "the dig's data", table: finding?.data}]}
       share={{agree: topic.agree, n: topic.n, label: `Would you like to test ${share}% agreement against an even split?`}}/>}
   </article>;

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import {PickMark} from "@/app/brain/PickMark";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { BarChart3, CalendarClock, LoaderCircle, Swords, Trophy, Zap } from "lucide-react";
 import {
   getView,
@@ -56,6 +57,8 @@ function Frame({ kind, summary, children, lab }: { kind: ViewKind; summary?: str
 
 export function LineView({ data, lab }: { data: Extract<ViewData, { view: "line" }>; lab?: boolean }) {
   const W = 640, H = 210, L = 46, R = 12, T = 12, B = 30;
+  const choose = useContext(PickMark);
+  const [point, select] = useState("");
   const pts = data.points;
   const ys = pts.map((p) => p.y);
   let lo = Math.min(...ys), hi = Math.max(...ys);
@@ -85,8 +88,9 @@ export function LineView({ data, lab }: { data: Extract<ViewData, { view: "line"
           <path d={area} fill={`url(#${gid})`} className={styles.areaFade} />
           <path d={path} className={styles.drawLine} pathLength={1} />
           {pts.length <= 60 && pts.map((p, i) => (
-            <circle key={p.t} cx={x(i)} cy={y(p.y)} r={3.4} className={styles.linePoint} style={{ animationDelay: `${0.25 + i * 0.03}s` }}>
-              <title>{`${p.t}: ${fmt(p.y, 4)}${p.n > 1 ? ` (mean of ${p.n})` : ""}`}</title>
+            <circle key={p.t} cx={x(i)} cy={y(p.y)} r={point === p.t ? 7 : 3.4} onClick={() => {select(p.t);choose(p.t);}}
+              className={styles.linePoint} style={{ cursor:"pointer", animationDelay: `${0.25 + i * 0.03}s` }}>
+              <title>{`${p.t}: ${p.y}${p.n > 1 ? ` (mean of ${p.n})` : ""}`}</title>
             </circle>
           ))}
           {pts.map((p, i) => (i === 0 || i === pts.length - 1 || (i % every === 0 && i <= pts.length - 1 - every)) && (

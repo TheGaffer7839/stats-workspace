@@ -21,16 +21,17 @@ export default function AdjustAnswer({question, reading, answer, onView}: {
   question: string; reading: Reading | null; answer: Answered; onView: (v: AdjustedView | null) => void;
 }) {
   const calc = (answer as {adjust?: CalcRef | null}).adjust ?? null;
+  const [mounted, mount] = useState(false);
   const [open, setOpen] = useState(false);
   return <section className={styles.adjust} data-open={open ? "yes" : "no"} aria-label="Adjust this answer">
-    <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen(o => !o)}
+    <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => {mount(true); setOpen(o => !o);}}
       data-testid="adjust-toggle">
-      <SlidersHorizontal size={14}/> {open ? "Hide adjustments" : "Would you like to adjust the inputs?"}
+      <SlidersHorizontal size={14}/> {open ? "Hide adjustments" : calc ? "Would you like to adjust the inputs?" : "Would you like to rerun the analysis on the source table?"}
     </button>
-    {open && (calc && calc.inputs.length
+    <div hidden={!open}>{mounted && (calc && calc.inputs.length
       ? <CalcPanel calc={calc} onView={onView}/>
       : answer.next && reading ? <DataPanel question={question} reading={reading} line={answer.line} next={answer.next}
-          onView={onView}/> : null)}
+          onView={onView}/> : null)}</div>
   </section>;
 }
 
