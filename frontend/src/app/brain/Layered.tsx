@@ -107,7 +107,7 @@ export function Told({text, verdict}: {text: string; verdict?: string | null}) {
 /** "[World Bank]" reads as a small tag instead of interrupting the sentence. */
 function withSources(text: string) {
   return text.split(/(\[[^\]]{2,160}\])/g).map((part, i) => {
-    if (!/^\[.*\]$/.test(part)) return part;
+    if (!/^\[.*\]$/.test(part)) return <Figures key={i} text={part}/>;
     const name = part.slice(1, -1);
     return <span key={i} className={styles.cite} title={name}>{name.length > 34 ? name.slice(0, 32).trimEnd() + "…" : name}</span>;
   });
@@ -124,4 +124,10 @@ export function Notes({items}: {items: string[]}) {
     <summary><StickyNote size={13}/> Notes and limits ({lines.length})</summary>
     <ul>{[...lines].sort((a, b) => a.length - b.length).map(l => <li key={l}>{l}</li>)}</ul>
   </details>;
+}
+
+/** Figures inside a sentence ("r = -0.73", "45%", "136 places") set in the number font so they read at a glance. */
+export function Figures({text}: {text: string}) {
+  const parts = text.split(/((?:[rp]\s*[=<>]\s*)?[-−+]?\$?\d[\d,]*(?:\.\d+)?\s?(?:%|percent|pp|x\b)?)/g);
+  return <>{parts.map((p, i) => i % 2 ? <span key={i} className={styles.fig}>{p}</span> : p)}</>;
 }

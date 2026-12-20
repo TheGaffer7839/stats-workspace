@@ -1,12 +1,14 @@
 "use client";
 import {useEffect, useMemo, useRef, useState} from "react";
-import {ArrowUpRight, Check, ArrowLeft, CircleHelp, Scale, X, type LucideIcon} from "lucide-react";
+import {ArrowUpRight, Check, ArrowLeft, CircleDashed, CircleHelp, Scale, X, type LucideIcon} from "lucide-react";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import Brand from "../Brand";
 import start from "../start.module.css";
 import type {LiveFeed, LiveTopic, Verdict} from "./types";
 import PostCharts from "./PostCharts";
+import SourceChips from "../SourceChips";
+import {Figures} from "../brain/Layered";
 import styles from "./live.module.css";
 import ChartAdjust from "../brain/ChartAdjust";
 import {tableMeasures} from "../brain/observations";
@@ -117,15 +119,12 @@ function Topic({topic, open = false}: {topic: LiveTopic; open?: boolean}) {
     </div>
     <div className={styles.verdict} aria-live="polite">
       {verdict && Icon ? <><span className={styles.pill}><Icon size={14}/> {verdict.label}</span>
-        <p className={styles.finding} data-open={open || undefined}>{finding.text}</p>
+        <p className={styles.finding} data-open={open || undefined}>{open ? <Figures text={finding.text}/> : finding.text}</p>
         {finding.pending && <p className={styles.held}>A newer check leaned “{VERDICT[finding.pending.verdict].label.toLowerCase()}”.
           Holding this read until another check agrees.</p>}
-        {open && (finding.sources.length > 0 || finding.open.length > 0) && <details className={styles.more}>
-          <summary>Sources ({finding.sources.length}) and open questions</summary>
-          {finding.open.length > 0 && <><h4>Still not settled</h4><ul>{finding.open.map(o => <li key={o}>{o}</li>)}</ul></>}
-          {finding.sources.length > 0 && <><h4>Sources</h4><ul>{finding.sources.map(s => <li key={s.url}>
-            <a href={s.url} target="_blank" rel="noreferrer">{s.title} <ArrowUpRight size={11}/></a></li>)}</ul></>}
-        </details>}
+        {open && <SourceChips sources={finding.sources.map(x => ({name: x.title, url: x.url}))}/>}
+        {open && finding.open.length > 0 && <ul className={styles.openList} aria-label="Still not settled">
+          {finding.open.map(o => <li key={o}><CircleDashed size={14}/>{o}</li>)}</ul>}
       </> : <span className={styles.pill}><span className={styles.dots} aria-hidden><i/><i/><i/></span>
         {topic.state === "checking" ? "Digging for the evidence now" : "Next in line to be checked"}</span>}
     </div>

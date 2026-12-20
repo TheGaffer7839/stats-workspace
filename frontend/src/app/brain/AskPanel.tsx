@@ -26,6 +26,7 @@ import {canShowNearby} from "./nearby";
 import Suggestions from "./Suggestions";
 import Earlier from "./Earlier";
 import Assembly from "./Assembly";
+import SourceChips from "../SourceChips";
 import FindingCards, {isFindingsTable} from "./FindingCards";
 import styles from "./ask.module.css";
 import RunNumbers, {type DataTable} from "@/app/breakpoint/RunNumbers";
@@ -283,11 +284,8 @@ export function AnswerCard({question, reading, answer, source, busy, onOffer, on
         </table></div>
       </details>),
       Evidence: <>
-        {answer.source && <p className={styles.small}>{view ? "Original source: " : "Source: "}{link(answer.source.url)
-          ? <a href={link(answer.source.url)!} target="_blank" rel="noreferrer">{answer.source.name} <ArrowUpRight size={11}/></a>
-          : answer.source.name}{answer.evidence && !answer.quotes?.length ? <> · <q>{answer.evidence}</q></> : null}</p>}
-        {answer.references?.map((r,i) => <p key={i} className={styles.small}>{link(r.url)
-          ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.name} <ArrowUpRight size={11}/></a> : r.name}</p>)}
+        <SourceChips label={view ? "Original sources" : "Sources"} sources={[...(answer.source ? [answer.source] : []),
+          ...(answer.references ?? [])].map(r => ({name: r.name, url: link(r.url)}))}/>
         {!!answer.quotes?.length && <details className={styles.small}><summary>Read source quotes ({answer.quotes.length})</summary>
           {answer.quotes.map((r,i) => <p key={i}><q>{r.quote}</q> — {link(r.url) ? <a href={link(r.url)!} target="_blank" rel="noreferrer">{r.title} <ArrowUpRight size={11}/></a> : r.title}</p>)}
         </details>}

@@ -8,6 +8,9 @@ interface Table {columns: string[]; rows: Cell[][]}
 interface Quote {url: string; title: string}
 interface Fig {text: string; value: number; unit: string}
 interface Card {i: number; finding: string; figs: Fig[]; side: string; source: string; url: string | null}
+interface Point {card: Card; fig: Fig; range: [number, number] | null}
+const RATIO = /\b(risk|hazard|odds|ratio|RR|HR|OR)\b/i;
+const RATIO_UNIT = "ratio";
 
 const SIDE: Record<string, {label: string; Icon: typeof Check}> = {
   for: {label: "Backs it", Icon: Check}, against: {label: "Goes against", Icon: X},
@@ -42,7 +45,7 @@ export function isFindingsTable(t: Table | null | undefined): boolean {
 export default function FindingCards({table, quotes}: {table: Table; quotes?: Quote[]}) {
   const [open, setOpen] = useState<number | null>(null);
   const [rows, setRows] = useState(false);
-  const {cards, groups} = useMemo(() => {
+  const {cards, groups, unitOf} = useMemo(() => {
     const c = (n: string) => table.columns.indexOf(n);
     const urlOf = new Map((quotes ?? []).map(q => [q.title, safe(q.url)]));
     const cards: Card[] = table.rows.map((r, i) => {
@@ -51,17 +54,30 @@ export default function FindingCards({table, quotes}: {table: Table; quotes?: Qu
         source, url: urlOf.get(source) ?? safe(source)};
     }).filter(k => k.finding);
     // Units that two or more findings report a figure in: those figures can be drawn on one scale.
-    const byUnit = new Map<string, {card: Card; fig: Fig}[]>();
+    // Unit-less figures count as one measure only when they read as ratios (risk, hazard or odds ratios near 1).
+    const byUnit = new Map<string, Point[]>();
     for (const card of cards) {
-      const fig = card.figs.find(f => Number.isFinite(f.value) && f.unit);
-      if (fig) byUnit.set(fig.unit, [...(byUnit.get(fig.unit) ?? []), {card, fig}]);
+      const fig = card.figs.find(f => Number.isFinite(f.value));
+      if (!fig) continue;
+      const ratio = !fig.unit && fig.value > 0 && fig.value < 5 && RATIO.test(card.finding);
+      const unit = fig.unit || (ratio ? RATIO_UNIT : "");
+      if (!unit) continue;
+      // Two more figures either side of the main one read as its range (a confidence interval).
+      const rest = card.figs.filter(f => f !== fig && Number.isFinite(f.value) && f.unit === fig.unit).map(f => f.value);
+      const range = rest.length === 2 && Math.min(...rest) <= fig.value && fig.value <= Math.max(...rest)
+        ? [Math.min(...rest), Math.max(...rest)] as [number, number] : null;
+      byUnit.set(unit, [...(byUnit.get(unit) ?? []), {card, fig, range}]);
     }
-    const groups = [...byUnit.entries()].filter(([, v]) => v.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 2);
-    return {cards, groups};
+    const groups = [...byUnit.entries()].filter(([u, v]) => v.length >= (u === RATIO_UNIT ? 3 : 2))
+      .sort((a, b) => b[1].length - a[1].length).slice(0, 2);
+    const unitOf = new Map(groups.flatMap(([u, v]) => v.map(p => [p.card.i, u] as const)));
+    return {cards, groups, unitOf};
   }, [table, quotes]);
   const scale = new Map<string, {min: number; max: number}>(groups.map(([u, v]) => {
-    const vals = v.map(x => x.fig.value);
-    return [u, {min: Math.min(0, ...vals), max: Math.max(...vals)}];
+    const vals = v.flatMap(x => [x.fig.value, ...(x.range ?? [])]);
+    if (u !== RATIO_UNIT) return [u, {min: Math.min(0, ...vals), max: Math.max(...vals)}];
+    const lo = Math.min(1, ...vals), hi = Math.max(1, ...vals), pad = (hi - lo) * .08 || .05;
+    return [u, {min: +(lo - pad).toFixed(2), max: +(hi + pad).toFixed(2)}];
   }));
   const pos = (u: string, v: number) => { const s = scale.get(u)!; return s.max === s.min ? 50 : (v - s.min) / (s.max - s.min) * 100; };
   const sides = cards.reduce<Record<string, number>>((m, k) => (m[k.side] = (m[k.side] ?? 0) + 1, m), {});
@@ -72,9 +88,15 @@ export default function FindingCards({table, quotes}: {table: Table; quotes?: Qu
         title={`${n} ${SIDE[s]?.label ?? s}`}><b>{n}</b> {SIDE[s]?.label ?? s}</span>)}
     </div>
     {groups.map(([unit, v]) => <figure key={unit} className={styles.strip}>
-      <figcaption>Figures in <b>{unit}</b> across {v.length} sources</figcaption>
-      <div className={styles.axis}>
-        {v.map(({card, fig}, i) => <span key={card.i} className={styles.dot} data-side={card.side}
+      <figcaption>{unit === RATIO_UNIT ? <>Ratios reported by {v.length} sources <span>· 1 means no difference · lines show each range</span></>
+        : <>Figures in <b>{unit}</b> across {v.length} sources</>}</figcaption>
+      <div className={styles.axis} data-rows={unit === RATIO_UNIT || undefined} style={unit === RATIO_UNIT ? {height: 18 + v.length * 16} : undefined}>
+        {unit === RATIO_UNIT && <span className={styles.one} style={{left: pos(unit, 1) + "%"}}><small>1</small></span>}
+        {unit === RATIO_UNIT ? v.map(({card, fig, range}, i) => <span key={card.i} className={styles.row} data-side={card.side}
+          style={{top: 10 + i * 16, "--i": i} as React.CSSProperties} title={`${fig.text}${range ? ` (${range[0]}–${range[1]})` : ""} · ${card.source}`}>
+          {range && <span className={styles.whisker} style={{left: pos(unit, range[0]) + "%", width: pos(unit, range[1]) - pos(unit, range[0]) + "%"}}/>}
+          <span className={styles.tick} style={{left: pos(unit, fig.value) + "%"}}/>
+        </span>) : v.map(({card, fig}, i) => <span key={card.i} className={styles.dot} data-side={card.side}
           style={{left: pos(unit, fig.value) + "%", "--i": i} as React.CSSProperties} title={`${fig.text} · ${card.source}`}>
           <i/><small style={{top: i % 2 ? 16 : -22}}>{fig.text.length > 14 ? fig.value.toLocaleString() + (unit === "%" ? "%" : "") : fig.text}</small></span>)}
       </div>
@@ -94,7 +116,7 @@ export default function FindingCards({table, quotes}: {table: Table; quotes?: Qu
           <span className={styles.big}>{main.text.length > 18 ? main.value.toLocaleString() : main.text}</span>
           {k.figs.length > 1 && <span className={styles.more}>{k.figs.filter(f => f !== main).slice(0, 2).map(f => f.text).join(" · ")}</span>}
         </div>}
-        {main?.unit && scale.has(main.unit) && <span className={styles.bar} aria-hidden><i style={{width: Math.max(3, pos(main.unit, main.value)) + "%"}}/></span>}
+        {main && unitOf.has(k.i) && <span className={styles.bar} aria-hidden><i style={{width: Math.max(3, pos(unitOf.get(k.i)!, main.value)) + "%"}}/></span>}
         <p className={styles.text}>{full ? k.finding : short(k.finding)}
           {k.finding.length > 130 && <button type="button" className={styles.toggle} onClick={() => setOpen(full ? null : k.i)}>{full ? "Less" : "Read all"}</button>}</p>
       </article>;

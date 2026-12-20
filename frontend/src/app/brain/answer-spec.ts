@@ -4,7 +4,7 @@ import {z} from "zod/v4";
 export const descriptions = {
   Headline: "The verified answer (or clarification), always first.",
   Visualization: "Interactive chart derived from the answer data.",
-  Observations: "Exact source observations or calculation steps.",
+  Observations: "Visual cards of each source finding (big figure, side badge, source chip), or calculation steps.",
   Evidence: "Source links, quotes and Monid execution receipts where present.",
   Limitations: "Scope and uncertainty notes supplied by the answer engine.",
 } as const;
