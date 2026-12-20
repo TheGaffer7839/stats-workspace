@@ -34,11 +34,13 @@ export default function Suggestions({claim, digging, onDig}: {claim: string; dig
   }, [claim]);
 
   const list = found?.suggestions ?? [];
-  if (!list.length) return digging && found?.state !== "done"
+  // The sniffer works from the first second, but its cards wait until the answer is out.
+  if (digging) return null;
+  if (!list.length) return found && found.state !== "done"
     ? <p className={styles.sniffing} role="status"><span className={styles.paws} aria-hidden><i/><i/><i/></span>Sniffing around for things nearby</p> : null;
   return <section className={styles.near} aria-label="Worth checking next" data-testid="near">
     <header><h3>Worth checking next</h3>
-      <p>Found nearby{digging ? " while the dig works" : ""}. Things that move together don’t always cause each other.</p></header>
+      <p>Found nearby while the dig worked. Things that move together don’t always cause each other.</p></header>
     <div className={styles.cards}>{list.map(s => <Near key={s.question} item={s} digging={digging} onDig={onDig}/>)}</div>
   </section>;
 }
