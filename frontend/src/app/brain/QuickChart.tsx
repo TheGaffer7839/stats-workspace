@@ -142,7 +142,7 @@ function Plot({c}:{c:Display}) {
   if(!("view" in c) && !("bars" in c)) return <Special c={c}/>;
   if(c.view && !("bars" in c && c.bars?.length)) return <ShapeView data={c.view}/>;
   if(c.kind==="line") return null;
-  return <div className={styles.bars} data-dots={c.kind==="dots"}>{c.bars.map((b,i)=><div {...interactive(b.label,b.display)} data-hot={b.highlight} key={i}>
+  return <div className={styles.bars} data-dots={c.kind==="dots"}>{c.bars.map((b,i)=><div key={i} {...interactive(b.label,b.display)} data-hot={b.highlight}>
     <span>{b.label}</span><div><em style={{left:b.zero+"%"}}/><i style={{left:(c.kind==="dots" && b.start===b.zero ? b.start+b.width : b.start)+"%",width:b.width+"%"}}/></div><strong>{b.display}</strong>
   </div>)}</div>;
 }
