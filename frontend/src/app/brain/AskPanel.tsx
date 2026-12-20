@@ -314,7 +314,7 @@ export function Working({steps}:{steps:AskState["steps"]}){
   useEffect(()=>{const start=Date.now();const timer=setInterval(()=>setElapsed(Math.floor((Date.now()-start)/1000)),1000);return ()=>clearInterval(timer);},[]);
   const step = Object.values(steps).reverse().find(s => s.state === "active");
   const completed = Object.values(steps).filter(s => s.state === "done");
-  return <div className={styles.working} role="status">
+  return <div className={styles.working+" bp-scan"} role="status">
     <span className={styles.workingIcon}><LoaderCircle className={styles.spin} size={18}/></span>
     <div><strong>{step?.label ?? "Starting investigation"}</strong><small>{elapsed >= 15 ? "This step can take a little longer. You can stop at any time." : "The answer will appear here as soon as it is ready."}</small>{completed.length > 0 && <small>Completed: {completed.map(s => s.label).join(" · ")}</small>}</div>
     <time aria-hidden="true">{elapsed}s</time>

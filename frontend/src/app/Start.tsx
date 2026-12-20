@@ -1,5 +1,6 @@
 "use client";
 import HeroTicker from "./live/HeroTicker";
+import DigConsole from "./brain/DigConsole";
 import {useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {ArrowRight, ArrowUpRight, Table2, LoaderCircle} from "lucide-react";
@@ -64,6 +65,7 @@ export default function Start({initial=""}:{initial?:string}) {
      {proposalErr&&<p className={styles.errLine} role="alert">{proposalErr} {ask.length>=3&&<Link href={monidHref}>Search via Monid instead <ArrowUpRight size={12}/></Link>}</p>}
      <div className={styles.trust}><span>Evidence via Monid & public sources</span><span>Calculated, not guessed</span><span>OpenUI answer layouts</span></div>
      {!active&&<HeroTicker/>}
+     {active&&<DigConsole state={flow.state}/>}
     </section>
 
     {active&&<section className={styles.answerPane} aria-label="Investigation workspace"><AskPanel flow={{...flow,run:(r)=>{setQuestion("");return flow.run(r);}}}/></section>}

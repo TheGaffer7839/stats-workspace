@@ -1,0 +1,25 @@
+.console{margin-top:18px;border:1px solid var(--bp-edge-hi);border-radius:12px;background:var(--bp-glass);font-size:12px;color:var(--bp-muted);animation:con-in .5s cubic-bezier(.2,.7,.2,1) both}
+.head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--bp-edge);font:600 11px var(--bp-digits);text-transform:uppercase;letter-spacing:.07em;color:var(--bp-ink)}
+.head time,.steps time{margin-left:auto;font:600 12px var(--bp-digits);color:var(--bp-bright);letter-spacing:-.02em}
+.steps{list-style:none;margin:0;padding:6px 12px}
+.steps li{display:flex;align-items:center;gap:9px;padding:6px 0;transition:color .3s ease}
+.steps li[data-state=waiting]{color:var(--bp-faint)}
+.steps li[data-state=waiting] time{color:var(--bp-faint)}
+.steps li[data-state=active]{color:var(--bp-ink)}
+.steps li[data-state=done]{color:var(--bp-muted)}
+.steps li[data-state=done] time{color:var(--bp-muted)}
+.mark{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--bp-edge-hi);flex:none;color:var(--ok)}
+.mark i{width:6px;height:6px;border-radius:50%;background:var(--bp-faint)}
+li[data-state=active] .mark{border-color:rgba(var(--bp-glow-rgb),.6)}
+li[data-state=active] .mark i{background:var(--bp-bright);animation:bp-pulse 1.6s ease-in-out infinite}
+li[data-state=error] .mark,li[data-state=stopped] .mark{color:var(--fail)}
+.need{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0;padding:10px 12px;border-top:1px solid var(--bp-edge)}
+.need dt{font:600 10px var(--bp-digits);text-transform:uppercase;letter-spacing:.08em;color:var(--bp-faint);padding-top:2px}
+.need dd{margin:0;color:var(--bp-ink);overflow-wrap:anywhere}
+.sources{padding:10px 12px;border-top:1px solid var(--bp-edge)}
+.sources h4{display:flex;justify-content:space-between;margin:0 0 6px;font:600 10px var(--bp-digits);text-transform:uppercase;letter-spacing:.08em;color:var(--bp-faint)}
+.sources h4 b{color:var(--bp-bright);font-size:12px}
+.sources ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.sources li{font:500 11px var(--bp-digits);padding:3px 7px;border-radius:6px;background:var(--bp-panel-3);color:var(--bp-muted);animation:con-in .4s ease both}
+@keyframes con-in{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){.console,.sources li{animation:none}}
