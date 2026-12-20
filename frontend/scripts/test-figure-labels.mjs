@@ -9,6 +9,10 @@ assert.deepEqual(f("Life expectancy was 84.04 years in Japan."), [[84.04, "years
 assert.deepEqual(f("The price rose to $2.94/gal in 2026"), [[2.94, "$/gal", "price", null], [2026, "", "", null]]);
 const rr = labelFigures("did not differ (RR 0.99, 95% CI 0.84–1.16) for serious adverse events");
 assert.equal(rr.length, 1); assert.equal(rr[0].ratio, "risk ratio"); assert.deepEqual(rr[0].range, [0.84, 1.16]);
+// "in March" is not inches; movement words and "per dozen" are not measures.
+assert.equal(labelFigures("peaked at $6.227 in March 2025").filter(isLabelled).length, 0);
+assert.equal(labelFigures("the average price for eggs, grade A, large, per dozen was $2.301 in Nov. 2026").filter(isLabelled).length, 0);
+assert.deepEqual(f("The average price was $2.47 in 2015")[0], [2.47, "$", "average price".replace("average ", ""), null]);
 // Bare numbers stay unlabelled, so a card leads with its sentence.
 assert.equal(labelFigures("496 · 12.81 in this four-week trial").filter(isLabelled).length, 0);
 assert.ok(isLabelled(labelFigures("a meta-analysis of 39 trials")[0]));

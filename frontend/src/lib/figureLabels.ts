@@ -26,13 +26,13 @@ export interface Figure {
 
 const CURRENCY: Record<string, string> = {"$": "$", "€": "€", "£": "£", "¥": "¥", "₹": "₹"};
 const UNITS = new Set(("% percent per-cent pp percentage-point percentage-points g mg mcg µg ug kg lb lbs oz kcal cal calories calorie kj " +
-  "ml l litre litres liter liters gallon gallons gal km m cm mm mi mile miles mph km/h kmh kph hour hours hr hrs h minute minutes min mins " +
-  "second seconds sec secs s day days week weeks month months year years yr yrs mmhg mmol/l mg/dl bpm °c °f degrees tonne tonnes ton tons t " +
+  "ml l litre litres liter liters gallon gallons gal km m cm mm mi mile miles mph km/h kmh kph hour hours hr hrs minute minutes min mins " +
+  "second seconds sec secs day days week weeks month months year years yr yrs mmhg mmol/l mg/dl bpm °c °f degrees tonne tonnes ton tons " +
   "kwh mwh gwh twh w kw mw gw usd eur gbp dollars dollar euros euro pounds cents cent times x-fold fold iu " +
-  "mpg mpge hp bhp horsepower ps nm lb-ft rpm psi ft feet in inches yd yards ha acres gb tb mb mbps gbps ghz mah wh px").split(" ").map(u => u.replace(/-/g, " ")));
+  "mpg mpge hp bhp horsepower ps nm lb-ft rpm psi ft feet inches yd yards ha acres gb tb mb mbps gbps ghz mah wh px").split(" ").map(u => u.replace(/-/g, " ")));
 const SCALE = new Set(["thousand", "million", "billion", "trillion", "bn", "mn"]);
 const STOP = new Set(("a an the of in on at for to from by with and or vs versus than per its their his her this that these those is are was were be " +
-  "been has have had fewer about around roughly nearly almost over under up down more less higher lower each every same both average mean median total " +
+  "been has have had fewer after before since during until about around roughly nearly almost over under up down more less higher lower each every same both average mean median total " +
   "only just also while whereas but which who where when as into across between among some all any most least compared").split(" "));
 const RATIO = [
   {re: /\b(?:hazard ratios?|HRs?|aHRs?)\b/i, type: "hazard ratio"},
@@ -69,9 +69,13 @@ function phrase(ws: string[], skipLead = false): string {
 /** Up to three content words read backwards from just before a number: "a top speed of 155" -> "top speed". */
 function backPhrase(ws: string[]): string {
   const out: string[] = [];
-  for (const w of [...ws].reverse()) {
+  const rev = [...ws].reverse();
+  for (const [k, w] of rev.entries()) {
     const c = clean(w);
-    if (!c || /^\d/.test(c) || STOP.has(c) || UNITS.has(c) || /[,.;:)(]$/.test(w)) break;
+    if (!c || /^\d/.test(c) || STOP.has(c) || UNITS.has(c) || /[,.;:)(]$/.test(w)) {
+      if (c === "per" || clean(rev[k] ?? "") === "per") return "";   // "per dozen was $2.30": a basis, not the measure
+      break;
+    }
     out.unshift(c);
     if (out.length === 2) break;
   }
@@ -143,7 +147,9 @@ export function labelFigures(text: string): Figure[] {
       const fwd = rest.slice(len);
       const of = /^\s+(?:of\s+)?(?:the\s+)?([\p{L}][\p{L}\s-]{1,60})/u.exec(fwd);
       // "9 g of protein" / "6.3 g protein", else "fuel economy at 57 mpg". A verb form ("reported", "combined") is never a measure.
-      const ok = (m: string) => !!m && !/[^e]ed$/.test(m.split(" ").at(-1)!);
+      // Movement words ("peaked", "a dip", "after rising") describe a figure; they are not what it measures.
+      const ok = (m: string) => !!m && !/[^e]ed$/.test(m.split(" ").at(-1)!) &&
+        !/\b(?:peak|trough|high|low|rise|fall|drop|dip|climb|jump|surge|spike|reach|hit|record)(?:s|ed|ing)?$/.test(m);
       if (of && (unit && !unit.startsWith("$") || /^\s+of\s/.test(fwd))) measure = phrase(words(of[1]));
       if (!ok(measure)) {
         const back = text.slice(Math.max(0, at - 70), at).replace(/\s+$/, "");
