@@ -1,9 +1,13 @@
 .wrap{display:flex;flex-direction:column;gap:14px;margin-top:4px}
 .tally{display:flex;gap:3px;height:30px;border-radius:10px;overflow:hidden}
+.tallySeg,.dot,.card,.badge{--side:var(--bp-muted)}
 .tallySeg{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;padding:0 8px;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;color:var(--bp-ink);background:color-mix(in srgb,var(--side) 22%,var(--bp-panel));border:1px solid color-mix(in srgb,var(--side) 45%,transparent);animation:grow .7s cubic-bezier(.2,.7,.2,1) both}
 .tallySeg b{font-family:var(--bp-digits)}
-[data-side=for]{--side:var(--ok)}[data-side=against]{--side:var(--fail)}[data-side=mixed]{--side:var(--warn)}
-[data-side=context]{--side:var(--bp-muted)}[data-side=computed]{--side:var(--bp-bright)}
+.tallySeg[data-side=for],.dot[data-side=for],.card[data-side=for],.badge[data-side=for]{--side:var(--ok)}
+.tallySeg[data-side=against],.dot[data-side=against],.card[data-side=against],.badge[data-side=against]{--side:var(--fail)}
+.tallySeg[data-side=mixed],.dot[data-side=mixed],.card[data-side=mixed],.badge[data-side=mixed]{--side:var(--warn)}
+.tallySeg[data-side=context],.dot[data-side=context],.card[data-side=context],.badge[data-side=context]{--side:var(--bp-muted)}
+.tallySeg[data-side=computed],.dot[data-side=computed],.card[data-side=computed],.badge[data-side=computed]{--side:var(--bp-bright)}
 .strip{margin:0;padding:12px 16px 10px;border:1px solid var(--bp-edge-hi);border-radius:13px;background:var(--bp-panel-2)}
 .strip figcaption{font-size:12px;color:var(--bp-muted);margin-bottom:8px}
 .strip figcaption b{color:var(--bp-ink);font-family:var(--bp-digits)}
