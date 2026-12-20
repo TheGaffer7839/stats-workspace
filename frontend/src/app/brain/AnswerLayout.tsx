@@ -55,6 +55,6 @@ export default function AnswerLayout({question, slots, shape, compose = true}: {
   }, [question, key, chart, table, evidence, caveats, eligible, settledKey]);
   return <Context.Provider value={slots}>
     <Renderer library={library} response={program} isStreaming={false}/>
-    <LayoutDetails program={program} status={generated?.key === key ? "AI-generated OpenUI layout" : "Default OpenUI layout"} streaming={streaming && compose}/>
+    <LayoutDetails program={program} status={generated?.key === key ? "AI-generated OpenUI layout" : "Default OpenUI layout"} streaming={streaming && compose} quiet/>
   </Context.Provider>;
 }

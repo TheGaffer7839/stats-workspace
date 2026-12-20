@@ -120,7 +120,7 @@ export function HeadToHeadView({ data, lab }: { data: Extract<ViewData, { view: 
                     <div className={[styles.fill, i % 2 ? styles.fillAlt : ""].join(" ")}
                          style={{ width: grown && s.mean != null ? `${(Math.abs(s.mean) / max) * 100}%` : 0 }} />
                   </div>
-                  <span className={styles.h2hValue}>{s.display ?? fmt(s.mean, 4)}<small> n={s.n}</small></span>
+                  <span className={styles.h2hValue}>{s.display ?? fmt(s.mean, 4)}{s.n > 1 && <small> n={s.n}</small>}</span>
                 </div>
               ))}
             </div>

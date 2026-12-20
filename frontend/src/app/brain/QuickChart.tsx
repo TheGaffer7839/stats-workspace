@@ -1,7 +1,7 @@
 "use client";
 
 import {Component, useState} from "react";
-import {Activity, ArrowRight, BarChart3, Calculator, ChartScatter, ListOrdered, Rows3, SlidersHorizontal, TrendingUp} from "lucide-react";
+import {Activity, ArrowRight, BarChart3, Calculator, ChartPie, ChartScatter, ListOrdered, Rows3, SlidersHorizontal, TrendingUp} from "lucide-react";
 import {ShapeView} from "@/components/advanced/ShapeViews";
 import type {ViewData} from "@/lib/advanced";
 import styles from "./quickChart.module.css";
@@ -18,7 +18,7 @@ type Extra =
 
 const colors=["#5342c5","#169791","#ee9460","#9584ed","#528ac9","#cc6689","#a18749","#538157"];
 const shades=["#d8dcff","#b1b6f9","#8683ee","#5c50cd","#352588"];
-const names={scatter:"Scatter + fit",points:"Scatter",histogram:"Histogram",box:"Box plot",pair:"Paired bars",bars:"Bars",dots:"Dot plot",line:"Line",steps:"Steps",figure:"Big number",map:"Map",donut:"Donut",lines:"Lines",multiples:"Small multiples",stacked:"Stacked bars",area:"Area"};
+const names={scatter:"Scatter + fit",points:"Scatter",histogram:"Histogram",box:"Box plot",pair:"Paired bars",bars:"Bars",dots:"Dot plot",line:"Line",steps:"Steps",figure:"Big number",map:"Map",donut:"Pie",lines:"Lines",multiples:"Small multiples",stacked:"Stacked bars",area:"Area"};
 
 function Legend({items}:{items:{label:string;display?:string}[]}) {
   return <div className={styles.legend}>{items.map((v,i)=><span key={i}><i style={{background:colors[i]}}/>{v.label} <b>{v.display}</b></span>)}</div>;
@@ -94,7 +94,7 @@ type Display = {why:string} & (
 
 export type ChartData = ChartBase & Display & {alternatives?:Display[]};
 
-const icons = {map:Activity,donut:Activity,points:ChartScatter,dots:ListOrdered,lines:TrendingUp,multiples:TrendingUp,area:TrendingUp,stacked:BarChart3,box:BarChart3,scatter:ChartScatter,histogram:BarChart3,line:TrendingUp,pair:Rows3,bars:ListOrdered,steps:Calculator,figure:Activity};
+const icons = {map:Activity,donut:ChartPie,points:ChartScatter,dots:ListOrdered,lines:TrendingUp,multiples:TrendingUp,area:TrendingUp,stacked:BarChart3,box:BarChart3,scatter:ChartScatter,histogram:BarChart3,line:TrendingUp,pair:Rows3,bars:BarChart3,steps:Calculator,figure:Activity};
 
 function Cloud({c}:{c:Scatter}) {
   const [selected,setSelected]=useState<number|null>(null);
@@ -155,9 +155,9 @@ function ChartBody({chart:c}:{chart:ChartData}) {
   return <section aria-label="Answer chart" className={styles.wrap} data-chart={plot.kind}>
     <header><div><Icon size={19}/>{c.title}</div><div><small>{c.label}</small><strong>{c.value}</strong></div></header>
     <div className={styles.why}>
-      {choices.length>1?<select aria-label="Chart type" value={index} onChange={e=>setIndex(Number(e.target.value))}>
-        {choices.map((p,i)=><option key={p.kind} value={i}>{names[p.kind]}</option>)}
-      </select>:<b>{names[plot.kind]}</b>}
+      {choices.length>1?<div className={styles.kinds} role="group" aria-label="Chart type">
+        {choices.map((p,i)=>{const K=icons[p.kind];return <button key={p.kind} type="button" aria-pressed={i===index} onClick={()=>setIndex(i)}><K size={14}/>{names[p.kind]}</button>;})}
+      </div>:<b>{names[plot.kind]}</b>}
       <span aria-live="polite">{plot.why}</span>
     </div>
     <div key={plot.kind} className={styles.draw}><Plot c={plot}/></div>
