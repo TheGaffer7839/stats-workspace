@@ -57,7 +57,7 @@
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
 @keyframes hop{0%,60%,100%{transform:none;opacity:.45}30%{transform:translateY(-4px);opacity:1}}
 .ghost{position:relative;overflow:hidden;height:400px;border-radius:26px;background:var(--bp-panel-2);border:1px solid var(--bp-edge)}
-.ghost::after{content:"";position:absolute;inset:0;width:45%;background:rgba(var(--bp-rgb),.07);transform:skewX(-18deg);animation:bp-shimmer 1.6s ease-in-out infinite;pointer-events:none}
+.ghost::after{content:"";position:absolute;inset:0;background:linear-gradient(108deg,transparent 30%,color-mix(in srgb,var(--bp-muted) 5%,transparent) 50%,transparent 70%);animation:bp-shimmer 3.4s ease-in-out infinite;pointer-events:none}
 @keyframes sheen{from{background-position:120% 0}to{background-position:-100% 0}}
 
 @media(max-width:480px){.topic{padding:20px}.people{flex-direction:column-reverse;align-items:start;gap:8px}.crowd{width:100%}.people b{display:inline;font-size:34px;margin-right:7px}.toggle{min-height:42px}}
@@ -91,3 +91,5 @@
 .balance i{background:var(--accent)}
 .balance i+i{background:color-mix(in srgb,var(--bp-muted) 55%,transparent)}
 .held svg{vertical-align:middle}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active){.ghost::after{display:none}}

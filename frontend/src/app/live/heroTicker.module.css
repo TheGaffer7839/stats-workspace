@@ -32,9 +32,9 @@ a.block:hover{border-color:color-mix(in srgb,var(--bp-bright) 45%,var(--bp-edge)
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(105deg, transparent 25%, color-mix(in srgb, var(--bp-muted) 8%, transparent), transparent 75%);
-    animation: shimmer 2.8s ease-in-out infinite;
+    background: linear-gradient(108deg, transparent 30%, color-mix(in srgb, var(--bp-muted) 5%, transparent), transparent 70%);
+    animation: bp-shimmer 3.4s ease-in-out infinite;
     pointer-events: none;
   }
 }
-@keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (forced-colors: active) { .loading::after { display: none; } }

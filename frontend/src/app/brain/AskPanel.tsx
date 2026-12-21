@@ -16,6 +16,7 @@ import {explorable} from "./explore";
 import ChartAdjust from "./ChartAdjust";
 import {analysisTable, observations, tableMeasures, plotMeasures} from "./observations";
 import {ASK_TIMEOUT_MESSAGE, createAskRun, isAskCurrent} from "@/lib/askRun";
+import {finishActiveSteps} from "@/lib/digTiming";
 import AnswerLayout from "./AnswerLayout";
 import {ReceiptTrail} from "../EvidenceInstruments";
 import {receiptTotals} from "../receipt-math";
@@ -97,7 +98,7 @@ export function useAsk() {
     const update = (fn: (s: AskState) => AskState) => {if (current()) setState(fn);};
     const onStep = (e: StepEvent) => {
       if (e.state === "active") lifetime.startStage(e.step);
-      update(s => ({...s, steps: {...s.steps, [e.step]: {...e, start: s.steps[e.step]?.start ?? e.at}}}));
+      update(s => ({...s, steps: {...s.steps, [e.step]: {...e, start: s.steps[e.step]?.start ?? (e.state === "active" ? e.at : undefined)}}}));
     };
     const before = latest.current;
     setPast(all => [...(before.answer && before.question !== r.question ? [before] : []),
@@ -107,7 +108,8 @@ export function useAsk() {
       if (controller.current !== ctl) return;
       // Release the UI immediately, even if an analysis import cannot abort.
       if (ctl.signal.reason?.name === "TimeoutError") {
-        setState(s => ({...s, busy: false, answer: null, error: ASK_TIMEOUT_MESSAGE}));
+        const at = Date.now();
+        setState(s => ({...s, steps: finishActiveSteps(s.steps, at, "error"), busy: false, answer: null, error: ASK_TIMEOUT_MESSAGE}));
       }
     };
     ctl.signal.addEventListener("abort", onAbort, {once: true});
@@ -138,7 +140,10 @@ export function useAsk() {
     } finally {
       lifetime.finish();
       ctl.signal.removeEventListener("abort", onAbort);
-      if (current()) setState(s => ({...s, busy: false}));
+      if (current()) {
+        const at = Date.now();
+        setState(s => ({...s, steps: finishActiveSteps(s.steps, at, s.error ? "error" : "done"), busy: false}));
+      }
     }
   }, [open]);
 
@@ -146,7 +151,8 @@ export function useAsk() {
   const stop = useCallback(() => {
     controller.current?.abort();
     controller.current = null;
-    setState(s => ({...s, busy: false, answer: null, error: "Investigation stopped. You can edit your question or search the sources directly."}));
+    const at = Date.now();
+    setState(s => ({...s, steps: finishActiveSteps(s.steps, at, "stopped"), busy: false, answer: null, error: "Investigation stopped. You can edit your question or search the sources directly."}));
   }, []);
   return {state, past, run, reset, open, stop};
 }
