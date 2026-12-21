@@ -111,3 +111,16 @@
 .tip::before{content:"";position:absolute;right:22px;top:-5px;width:10px;height:10px;background:var(--bp-panel);border-left:1px solid var(--bp-edge-hi);border-top:1px solid var(--bp-edge-hi);transform:rotate(45deg);border-radius:2px}
 .labTip:hover .tip,.labTip:focus-within .tip{opacity:1;transform:none;transition-delay:.1s}
 .cases .more{margin-top:26px;justify-content:center}
+
+.page { isolation: isolate; position: relative; }
+.grid {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(100%, 960px);
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(black 0%, #000a 55%, transparent 100%);
+}
+@media (forced-colors: active), (prefers-reduced-motion: reduce) {
+  .grid { display: none; }
+}

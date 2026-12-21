@@ -1,4 +1,5 @@
 "use client";
+import ShapeGrid from "./grid/ShapeGrid";
 import StrokeText from "./stroke/StrokeText";
 import HeroTicker from "./live/HeroTicker";
 import DigConsole from "./brain/DigConsole";
@@ -49,6 +50,11 @@ export default function Start({initial=""}:{initial?:string}) {
   const monidHref="/discover?q="+encodeURIComponent(ask);
 
   return <main ref={pageRef} className={styles.page}>
+   {!active && <div aria-hidden="true" className={styles.grid}>
+     <ShapeGrid cellSize={54} opacity={.56} direction="none" lineColor="rgba(103,145,202,.12)"
+       hoverColor="#538ee8" fillOpacity={.12} radius={1.25} trail={.32}
+       glow={0} fade={0} clickCascade={false} intro={false} dpr={1}/>
+   </div>}
    <a className="bp-skip" href="#start-content">Skip to questions</a>
    <header className={styles.header}><Brand/><nav><span className={styles.labTip}><Link href="/lab" aria-describedby="lab-tip">Analysis lab <ArrowUpRight size={14}/></Link><span id="lab-tip" role="tooltip" className={styles.tip}><b>Breakpoint for your own data.</b> Upload a CSV and run statistical tests on it. Opens in a separate workspace.</span></span></nav></header>
    <div className={styles.body + (active?" "+styles.activeBody:"")} id="start-content" tabIndex={-1}>

@@ -1,4 +1,5 @@
 "use client";
+import TechText from "./tech/TechText";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
 import ThemeToggle from "./ThemeToggle";
@@ -21,7 +22,11 @@ export default function Brand() {
           window.location.assign("/");
         }
       }}
-    ><span className={styles.icon}><i/><i/></span>Breakpoint<span className={styles.dot}>.</span></Link>
+    ><span className={styles.icon}><i/><i/></span>
+      <TechText text="Breakpoint" fontWeight={760} letterSpacing={-.058} reach={29}
+        accentColor="#5798ef" strokeWidth={1} dashLength={3} dashGap={1} specks={0}
+        labels={false} selection={false} draggable={false} clickKick={false} sweep={false}/>
+      <span className={styles.dot}>.</span></Link>
     <ThemeToggle/>
   </span>;
 }
