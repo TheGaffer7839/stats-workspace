@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Command, Download, FlaskConical, Radio, Sparkles } from "lucide-react";
 
 interface TopBarProps {
@@ -28,6 +29,29 @@ export function TopBar({
   return (
     <header className="flex h-11 shrink-0 items-center justify-between border-b border-line bg-bg-1/90 px-4 backdrop-blur-sm">
       <div className="flex items-center gap-3 min-w-0">
+        <Link
+          href="/"
+          aria-label="Breakpoint home"
+          title="Back to the Breakpoint home page"
+          onClick={(e) => {
+            if (
+              runCount > 0 &&
+              !window.confirm("Leave the Analysis lab? This session's runs are not saved.")
+            ) {
+              e.preventDefault();
+            }
+          }}
+          className="flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[14px] font-semibold tracking-tight text-text-hi transition-colors hover:bg-bg-2/70 hover:text-accent"
+        >
+          <span className="flex h-6 w-6 items-center justify-center gap-[3px] rounded-md border border-accent/45 bg-accent/10" aria-hidden="true">
+            <i className="block h-3 w-[3px] -skew-x-[24deg] rounded-[1px] bg-accent" />
+            <i className="block h-2 w-[3px] -skew-x-[24deg] rounded-[1px] bg-text-mid" />
+          </span>
+          Breakpoint<span className="-ml-1.5 text-accent">.</span>
+        </Link>
+
+        <span className="h-4 w-px bg-line" aria-hidden="true" />
+
         <span className="flex items-center gap-2 text-[13px] font-medium text-text-hi">
           <span
             className="inline-block h-2 w-2 rotate-45 bg-accent"
