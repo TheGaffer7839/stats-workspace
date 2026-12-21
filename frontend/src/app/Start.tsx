@@ -1,4 +1,5 @@
 "use client";
+import GradientText from "./GradientText";
 import HeroTicker from "./live/HeroTicker";
 import DigConsole from "./brain/DigConsole";
 import {useEffect, useRef, useState} from "react";
@@ -65,7 +66,7 @@ export default function Start({initial=""}:{initial?:string}) {
          <div className={styles.activeBubble}><small>Current question</small><p>{flow.state.question}</p></div>
        </div>
        <DigConsole state={flow.state}/>
-     </> : <><h1>Every answer has<br/>a <em>breaking point.</em></h1><p>Go beyond an answer. Move the cutoff, check the intervals, and see when your conclusion changes.</p></>}
+     </> : <><h1>Every answer has <br/>a <GradientText>breaking point.</GradientText></h1><p>Go beyond an answer. Move the cutoff, check the intervals, and see when your conclusion changes.</p></>}
      <form className={styles.search} onSubmit={submit}>
        <label htmlFor="start-question" className="sr-only">What do you want to compare?</label>
        <textarea ref={questionRef} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} id="start-question" name="question" autoComplete="off" required minLength={3} maxLength={400} rows={2} disabled={busy!=="idle"} placeholder={active?"Ask a follow-up or a new question…":"What do you want to find out? Or try an example below."} value={question} onChange={e=>{setQuestion(e.target.value);setProposalErr("")}}/>
