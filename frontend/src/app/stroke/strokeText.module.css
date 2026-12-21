@@ -1,0 +1,30 @@
+.phrase {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+  color: #2465b2;
+}
+:global([data-theme="dark"]) .phrase { color: #8faef0; }
+.art { display: none; }
+
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .label { opacity: 0; }
+  .art {
+    display: block;
+    position: absolute;
+    top: .87em;
+    left: 0;
+    height: 1em;
+    overflow: visible;
+    pointer-events: none;
+    font: inherit;
+    letter-spacing: inherit;
+  }
+  .art tspan {
+    stroke-dasharray: 5em;
+    animation: draw .95s ease-out both;
+  }
+  .fill { animation: wipe .85s .48s ease-in-out both; }
+}
+@keyframes draw { from { stroke-dashoffset: 5em; } to { stroke-dashoffset: 0; } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0) fill-box; } to { clip-path: inset(-10%) fill-box; } }
