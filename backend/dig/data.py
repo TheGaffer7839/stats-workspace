@@ -69,7 +69,7 @@ def _dataset(name: str, url: str) -> bytes:
         data = tools._get(url, 12, 12_000_000)
     except (OSError, http.client.HTTPException):
         data = tools._get(url, 18, 12_000_000)
-    if data[:1] in (b"[", b"E"):          # JSON, or a CSV starting "Entity": never keep an error page
+    if data[:1] in (b"[", b"{", b"E"):    # JSON, or a CSV starting "Entity": never keep an error page
         tools.CACHE.mkdir(parents=True, exist_ok=True)
         part = f.with_name(f"{f.name}.{threading.get_ident()}")
         part.write_bytes(data)
@@ -85,14 +85,53 @@ def worldbank(ind: str, name: str, role: str) -> list[dict]:
     return [_doc(f"World Bank: {name}", f"https://data.worldbank.org/indicator/{ind}", ["place", "year", name], rows, role, "World Bank")] if len(rows) > 2 else []
 
 
-def owid(slug: str, role: str) -> list[dict]:
+def _owid_columns(slug: str, url: str, heads: list[str]) -> list[tuple[str, dict]]:
+    """What each value column really measures, with its unit.
+
+    OWID's CSV headers are bare ("Solar"): the same word is a share (%) in one chart, generation (TWh) in
+    another and capacity (GW) in a third. A bare "Solar" once let 135.5 GW of capacity be read as a 135.5%
+    share. The chart's metadata names the quantity and unit, so the column is labelled from it.
+    """
+    try:
+        meta = json.loads(_dataset(f"owid_{slug}.metadata.json", url + ".metadata.json")).get("columns") or {}
+    except Exception:  # noqa: BLE001 - no metadata: keep the bare headers
+        meta = {}
+    cols = list(meta.items())
+    out = []
+    for j, h in enumerate(heads):
+        m = meta.get(h)
+        if m is None and len(cols) == len(heads):
+            key, cand = cols[j]
+            # metadata lists columns in CSV order; still check it is the same thing before trusting the position
+            stem = re.sub(r"[^a-z]", "", h.lower())[:5]
+            if stem and stem in re.sub(r"[^a-z]", "", (key + str(cand.get("titleShort") or "")).lower()):
+                m = cand
+        if m is None:
+            hits = [v for k, v in cols if h.lower() in k.lower() or h.lower() in str(v.get("titleShort") or "").lower()]
+            m = hits[0] if len(hits) == 1 else None
+        if not isinstance(m, dict):
+            out.append((h, {}))
+            continue
+        title = str(m.get("titleShort") or h).strip()
+        unit = str(m.get("shortUnit") or m.get("unit") or "").strip()
+        out.append((f"{title} ({unit})" if unit and unit.lower() not in title.lower() else title, m))
+    return out
+
+
+def owid(slug: str, role: str, claim: str = "") -> list[dict]:
     url = f"https://ourworldindata.org/grapher/{slug}"
     table = list(csv.reader(io.StringIO(_dataset(f"owid_{slug}", url + ".csv").decode("utf-8", "ignore"))))
     head, body = table[0], table[1:]
     if len(head) < 4 or head[0] != "Entity" or head[2] not in ("Year", "Day"):
         return []
+    names = _owid_columns(slug, url, head[3:])
+    # Wide charts hold one column per source or group ("Coal, Gas, ..., Solar"): keep the ones the claim is
+    # about, not simply the first few, or a solar question gets coal, gas and hydro.
+    want = tools._words(claim) if claim else set()
+    order = sorted(range(3, len(head)), key=lambda i: -len(want & tools._words(head[i] + " " + names[i - 3][0])))
     out = []
-    for i in range(3, min(len(head), 7)):
+    for i in order[:4]:
+        name, meta = names[i - 3]
         rows = []
         for r in body:
             # A country has a plain ISO code; OWID's own aggregates carry OWID_ codes or none.
@@ -101,8 +140,11 @@ def owid(slug: str, role: str) -> list[dict]:
                     rows.append([r[0], r[2], repr(float(r[i]))])
                 except ValueError:
                     break
+        # A share of a whole can't pass 100%: such a column is mislabelled upstream, so it never becomes evidence.
+        if str(meta.get("unit") or "").strip() == "%" and "share" in name.lower() and any(float(r[2]) > 100.5 for r in rows):
+            continue
         if len(rows) > 2:
-            out.append(_doc(f"Our World in Data: {head[i]}", url, ["place", "year", head[i]], rows, role, "Our World in Data"))
+            out.append(_doc(f"Our World in Data: {name}", url, ["place", "year", name], rows, role, "Our World in Data"))
     return out[:3]
 
 
@@ -138,7 +180,7 @@ def collect(claim: str, reading: dict, timeout: float = 45) -> tuple[list[dict],
                 seen.add(i)
                 provider, key, title = entries[i]
                 role = "companion" if c.get("role") == "companion" else "main"
-                jobs_for.append((worldbank, (key, title, role)) if provider == "wb" else (owid, (key, role)))
+                jobs_for.append((worldbank, (key, title, role)) if provider == "wb" else (owid, (key, role, claim)))
     jobs_for = jobs_for[:5] + [(fred, (s,)) for s in sids]
     if not jobs_for:
         return [], "no country or national dataset fits this claim"
